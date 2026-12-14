@@ -1,0 +1,26 @@
+import duckdb
+from text_to_sql.config import DB_PATH
+
+
+def conn_db(db_path=DB_PATH):
+    return duckdb.connect(str(db_path))
+
+
+def execute(con, sql: str):
+    return con.execute(sql)
+
+
+def query(con, sql: str, fetch_method="fetchdf"):
+    result = con.execute(sql)
+
+    fetch_methods = {
+        "fetchdf": result.fetchdf,
+        "fetchall": result.fetchall,
+        "fetchone": result.fetchone,
+        "fetchnumpy": result.fetchnumpy,
+    }
+
+    if fetch_method not in fetch_methods:
+        raise ValueError(f"Unsupported fetch method: {fetch_method}")
+
+    return fetch_methods[fetch_method]()
