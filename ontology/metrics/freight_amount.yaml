@@ -11,14 +11,17 @@ metrics:
     aggregation: SUM
 
     expression: >
-      SUM(gold.fact_orders.freight_amount)
+      SUM(silver.order_items.freight_value)
 
     grain:
-      concept: order
-      attribute: order_id
+      concept: order_item
+      attribute:
+        - order_id
+        - order_item_id
 
     source:
-      table: gold.fact_orders
-      column: freight_amount
+      table: silver.order_items
+      column: freight_value
 
-    default_filters: []
+    default_filters:
+      - rule: valid_order
