@@ -8,11 +8,18 @@
 | --- | --- | --- |
 | `concepts/` | 개념(엔티티) | `id`, `aliases`, `identity.attribute`, `attributes[].source`, `data_type` |
 | `relationships/` | 개념 사이 관계. 파일 하나에 관계 하나 | `source`, `target`, `type`(`one_to_many` 등), `mapping` |
-| `metrics/` | 지표 | `aggregation`, `expression`, `grain`, `source`, `default_filters` |
-| `dimensions/` | 차원(IR의 `dimensions`가 가리키는 값). 아직 파일이 없다 | |
+| `metrics/` | 지표 | `aggregation`, `expression`, `grain`, `source`, `default_filters`. 비율 지표는 `aggregation: RATIO`, `numerator`, `denominator` |
+| `dimensions/` | 차원(IR의 `dimensions`가 가리키는 값) | `source.concept`, `source.attribute`, `time_grains`, `result_notes` |
 | `business_rules/` | 업무 규칙 | `condition`, `scope.concept`, `severity` |
-| `constraints/` | 개념별 제약 | `constraints[]` |
+| `constraints/` | 개념별 제약 | `constraints[]`, `applies_when.rule`, `required_relationships` |
 | `domain_knowledges/` | 도메인 사실(브라질 CEP 등) | `facts[]` |
 | `glossary.yaml`, `ontology.yaml` | 아직 비어 있음 | |
 
 관계의 `mapping`은 두 형태다. 직접 조인은 `mapping.source`와 `mapping.target`에 테이블과 컬럼을 적는다. 다른 관계를 거치는 조인은 `mapping.via`에 관계 `id` 목록을 적는다.
+
+지표와 차원은 아래처럼 적는다.
+
+- `grain`은 지표의 원천 한 행이 나타내는 단위다. 결과 표의 단위는 질문이 고른 차원이 정한다. 지표는 `grain`의 개념에서 시작해 중복 없이 이어지는 차원으로만 나눈다(주문 단위 지표는 상품 카테고리로 나누지 못한다).
+- 비율 지표의 `numerator`와 `denominator`에는 지표 `id`를 적는다. 분자와 분모를 각각 집계한 뒤 나눈다.
+- `default_filters`에는 조건을 다시 쓰지 않고 업무 규칙의 `id`를 `rule`로 적는다. 원천 테이블이 이미 그 조건으로 걸러져 있으면 비워 둔다.
+- `result_notes`는 그 차원으로 해당 지표를 나눌 때 결과와 함께 보여 줄 안내 문구다.

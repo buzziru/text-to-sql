@@ -1,0 +1,24 @@
+metrics:
+  - id: freight_amount
+    name: Freight Amount
+    aliases:
+      - 배송비
+      - 총 배송비
+
+    description: >
+      배송 완료된 주문에 부과된 배송비 합계.
+
+    aggregation: SUM
+
+    expression: >
+      SUM(gold.fact_orders.freight_amount)
+
+    grain:
+      concept: order
+      attribute: order_id
+
+    source:
+      table: gold.fact_orders
+      column: freight_amount
+
+    default_filters: []

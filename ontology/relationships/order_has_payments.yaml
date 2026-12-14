@@ -1,0 +1,19 @@
+id: order_has_payments
+
+name: Has Payments
+
+source: order
+target: payment
+
+type: one_to_many
+
+description: >
+  하나의 Order는 여러 결제 수단으로 나누어 결제할 수 있어 복수의 Payment와 연결될 수 있다.
+
+mapping:
+  source:
+    table: silver.orders
+    column: order_id
+  target:
+    table: silver.order_payments
+    column: order_id

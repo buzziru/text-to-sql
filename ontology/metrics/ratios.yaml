@@ -1,0 +1,84 @@
+metrics:
+  - id: average_order_value
+    name: Average Order Value
+    aliases:
+      - 주문당 평균 매출
+      - 객단가
+      - AOV
+    description: 주문 한 건의 평균 상품 매출.
+    aggregation: RATIO
+    numerator: product_revenue
+    denominator: order_count
+
+  - id: average_order_spend
+    name: Average Order Spend
+    aliases:
+      - 주문당 평균 지출
+    description: 주문 한 건의 평균 고객 지출.
+    aggregation: RATIO
+    numerator: customer_spend
+    denominator: order_count
+
+  - id: freight_per_order
+    name: Freight Per Order
+    aliases:
+      - 주문당 평균 배송비
+    description: 주문 한 건의 평균 배송비.
+    aggregation: RATIO
+    numerator: freight_amount
+    denominator: order_count
+
+  - id: items_per_order
+    name: Items Per Order
+    aliases:
+      - 주문당 상품 수
+    description: 주문 한 건에 포함된 평균 상품 항목 수.
+    aggregation: RATIO
+    numerator: order_item_count
+    denominator: order_count
+
+  - id: revenue_per_customer
+    name: Revenue Per Customer
+    aliases:
+      - 고객당 평균 매출
+    description: 고객 한 명의 평균 상품 매출.
+    aggregation: RATIO
+    numerator: product_revenue
+    denominator: customer_count
+
+  - id: spend_per_customer
+    name: Spend Per Customer
+    aliases:
+      - 고객당 평균 지출
+    description: 고객 한 명의 평균 지출.
+    aggregation: RATIO
+    numerator: customer_spend
+    denominator: customer_count
+
+  - id: freight_per_customer
+    name: Freight Per Customer
+    aliases:
+      - 고객당 평균 배송비
+    description: 고객 한 명의 평균 배송비.
+    aggregation: RATIO
+    numerator: freight_amount
+    denominator: customer_count
+
+  - id: orders_per_customer
+    name: Orders Per Customer
+    aliases:
+      - 고객당 주문 수
+    description: 고객 한 명의 평균 주문 수.
+    aggregation: RATIO
+    numerator: order_count
+    denominator: customer_count
+
+  - id: freight_to_product_ratio
+    name: Freight To Product Ratio
+    aliases:
+      - 배송비 비중
+      - 상품가 대비 배송비
+    description: 상품 매출에 대한 배송비의 비율.
+    aggregation: RATIO
+    numerator: freight_amount
+    denominator: product_revenue

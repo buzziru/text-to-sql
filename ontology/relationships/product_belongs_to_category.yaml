@@ -1,0 +1,20 @@
+id: product_belongs_to_category
+
+name: Belongs To Category
+
+source: product
+target: product_category
+
+type: many_to_one
+
+description: >
+  하나의 Product는 하나의 Product Category에 속한다.
+  카테고리가 등록되지 않은 상품도 있다.
+
+mapping:
+  source:
+    table: silver.products
+    column: product_category_name
+  target:
+    table: silver.product_category_name_translation_all
+    column: product_category_name

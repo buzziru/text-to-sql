@@ -1,0 +1,20 @@
+id: customer_city
+
+name: Customer City
+
+aliases:
+  - 도시
+  - 고객 도시
+
+description: >
+  주문 배송지의 도시. 이름이 같은 도시가 여러 주에 있으므로 주와 함께 나눈다.
+
+source:
+  concept: order_customer
+  attribute: customer_city
+
+data_type: string
+
+result_notes:
+  - metric: customer_count
+    text: 일부 고객은 주문마다 배송지 도시가 달라, 도시별 고객 수의 합이 전체 고객 수보다 클 수 있다.
