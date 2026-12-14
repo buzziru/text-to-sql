@@ -24,7 +24,7 @@ attributes:
   - id: review_id
     name: Review ID
     aliases: 리뷰 ID
-    description: 주문에 대한 고객의 리뷰 고유 식별자
+    description: 고객 리뷰의 식별자. 여러 주문에 나타날 수 있어 단독으로는 고유하지 않다.
     source:
       table: silver.order_reviews
       column: review_id
