@@ -1,1 +1,197 @@
-테이블, 컬럼, 데이터 타입, 의미, 관계 정의
+# 데이터 사전
+
+쿼리할 때 보는 silver와 gold의 테이블·컬럼 요약이다. 검증 결과와 수치는 `data_quality.md`에 있다.
+
+## 한눈에 보기
+
+| 테이블 | 한 행 | 키 | 조인 |
+| --- | --- | --- | --- |
+| [`silver.orders`](#silverorders) | 주문 | `order_id` | `customer_id` → customers |
+| [`silver.order_items`](#silverorder_items) | 주문 안의 상품 항목 | `order_id`, `order_item_id` | `order_id` → orders, `product_id` → products, `seller_id` → sellers |
+| [`silver.order_payments`](#silverorder_payments) | 주문의 결제 한 건 | `order_id`, `payment_sequential` | `order_id` → orders |
+| [`silver.order_reviews`](#silverorder_reviews) | 주문에 달린 리뷰 | `review_id`, `order_id` | `order_id` → orders |
+| [`silver.customers`](#silvercustomers) | 주문마다 새로 만든 고객 레코드 | `customer_id` | |
+| [`silver.products`](#silverproducts) | 상품 | `product_id` | `product_category_name` → product_category_name_translation_all |
+| [`silver.sellers`](#silversellers) | 판매자 | `seller_id` | |
+| [`silver.product_category_name_translation_all`](#카테고리-번역) | 상품 카테고리 | `product_category_name` | |
+| [`silver.geolocation`](#silvergeolocation) | 우편번호 앞자리의 좌표 하나 | 없음 | 우편번호 앞자리. 바로 조인하면 행이 늘어난다 |
+| [`silver.city_corrections`](#silvercity_corrections) | 도시명 교정 규칙 | 없음 | |
+| [`silver.v_order_quality`](#silverv_order_quality) | 주문(뷰) | `order_id` | `order_id` → orders |
+| [`gold.fact_orders`](#goldfact_orders) | 배송 완료 주문 | `order_id` | `order_id` → orders |
+
+쿼리할 때 틀리기 쉬운 점:
+
+- 고객 수와 재구매는 `customer_unique_id`로 센다. `customer_id`는 주문마다 다르다.
+- `order_items`와 `order_payments`를 `orders`에 함께 조인하면 금액이 중복된다. 주문별로 먼저 합친 뒤 조인한다.
+- `order_item_id`는 순번이다. 상품 수량은 `SUM`이 아니라 `COUNT(*)`로 센다.
+- 상품 항목, 결제, 리뷰가 없는 주문이 있다. 모든 주문을 남기려면 `LEFT JOIN`을 쓴다.
+- 금액 단위는 브라질 헤알(BRL)이다.
+
+## 기본 테이블
+
+NULL 칸에 "있음"이 없으면 지금 데이터에 NULL이 없다.
+
+### silver.orders
+
+| 컬럼 | 타입 | NULL | 의미 |
+| --- | --- | --- | --- |
+| `order_id` | VARCHAR | | 주문 식별자 |
+| `customer_id` | VARCHAR | | 이 주문의 고객 레코드 식별자 |
+| `order_status` | VARCHAR | | 주문의 현재 상태. `delivered`, `shipped`, `canceled`, `unavailable`, `invoiced`, `processing`, `created`, `approved` |
+| `order_purchase_timestamp` | TIMESTAMP | | 주문한 시각 |
+| `order_approved_at` | TIMESTAMP | 있음 | 주문이 승인된 시각 |
+| `order_delivered_carrier_date` | TIMESTAMP | 있음 | 배송업체에 넘긴 시각 |
+| `order_delivered_customer_date` | TIMESTAMP | 있음 | 고객에게 배송을 마친 시각 |
+| `order_estimated_delivery_date` | TIMESTAMP | | 주문할 때 안내한 배송 예정일 |
+
+### silver.order_items
+
+| 컬럼 | 타입 | NULL | 의미 |
+| --- | --- | --- | --- |
+| `order_id` | VARCHAR | | 주문 식별자 |
+| `order_item_id` | BIGINT | | 주문 안의 항목 순번. 주문마다 1부터 시작한다 |
+| `product_id` | VARCHAR | | 상품 식별자 |
+| `seller_id` | VARCHAR | | 판매자 식별자 |
+| `shipping_limit_date` | TIMESTAMP | | 판매자가 배송업체에 넘겨야 하는 기한 |
+| `price` | DECIMAL(12,2) | | 항목의 판매 가격 |
+| `freight_value` | DECIMAL(12,2) | | 항목의 배송비 |
+
+### silver.order_payments
+
+| 컬럼 | 타입 | NULL | 의미 |
+| --- | --- | --- | --- |
+| `order_id` | VARCHAR | | 주문 식별자 |
+| `payment_sequential` | BIGINT | | 주문 안의 결제 순번. 여러 수단으로 나눠 내면 늘어난다 |
+| `payment_type` | VARCHAR | | 결제 수단. `credit_card`, `boleto`(은행 납부용 결제 문서), `voucher`, `debit_card`, `not_defined` |
+| `payment_installments` | BIGINT | | 할부 횟수. 1은 일시불 |
+| `payment_value` | DECIMAL(12,2) | | 결제 금액 |
+
+### silver.order_reviews
+
+| 컬럼 | 타입 | NULL | 의미 |
+| --- | --- | --- | --- |
+| `review_id` | VARCHAR | | 리뷰 식별자. 여러 주문에 나타날 수 있어 단독으로는 고유하지 않다 |
+| `order_id` | VARCHAR | | 주문 식별자 |
+| `review_score` | BIGINT | | 평점(1\~5) |
+| `review_comment_title` | VARCHAR | 있음 | 리뷰 제목 |
+| `review_comment_message` | VARCHAR | 있음 | 리뷰 내용 |
+| `review_creation_date` | TIMESTAMP | | 리뷰가 만들어진 날 |
+| `review_answer_timestamp` | TIMESTAMP | | 리뷰에 답변한 시각 |
+
+### silver.customers
+
+| 컬럼 | 타입 | NULL | 의미 |
+| --- | --- | --- | --- |
+| `customer_id` | VARCHAR | | 고객 레코드 식별자. 주문과 잇는 키 |
+| `customer_unique_id` | VARCHAR | | 실제 고객 식별자 |
+| `customer_zip_code_prefix` | VARCHAR | | 배송지 우편번호 앞 5자리 |
+| `customer_city` | VARCHAR | | 배송지 도시 |
+| `customer_state` | VARCHAR | | 배송지 주(`SP` 같은 두 글자) |
+
+### silver.products
+
+| 컬럼 | 타입 | NULL | 의미 |
+| --- | --- | --- | --- |
+| `product_id` | VARCHAR | | 상품 식별자 |
+| `product_category_name` | VARCHAR | 있음 | 카테고리의 포르투갈어 이름 |
+| `product_name_lenght` | BIGINT | 있음 | 상품명의 글자 수(컬럼 이름의 철자는 원본 그대로다) |
+| `product_description_lenght` | BIGINT | 있음 | 상품 설명의 글자 수(철자는 원본 그대로다) |
+| `product_photos_qty` | BIGINT | 있음 | 상품 사진 수 |
+| `product_weight_g` | BIGINT | 있음 | 무게(g) |
+| `product_length_cm` | BIGINT | 있음 | 길이(cm) |
+| `product_height_cm` | BIGINT | 있음 | 높이(cm) |
+| `product_width_cm` | BIGINT | 있음 | 너비(cm) |
+
+### silver.sellers
+
+| 컬럼 | 타입 | NULL | 의미 |
+| --- | --- | --- | --- |
+| `seller_id` | VARCHAR | | 판매자 식별자 |
+| `seller_zip_code_prefix` | VARCHAR | | 사업장 우편번호 앞 5자리 |
+| `seller_city` | VARCHAR | | 사업장 도시 |
+| `seller_state` | VARCHAR | | 사업장 주 |
+
+### 카테고리 번역
+
+원본 번역표에 빠진 카테고리를 따로 보완했다. 쿼리에는 둘을 합친 `product_category_name_translation_all`을 쓴다.
+
+| 이름 | 종류 | 내용 |
+| --- | --- | --- |
+| `silver.product_category_name_translation` | 테이블 | 원본 번역표 |
+| `silver.product_category_name_translation_corrections` | 테이블 | 직접 더한 번역. `note`에 이유, `created_at`에 더한 날짜가 있다 |
+| `silver.product_category_name_translation_all` | 뷰 | 위 둘을 합친 것 |
+
+`product_category_name_translation_all`의 컬럼:
+
+| 컬럼 | 타입 | NULL | 의미 |
+| --- | --- | --- | --- |
+| `product_category_name` | VARCHAR | | 카테고리의 포르투갈어 이름 |
+| `product_category_name_english` | VARCHAR | | 카테고리의 영어 이름 |
+| `source` | VARCHAR | | 번역의 출처. 원본 번역표이거나 직접 더한 것(`manual`) |
+
+## 정제와 검증용 테이블
+
+### silver.geolocation
+
+우편번호 앞자리 하나에 좌표가 여러 개 있고, 도시나 주가 둘 이상인 경우도 있다.
+
+| 컬럼 | 타입 | NULL | 의미 |
+| --- | --- | --- | --- |
+| `geolocation_zip_code_prefix` | VARCHAR | | 우편번호 앞 5자리 |
+| `geolocation_lat` | DOUBLE | | 위도 |
+| `geolocation_lng` | DOUBLE | | 경도 |
+| `geolocation_city` | VARCHAR | | 원본 도시명 |
+| `geolocation_state` | VARCHAR | | 주 |
+| `normalized_city` | VARCHAR | | 소문자로 바꾸고 악센트와 하이픈 같은 표기 차이를 없앤 도시명 |
+| `canonical_city` | VARCHAR | | `normalized_city`에 `city_corrections`를 적용한 도시명. 도시로 묶을 때 쓴다 |
+
+### silver.city_corrections
+
+| 컬럼 | 타입 | NULL | 의미 |
+| --- | --- | --- | --- |
+| `state` | VARCHAR | | 교정할 주 |
+| `zip_code_prefix` | VARCHAR | | 교정할 우편번호 앞 5자리 |
+| `original_city` | VARCHAR | | 교정 전 도시명(정규화한 이름) |
+| `canonical_city` | VARCHAR | | 교정한 도시명 |
+| `validation_status` | VARCHAR | | 검증 상태 |
+| `correction_reason` | VARCHAR | | 교정한 근거 |
+
+### silver.v_order_quality
+
+주문마다 품질 검사 결과를 참·거짓으로 적은 뷰다. 참이면 문제가 있는 주문이다.
+
+| 컬럼 | 타입 | NULL | 참인 경우 |
+| --- | --- | --- | --- |
+| `order_id` | VARCHAR | | (주문 식별자) |
+| `order_status` | VARCHAR | | (주문 상태) |
+| `invalid_purchase_approval` | BOOLEAN | 있음 | 주문 시각이 승인 시각보다 늦다 |
+| `invalid_approval_carrier` | BOOLEAN | 있음 | 승인 시각이 배송업체 인계 시각보다 늦다 |
+| `invalid_carrier_customer` | BOOLEAN | 있음 | 배송업체 인계 시각이 배송 완료 시각보다 늦다 |
+| `delivered_without_customer_date` | BOOLEAN | | 배송 완료 주문인데 배송 완료 시각이 없다 |
+| `delivered_without_approved_date` | BOOLEAN | | 배송 완료 주문인데 승인 시각이 없다 |
+| `delivered_without_carrier_date` | BOOLEAN | | 배송 완료 주문인데 배송업체 인계 시각이 없다 |
+| `delivered_without_payment` | BOOLEAN | | 배송 완료 주문인데 결제가 없다 |
+| `delivered_without_order_items` | BOOLEAN | | 배송 완료 주문인데 상품 항목이 없다 |
+| `payment_amount_mismatch` | BOOLEAN | 있음 | 주문 금액과 결제 금액의 차이가 0.01을 넘는다 |
+| `payment_amount_exceeds_order` | BOOLEAN | 있음 | 결제 금액이 주문 금액보다 0.01 넘게 크다 |
+| `payment_amount_below_order` | BOOLEAN | 있음 | 결제 금액이 주문 금액보다 0.01 넘게 작다 |
+
+NULL은 비교할 값이 없다는 뜻이다. 시각 비교는 한쪽 시각이 없을 때, 금액 비교는 배송 완료가 아니거나 결제가 없을 때 NULL이다.
+
+## gold
+
+### gold.fact_orders
+
+`order_status = 'delivered'`인 주문만 있다. 전체 주문을 보려면 `silver.orders`를 쓴다.
+
+| 컬럼 | 타입 | NULL | 의미 |
+| --- | --- | --- | --- |
+| `order_id` | VARCHAR | | 주문 식별자 |
+| `customer_id` | VARCHAR | | 고객 레코드 식별자 |
+| `customer_unique_id` | VARCHAR | | 실제 고객 식별자 |
+| `customer_state` | VARCHAR | | 배송지 주 |
+| `customer_city` | VARCHAR | | 배송지 도시 |
+| `order_purchase_timestamp` | TIMESTAMP | | 주문한 시각 |
+| `product_amount` | DECIMAL(38,2) | | 상품 가격의 합 |
+| `freight_amount` | DECIMAL(38,2) | | 배송비의 합 |
+| `order_total_amount` | DECIMAL(38,2) | | 상품 가격과 배송비의 합. 결제 금액과 다를 수 있다 |
