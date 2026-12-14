@@ -11,6 +11,7 @@ Olist 브라질 이커머스 데이터로 온톨로지 기반 한국어 text-to-
 ```bash
 uv sync                          # 의존성 설치 (Python 3.12)
 uv run python src/load_data.py   # data/raw/*.csv → data/database.duckdb의 bronze 스키마
+uv run pytest -q                 # 온톨로지를 DB와 대조(data/database.duckdb 필요)
 ```
 
 ## 데이터
