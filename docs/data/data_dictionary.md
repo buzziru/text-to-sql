@@ -127,7 +127,7 @@ NULL 칸에 "있음"이 없으면 지금 데이터에 NULL이 없다.
 | --- | --- | --- | --- |
 | `product_category_name` | VARCHAR | | 카테고리의 포르투갈어 이름 |
 | `product_category_name_english` | VARCHAR | | 카테고리의 영어 이름 |
-| `source` | VARCHAR | | 번역의 출처. 원본 번역표이거나 직접 더한 것(`manual`) |
+| `source` | VARCHAR | | 번역의 출처. `original`(원본 번역표) 또는 `manual`(직접 더한 것) |
 
 ## 정제와 검증용 테이블
 
@@ -176,7 +176,7 @@ NULL 칸에 "있음"이 없으면 지금 데이터에 NULL이 없다.
 | `payment_amount_exceeds_order` | BOOLEAN | 있음 | 결제 금액이 주문 금액보다 0.01 넘게 크다 |
 | `payment_amount_below_order` | BOOLEAN | 있음 | 결제 금액이 주문 금액보다 0.01 넘게 작다 |
 
-NULL은 비교할 값이 없다는 뜻이다. 시각 비교는 한쪽 시각이 없을 때, 금액 비교는 배송 완료가 아니거나 결제가 없을 때 NULL이다.
+NULL은 비교할 값이 없다는 뜻이다. 시각 비교는 한쪽 시각이 없을 때, 금액 비교는 배송 완료가 아니거나 결제 또는 상품 항목이 없을 때 NULL이다.
 
 ## gold
 
