@@ -1,0 +1,17 @@
+[project]
+name = "text-to-sql"
+version = "0.1.0"
+requires-python = ">=3.12"
+dependencies = [
+    "duckdb>=2.0.1",
+    "numpy>=2.5.5",
+    "pandas>=3.1.2",
+    "python-dotenv>=1.2.4",
+]
+
+[tool.setuptools.packages.find]
+where=["src"]
+
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"

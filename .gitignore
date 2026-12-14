@@ -1,0 +1,19 @@
+# Environment
+.venv/
+.env
+.env.*
+
+# Data
+/data/
+
+# Python Cache
+__pycache__/
+
+# Jupyter Cache
+.ipynb_checkpoints/
+
+*.egg-info
+
+.env
+
+_workspace/
