@@ -3,7 +3,7 @@
 | 층 | 파일 | 담는 것 |
 | --- | --- | --- |
 | 정본 | 코드, `sql/`, `ontology/`, 설정, 테스트, 폴더 `CLAUDE.md`, 스킬 | 결정과 작업 규약 |
-| 진행 | `docs/plan.md`, `docs/data/data_dictionary.md` | 목표, 아직 정본에 반영되지 않은 결정, 단계와 완료 조건. `data_dictionary.md`는 3단계에서 온톨로지로 흡수할지 정한다 |
+| 진행 | `docs/plan.md`, `docs/data/data_dictionary.md` | 목표, 아직 정본에 반영되지 않은 결정, 단계와 완료 조건 |
 | 기록 | `notebooks/`, `docs/data/data_quality.md` | 그때의 분석, 검증 결과(수치와 결과 파일 경로), 정제 이력 |
 | 용어집 | `docs/glossary.md` | 잘못 읽힐 말과 새로 만든 말의 뜻, 처음 쓴 곳 |
 
