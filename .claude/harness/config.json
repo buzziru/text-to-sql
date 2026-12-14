@@ -1,0 +1,24 @@
+{
+  "check": [],
+  "context": "plugin",
+  "outputs": [
+    "src/",
+    "tests/",
+    "sql/",
+    "ontology/"
+  ],
+  "library": [],
+  "axes": {
+    "독자": [
+      "채용 담당자",
+      "본인 학습"
+    ],
+    "산출물": [
+      "코드",
+      "사이트"
+    ],
+    "주제": [
+      "text-to-sql"
+    ]
+  }
+}
