@@ -8,7 +8,7 @@ description: >
   valid_order를 충족하는 주문만 센다.
 
 condition: >
-  COUNT(DISTINCT CAST(purchase_timestamp AS DATE)) >= 2
+  COUNT(DISTINCT CAST(order_purchase_timestamp AS DATE)) >= 2
 
 scope:
   concept: customer

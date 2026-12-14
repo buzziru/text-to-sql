@@ -17,8 +17,10 @@ metrics:
       SUM(silver.order_payments.payment_value)
 
     grain:
-      concept: order
-      attribute: order_id
+      concept: payment
+      attribute:
+        - order_id
+        - payment_sequential
 
     source:
       table: silver.order_payments

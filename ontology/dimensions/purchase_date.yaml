@@ -22,3 +22,7 @@ time_grains:
   - month
   - quarter
   - year
+
+result_notes:
+  - metric: customer_count
+    text: 여러 기간에 걸쳐 주문한 고객은 기간마다 세므로, 기간별 고객 수의 합이 전체 고객 수보다 클 수 있다.

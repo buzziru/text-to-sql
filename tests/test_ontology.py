@@ -62,6 +62,14 @@ def columns(con):
     return {(table, column): data_type for table, column, data_type in rows}
 
 
+def assert_unique(con, table, key):
+    key = ", ".join(as_list(key))
+    total, distinct = con.execute(
+        f"SELECT COUNT(*), COUNT(DISTINCT ({key})) FROM {table}"
+    ).fetchone()
+    assert total == distinct, f"{table}({key})가 고유하지 않다"
+
+
 @each(CONCEPTS)
 def test_concept(item, columns):
     assert set(as_list(item["identity"]["attribute"])) <= attributes(item["id"])
@@ -72,12 +80,20 @@ def test_concept(item, columns):
 
 
 @each(RELATIONSHIPS)
-def test_relationship(item, columns):
+def test_relationship(item, con, columns):
     assert {item["source"], item["target"]} <= CONCEPTS.keys()
     mapping = item["mapping"]
     if "via" not in mapping:
         for end in ("source", "target"):
             assert (mapping[end]["table"], mapping[end]["column"]) in columns
+        one_sides = {
+            "one_to_many": ["source"],
+            "many_to_one": ["target"],
+            "one_to_one": ["source", "target"],
+        }[item["type"]]
+        if mapping["source"] != mapping["target"]:
+            for end in one_sides:
+                assert_unique(con, mapping[end]["table"], mapping[end]["column"])
         return
     current = item["source"]
     for step in mapping["via"]:
@@ -94,6 +110,7 @@ def test_base_metric(item, con, columns):
     assert source["table"] in item["expression"]
     grain = item["grain"]
     assert set(as_list(grain["attribute"])) <= attributes(grain["concept"])
+    assert_unique(con, source["table"], grain["attribute"])
 
     sql = f"SELECT {item['expression']} FROM {source['table']}"
     if item["default_filters"]:
@@ -112,6 +129,7 @@ def test_dimension(item):
     source = item["source"]
     assert source["attribute"] in attributes(source["concept"])
     assert {n["metric"] for n in item.get("result_notes", [])} <= METRICS.keys()
+    assert set(item.get("group_with", [])) <= DIMENSIONS.keys()
 
 
 @each(RULES)
@@ -128,6 +146,15 @@ def test_constraint(item):
         assert {condition["left"], condition["right"]} <= names
     if "applies_when" in item:
         assert item["applies_when"]["rule"] in RULES
+
+
+def test_repeat_customer_condition(con):
+    repeat, total = con.execute(
+        "SELECT COUNT(*) FILTER (WHERE is_repeat), COUNT(*) FROM ("
+        f" SELECT {RULES['repeat_customer']['condition']} AS is_repeat"
+        " FROM gold.fact_orders GROUP BY customer_unique_id)"
+    ).fetchone()
+    assert 0 < repeat < total
 
 
 def test_revenue_matches_fact_orders(con):

@@ -15,3 +15,5 @@ source:
   attribute: product_category_name_english
 
 data_type: string
+
+null_label: 카테고리 없음
