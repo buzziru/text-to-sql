@@ -18,4 +18,4 @@ uv run pytest -q                 # 온톨로지와 sql/을 DB와 대조(silver�
 ## 데이터
 
 - `data/`는 git으로 추적하지 않는다. 원본 CSV(`data/raw/olist_*.csv`)는 Kaggle에서 직접 내려받아 둔다.
-- silver와 gold의 정의는 `sql/`에 있고, 고치는 방법은 `sql/CLAUDE.md`에 있다. 노트북에 남은 `CREATE`, `ALTER`, `INSERT` 셀은 그때의 기록이므로 다시 실행하지 않는다.
+- silver와 gold의 정의는 `sql/`에 있고, 고치는 방법은 `sql/CLAUDE.md`에 있다. 노트북에 남은 silver와 gold를 바꾸는 셀은 그때의 기록이므로 다시 실행하지 않는다.

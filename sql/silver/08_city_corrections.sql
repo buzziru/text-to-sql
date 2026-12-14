@@ -4,7 +4,8 @@ CREATE OR REPLACE TABLE silver.city_corrections (
     original_city VARCHAR,
     canonical_city VARCHAR,
     validation_status VARCHAR,
-    correction_reason VARCHAR
+    correction_reason VARCHAR,
+    PRIMARY KEY (state, zip_code_prefix, original_city)
 );
 
 INSERT INTO silver.city_corrections VALUES

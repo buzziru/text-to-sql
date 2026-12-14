@@ -13,7 +13,7 @@ def build(con, sql_dir=SQL_DIR):
             violations = run_file(con, path).fetchall()
             if violations:
                 raise ValueError(f"{path.name} 검사에 걸린 행: {violations[:5]}")
-    except Exception:
+    except BaseException:
         con.rollback()
         raise
     con.commit()

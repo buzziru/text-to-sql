@@ -5,7 +5,7 @@
 ## 정제를 바꾸는 순서
 
 1. 노트북에서는 `SELECT`로 조사만 한다. silver와 gold를 바꾸는 문장은 이 폴더의 파일에 적는다.
-2. 해당 파일을 고친다. 도시명 교정은 `silver/08_city_corrections.sql`에, 카테고리 번역은 `silver/07_category_translation.sql`에 행을 더한다.
+2. 해당 파일을 고친다. 도시명 교정은 `silver/08_city_corrections.sql`에, 카테고리 번역은 `silver/07_category_translation.sql`에 행을 더한다. `customers`는 교정표의 `original_city`를 원본 표기 그대로와 비교하므로, 하이픈이나 작은따옴표가 든 이름은 교정되지 않는다.
 3. 노트북에서 열어 둔 연결로 다시 만든다.
 
    ```python
@@ -20,6 +20,6 @@
 - 파일은 여러 번 실행해도 결과가 같게 쓴다. 테이블과 뷰는 `CREATE OR REPLACE`로 만들고, 만든 날짜는 `CURRENT_DATE` 대신 값으로 적는다.
 - silver는 자기 자신이 아니라 bronze와 앞 번호의 silver에서 만든다. gold는 silver와 앞 번호의 gold에서 만든다.
 - 테이블 이름에는 스키마를 붙인다.
-- `CREATE OR REPLACE TABLE`은 기본 키를 이어받지 않으므로 같은 파일에서 `ADD PRIMARY KEY`로 다시 건다.
+- silver 테이블에는 기본 키를 건다. 예외는 `checks/primary_key.sql`에 있다. `CREATE OR REPLACE TABLE`은 있던 기본 키를 이어받지 않으므로 같은 파일에서 건다.
 - `checks/`의 파일은 위반한 행을 고르는 `SELECT` 하나다. 한 행이라도 나오면 `build`가 실패한다.
 - 파일을 지우거나 테이블 이름을 바꿔도 DB에 있던 옛 테이블은 남는다. 직접 `DROP`한다.

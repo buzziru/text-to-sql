@@ -3,6 +3,7 @@ import shutil
 import duckdb
 import pytest
 
+from text_to_sql import build as build_module
 from text_to_sql.build import build
 from text_to_sql.config import DB_PATH, SQL_DIR
 
@@ -48,7 +49,9 @@ def describe(con, database):
 
 def test_database_matches_sql(con):
     build(con)
+    con = con.cursor()
     built = describe(con, "memory")
+    assert built
     assert built <= describe(con, "source"), "build를 다시 실행해야 한다"
     for table in sorted({row[0] for row in built}):
         differences = con.execute(
@@ -89,6 +92,12 @@ def test_database_matches_sql(con):
             "missing_category_translation",
         ),
         (
+            "07_category_translation.sql",
+            "'portateis_cozinha_e_preparadores_de_alimentos'",
+            "'perfumaria'",
+            "duplicate_category_translation",
+        ),
+        (
             "01_orders.sql",
             "SELECT *",
             "SELECT * REPLACE ("
@@ -103,6 +112,24 @@ def test_failed_check_rolls_back(con, sql_dir, file, old, new, check):
     with pytest.raises(ValueError, match=check):
         build(con, sql_dir)
     assert con.execute("FROM silver.orders").fetchall() == [(1,)]
+
+
+def test_duplicate_city_correction_fails(con, sql_dir):
+    path = sql_dir / "silver" / "08_city_corrections.sql"
+    replace(path, "'19870', 'florinia'", "'07097', 'adamantina'")
+    with pytest.raises(duckdb.ConstraintException):
+        build(con, sql_dir)
+
+
+def test_interrupt_rolls_back(con, monkeypatch):
+    def interrupt(con, path):
+        raise KeyboardInterrupt
+
+    with monkeypatch.context() as patch:
+        patch.setattr(build_module, "run_file", interrupt)
+        with pytest.raises(KeyboardInterrupt):
+            build(con)
+    con.begin()
 
 
 def test_sql_error_names_file_and_rolls_back(con, sql_dir):
