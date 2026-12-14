@@ -52,6 +52,15 @@
 |---|---:|---:|---:|
 | `delivered` 주문 | 37 | 93,396 | 93,358 |
 
+```sql
+WITH c AS (
+    SELECT customer_unique_id, COUNT(DISTINCT customer_state) AS states
+    FROM gold.fact_orders
+    GROUP BY customer_unique_id
+)
+SELECT COUNT(*) FILTER (WHERE states > 1), SUM(states), COUNT(*) FROM c;
+```
+
 **판단**
 
 같은 고객의 배송지가 주문마다 다른 이유는 데이터에 없다. 오류인지 고객 사정에 따른 변경인지 구분할 수 없으므로 값을 고치지 않는다.

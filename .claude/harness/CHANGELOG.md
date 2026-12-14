@@ -6,6 +6,6 @@
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | 2026-12-14 | 쌓임 | workflow | .claude/harness/ | 첫 구축 | 하네스 구축 | 장치 없음: 첫 구축 | build |
 | 2026-12-14 | 쌓임 | domain-fact | `CLAUDE.md`, `ontology/CLAUDE.md`, `docs/glossary.md`, `docs/plan.md` | 온톨로지 형식 규약을 폴더 CLAUDE.md로, Customer 집계 기준을 용어집으로, data_dictionary 처리 결정을 계획 3단계로 옮김 | 온톨로지 파일을 다룰 때만 필요한 규약이고 같은 사실을 두 곳에 두지 않기 위해. 3단계에서 Pydantic 모델이 형식의 정본이 되면 폴더 CLAUDE.md를 모델을 가리키게 줄인다 | 장치 없음: 문서 위치 이동 | 요청: 2026-12-14 |
-| 2026-12-14 | 보완 | domain-fact | `ontology/CLAUDE.md` | grain의 뜻, 비율 지표, 기본 필터, 결과 안내 문구를 적는 규약을 더함 | 지표와 차원 파일을 처음 쓰면서 형식을 정해야 했음 | tests/test_ontology.py | 요청: 2026-12-14 |
-| 2026-12-14 | 쌓임 | mechanical | `.claude/harness/config.json`, `CLAUDE.md` | 온톨로지의 컬럼, 참조, 지표 실행 확인을 pytest로 만들어 check에 등록 | 코드로 확인할 수 있는 것을 평가 에이전트가 보지 않게 하기 위해. 3단계에서 검증기를 만들면 합친다 | tests/test_ontology.py | 요청: 2026-12-14 |
+| 2026-12-14 | 보완 | domain-fact | `ontology/CLAUDE.md` | 지표, 차원, 규칙 조건을 적는 규약을 더함 | 지표와 차원 파일을 처음 쓰면서 형식을 정해야 했음 | tests/test_ontology.py | 요청: 2026-12-14 |
+| 2026-12-14 | 쌓임 | mechanical | `.claude/harness/config.json`, `CLAUDE.md`, `.claude/rules/workflow.md` | 온톨로지의 컬럼, 참조, 지표 실행 확인을 pytest로 만들어 check에 등록 | 코드로 확인할 수 있는 것을 평가 에이전트가 보지 않게 하기 위해. 3단계에서 검증기를 만들면 합친다 | tests/test_ontology.py | 요청: 2026-12-14 |
 | 2026-12-14 | 보완 | boundary | `.claude/rules/docs.md`, `docs/plan.md` | 다음 할 일을 계획 문서에서 빼고 핸드오프 문서로 옮김 | 계획 문서를 작업마다 고치지 않기 위해 | 장치 없음: 문서 위치 규칙 | 요청: 2026-12-14 |

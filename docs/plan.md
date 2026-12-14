@@ -32,11 +32,7 @@
 ## 온톨로지
 
 - 개념, 지표, 업무 규칙의 정의는 사용자가 쓴다. Claude는 형식 규약, 로더, 검증기, IR 스키마, 컴파일러를 만들고 사용자가 쓴 YAML을 검토한다. 차원처럼 정의가 기계적인 부분은 Claude가 초안을 쓸 수 있다.
-- 검증기는 아래 항목을 확인하고 pytest로 돌린다.
-  - `source.table`과 `source.column`이 실제 DB에 있는지
-  - 관계의 `source`, `target`, `mapping.via`가 가리키는 `id`가 있는지
-  - 지표의 `expression`이 SQL로 파싱되고 `source`와 같은 테이블을 가리키는지
-  - `data_type`이 DB 컬럼 타입과 맞는지
+- 온톨로지를 DB와 대조하는 검사는 `tests/test_ontology.py`에 있다.
 - 온톨로지는 나중에 Power BI 시맨틱 모델(테이블, 관계, DAX measure)을 생성하는 정본이 된다. 그래서 지표의 `aggregation`, `grain`, `default_filters`는 SQL 문자열 하나로 적지 않고 구조로 적는다.
 
 ## LLM
