@@ -10,3 +10,4 @@
 | 2026-12-14 | 쌓임 | mechanical | `.claude/harness/config.json`, `CLAUDE.md`, `.claude/rules/workflow.md` | 온톨로지의 컬럼, 참조, 지표 실행 확인을 pytest로 만들어 check에 등록 | 코드로 확인할 수 있는 것을 평가 에이전트가 보지 않게 하기 위해. 3단계에서 검증기를 만들면 합친다 | tests/test_ontology.py | 요청: 2026-12-14 |
 | 2026-12-14 | 보완 | boundary | `.claude/rules/docs.md`, `docs/plan.md` | 다음 할 일을 계획 문서에서 빼고 핸드오프 문서로 옮김 | 계획 문서를 작업마다 고치지 않기 위해 | 장치 없음: 문서 위치 규칙 | 요청: 2026-12-14 |
 | 2026-12-14 | 보완 | workflow | `.claude/skills/run-evaluation/SKILL.md` | 평가와 검토를 병렬로 부르고 diff와 검사 항목을 나눠 맡기게 함 | 차례로 돌리며 같은 파일을 되풀이해 읽어 시간이 들었고, 코드로 확인되는 것까지 에이전트가 봤음 | 장치 없음: 운영 절차 | 요청: 2026-12-14 |
+| 2026-12-14 | 쌓임 | workflow | `.claude/rules/workflow.md`, `.claude/rules/approvals.md` | 작업 범위를 먼저 합의하고 범위가 닫혔는지 확인한 뒤 PR을 열게 함 | 지시 한두 개를 커밋하고 바로 PR을 열려 해 한 주제가 닫히지 않았음 | 장치 없음: 문서 규칙 | 요청: 2026-12-14 |
