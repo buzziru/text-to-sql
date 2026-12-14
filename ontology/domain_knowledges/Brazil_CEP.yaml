@@ -21,7 +21,7 @@ facts:
       따라서 상세 우편번호를 복원할 수 없다.
 
 applies_to:
-  - concept: customer
+  - concept: order_customer
     attribute: customer_zip_code_prefix
 
   - concept: seller

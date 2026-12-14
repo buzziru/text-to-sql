@@ -35,8 +35,8 @@ attributes:
       주문별로 순번이 새로 시작되므로 전체 데이터에서 고유하지 않다.
     source:
       table: silver.order_items
-      column: order_items_id
-    data_type: string
+      column: order_item_id
+    data_type: number
 
   - id: product_id
     name: Product ID
