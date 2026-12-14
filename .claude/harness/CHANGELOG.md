@@ -16,3 +16,4 @@
 | 2026-12-14 | 보완 | domain-fact | `CLAUDE.md`, `sql/CLAUDE.md`, `.claude/rules/workflow.md` | silver와 gold의 정의를 노트북에서 `sql/`로 옮기고 정제를 바꾸는 순서를 정함. silver의 SQL도 사용자가 쓴 파일로 봄 | 정제할 때마다 노트북을 찾아가 gold까지 손으로 다시 만들어야 했음 | tests/test_build.py, sql/checks/ | 요청: 2026-12-14 |
 | 2026-12-15 | 보완 | workflow | `.claude/rules/workflow.md` | 계획 문서나 규칙만 고친 변경과 앞 PR에서 남은 should를 다음 작업 PR에 함께 넣게 함 | 계획 문서 두 줄만으로 PR을 열려 해 사용자가 확인할 횟수가 늘 뻔했음 | 장치 없음: 문서 규칙 | 요청: 2026-12-15 |
 | 2026-12-15 | 보완 | workflow | `.claude/skills/run-evaluation/SKILL.md` | 라운드가 끝난 뒤 남은 should를 핸드오프에도 적고 다음 작업 PR에서 반영하게 함 | PR 본문에만 적으면 병합한 뒤 반영할 자리가 없었음 | 장치 없음: 운영 절차 | 요청: 2026-12-15 |
+| 2026-12-15 | 쌓임 | quality | `.claude/rubrics/code.md` | 검사와 테스트가 막으려는 문제를 실제로 잡는지 보는 R2를 더함 | 두 작업에서 위반이 있어도 통과하는 테스트와 검사가 지적됨 | 장치 없음: 평가 항목 | 요청: 2026-12-15 |
