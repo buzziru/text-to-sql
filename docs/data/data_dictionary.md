@@ -85,8 +85,8 @@ NULL 칸에 "있음"이 없으면 지금 데이터에 NULL이 없다.
 | `customer_id` | VARCHAR | | 고객 레코드 식별자. 주문과 잇는 키 |
 | `customer_unique_id` | VARCHAR | | 실제 고객 식별자 |
 | `customer_zip_code_prefix` | VARCHAR | | 배송지 우편번호 앞 5자리 |
-| `customer_city` | VARCHAR | | 배송지 도시 |
 | `customer_state` | VARCHAR | | 배송지 주(`SP` 같은 두 글자) |
+| `customer_city` | VARCHAR | | 배송지 도시 |
 
 ### silver.products
 

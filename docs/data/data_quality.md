@@ -316,8 +316,8 @@ FROM silver.v_order_quality;
 
 ## 9. City Name Consistency
 
-**대상 테이블:** `geolocation`  
-**대상 컬럼:** `geolocation_zip_code_prefix`, `geolocation_city`, `geolocation_state`  
+**대상 테이블:** `geolocation`, `customers`  
+**대상 컬럼:** `geolocation_zip_code_prefix`, `geolocation_city`, `geolocation_state`, `customer_city`  
 **확인한 날:** 2026-12-14
 
 **검증 규칙**
@@ -333,7 +333,7 @@ FROM silver.v_order_quality;
 |---|---:|---:|
 | 원본(`geolocation_city`) | 8,556 | 8,463 |
 | 정규화 뒤(`normalized_city`) | 521 | 6,318 |
-| 교정 뒤(`canonical_city`) | 519 | 6,317 |
+| 교정 뒤(`canonical_city`) | 518 | 6,317 |
 
 주가 둘 이상인 우편번호는 8개다. 8개 모두 한쪽 주에는 행이 하나뿐이다.
 
@@ -360,12 +360,13 @@ FROM zips;
 
 - `adamantina`는 멀리 떨어진 두 우편번호에 나온다. `17800`은 좌표와 고객 데이터가 모두 아다만치나와 맞는다. `07097`의 2행은 좌표가 같은 우편번호의 `guarulhos` 166행과 가깝고, 이 우편번호의 고객 레코드 10건도 모두 `guarulhos`다.
 - `florinia`와 `florinea`는 같은 우편번호 `19870`에 나온다. 공식 이름은 Florínea다.
-- `sao paulo`가 우편번호 `18271`에 1행 있다. 이 우편번호의 나머지 112행은 `tatui`다.
+- `sao paulo`가 우편번호 `18271`에 1행 있다. 이 행은 좌표가 같은 우편번호의 `tatui` 112행과 가깝고, 이 우편번호의 고객 레코드 15건도 모두 `tatui`다.
+- `customers`에도 우편번호 `19870`에 `florinia`로 적힌 고객 레코드가 1건 있다.
 - 정규화 뒤에 남은 차이에는 지구와 상위 도시가 섞인 것(`itabatan`과 `mucuri`), 띄어쓰기 차이(`santa barbara doeste`와 `santa barbara d oeste`), 깨진 문자(`florian&oacute;polis`)가 있다.
 
 **판단**
 
-`07097`의 `adamantina`는 도시명을 잘못 적은 것이고, `florinia`는 철자 오류로 추정한다. `18271`의 `sao paulo`는 다른 도시로 보이지만 교정할 근거가 부족하다고 보았다.
+`07097`의 `adamantina`와 `18271`의 `sao paulo`는 도시명을 잘못 적은 것이고, `florinia`는 철자 오류로 추정한다.
 
 **처리 방침**
 
@@ -376,6 +377,7 @@ FROM zips;
 |---|---|---|---:|
 | `07097` | `adamantina` | `guarulhos` | 2 |
 | `19870` | `florinia` | `florinea` | 16 |
+| `18271` | `sao paulo` | `tatui` | 1 |
 
-- `18271`의 `sao paulo`와 정규화 뒤에 남은 나머지 차이는 교정하지 않았다.
-- 교정은 `geolocation`에만 적용했다. `silver.customers`에는 `florinia`로 적힌 고객 레코드가 1건 남아 있다.
+- 정규화 뒤에 남은 나머지 차이는 교정하지 않았다.
+- `silver.customers`에는 같은 교정 규칙을 `customer_city`에 바로 적용했다. `florinia` 1건이 `florinea`로 바뀌었고, 원본 도시명은 `bronze.customers`에 있다.
