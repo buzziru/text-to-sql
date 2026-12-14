@@ -1,0 +1,28 @@
+{
+  "permissions": {
+    "deny": [
+      "Bash(git push origin main*)",
+      "PowerShell(git push origin main*)",
+      "Bash(git push * main)",
+      "PowerShell(git push * main)",
+      "Bash(git push *:main*)",
+      "PowerShell(git push *:main*)",
+      "Bash(git push --force*)",
+      "PowerShell(git push --force*)",
+      "Bash(git push -f*)",
+      "PowerShell(git push -f*)",
+      "Bash(git push * --force*)",
+      "PowerShell(git push * --force*)",
+      "Bash(git push * -f*)",
+      "PowerShell(git push * -f*)",
+      "Bash(git add -A*)",
+      "PowerShell(git add -A*)",
+      "Bash(git add --all*)",
+      "PowerShell(git add --all*)",
+      "Bash(git add .)",
+      "PowerShell(git add .)",
+      "Bash(git add ./)",
+      "PowerShell(git add ./)"
+    ]
+  }
+}
