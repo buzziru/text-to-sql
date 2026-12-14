@@ -13,3 +13,4 @@
 | 2026-12-14 | 쌓임 | workflow | `.claude/rules/workflow.md`, `.claude/rules/approvals.md`, `.claude/skills/run-evaluation/SKILL.md` | 작업 범위를 먼저 합의하고, 평가와 검토를 부르기 전에 범위가 닫혔는지 확인하게 함 | 지시 한두 개를 커밋하고 바로 PR을 열려 해 한 주제가 닫히지 않았음 | 장치 없음: 문서 규칙 | 요청: 2026-12-14 |
 | 2026-12-14 | 보완 | domain-fact | `CLAUDE.md` | silver를 만드는 노트북 목록에 금액 컬럼 변환과 품질 뷰를 정의한 노트북을 더함 | 목록대로만 다시 만들면 지금 silver와 달라짐 | 장치 없음: 문서 규칙 | 요청: 2026-12-14 |
 | 2026-12-14 | 보완 | boundary | `.claude/rules/docs.md`, `docs/plan.md` | 데이터 사전을 참고 층으로 옮기고 온톨로지와 겹쳐 적는 것을 예외로 둠 | 사용자가 쿼리할 때 기본 테이블까지 한 문서에서 훑기 위해 | 장치 없음: 문서 규칙 | 요청: 2026-12-14 |
+| 2026-12-14 | 보완 | domain-fact | `CLAUDE.md`, `sql/CLAUDE.md`, `.claude/rules/workflow.md` | silver와 gold의 정의를 노트북에서 `sql/`로 옮기고 정제를 바꾸는 순서를 정함. silver의 SQL도 사용자가 쓴 파일로 봄 | 정제할 때마다 노트북을 찾아가 gold까지 손으로 다시 만들어야 했음 | tests/test_build.py, sql/checks/ | 요청: 2026-12-14 |

@@ -15,7 +15,7 @@
 | [`silver.sellers`](#silversellers) | 판매자 | `seller_id` | |
 | [`silver.product_category_name_translation_all`](#카테고리-번역) | 상품 카테고리 | `product_category_name` | |
 | [`silver.geolocation`](#silvergeolocation) | 우편번호 앞자리의 좌표 하나 | 없음 | 우편번호 앞자리. 바로 조인하면 행이 늘어난다 |
-| [`silver.city_corrections`](#silvercity_corrections) | 도시명 교정 규칙 | 없음 | |
+| [`silver.city_corrections`](#silvercity_corrections) | 도시명 교정 규칙 | `state`, `zip_code_prefix`, `original_city` | |
 | [`silver.v_order_quality`](#silverv_order_quality) | 주문(뷰) | `order_id` | `order_id` → orders |
 | [`gold.fact_orders`](#goldfact_orders) | 배송 완료 주문 | `order_id` | `order_id` → orders |
 
