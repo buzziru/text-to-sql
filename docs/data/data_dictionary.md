@@ -1,6 +1,6 @@
 # 데이터 사전
 
-쿼리할 때 보는 silver와 gold의 테이블·컬럼 요약이다. 검증 결과와 수치는 `data_quality.md`에 있다.
+쿼리할 때 보는 silver와 gold의 테이블·컬럼 요약이다. 데이터를 빠르게 파악하려고 만든 사본이라 정본이 아니며, 다른 곳과 어긋나면 다른 곳을 따른다. 검증 결과와 수치는 `data_quality.md`에 있다.
 
 ## 한눈에 보기
 
@@ -39,7 +39,7 @@ NULL 칸에 "있음"이 없으면 지금 데이터에 NULL이 없다.
 | `customer_id` | VARCHAR | | 이 주문의 고객 레코드 식별자 |
 | `order_status` | VARCHAR | | 주문의 현재 상태. `delivered`, `shipped`, `canceled`, `unavailable`, `invoiced`, `processing`, `created`, `approved` |
 | `order_purchase_timestamp` | TIMESTAMP | | 주문한 시각 |
-| `order_approved_at` | TIMESTAMP | 있음 | 주문이 승인된 시각 |
+| `order_approved_at` | TIMESTAMP | 있음 | 결제가 승인된 시각 |
 | `order_delivered_carrier_date` | TIMESTAMP | 있음 | 배송업체에 넘긴 시각 |
 | `order_delivered_customer_date` | TIMESTAMP | 있음 | 고객에게 배송을 마친 시각 |
 | `order_estimated_delivery_date` | TIMESTAMP | | 주문할 때 안내한 배송 예정일 |
