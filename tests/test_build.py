@@ -74,6 +74,27 @@ def test_database_matches_sql(con):
             "'são paulo'",
             "unapplied_city_correction",
         ),
+        (
+            "01_orders.sql",
+            "FROM bronze.orders",
+            "FROM bronze.orders"
+            " WHERE order_id <> (SELECT MIN(order_id) FROM bronze.order_items)",
+            "foreign_key",
+        ),
+        ("02_order_items.sql", "CAST(price", "CAST(-price", "negative_amount"),
+        (
+            "07_category_translation.sql",
+            "'portateis_cozinha_e_preparadores_de_alimentos'",
+            "'portateis_cozinha'",
+            "missing_category_translation",
+        ),
+        (
+            "01_orders.sql",
+            "SELECT *",
+            "SELECT * REPLACE ("
+            "order_approved_at - INTERVAL 1 YEAR AS order_approved_at)",
+            "purchase_after_approval",
+        ),
     ],
 )
 def test_failed_check_rolls_back(con, sql_dir, file, old, new, check):

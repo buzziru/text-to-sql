@@ -26,7 +26,7 @@
 
 - 메달리온 구조: `bronze`(CSV 원본) → `silver`(정제) → `gold`(분석 마트). text-to-SQL은 silver와 gold를 대상으로 한다.
 - 개념과 속성은 silver를 원천으로 두고, 계산 비용이 큰 지표는 gold 마트를 원천으로 둔다.
-- silver와 gold는 `sql/`의 순수 SQL 파일과 실행기(`src/text_to_sql/build.py`)로 만든다. SQL 학습이 목적이고 Power BI도 새로 배워야 하므로 dbt 같은 도구는 더하지 않는다. `docs/data/data_quality.md`의 검증 규칙은 SQL 검사 파일로 옮긴다.
+- silver와 gold는 `sql/`의 순수 SQL 파일과 실행기(`src/text_to_sql/build.py`)로 만든다. SQL 학습이 목적이고 Power BI도 새로 배워야 하므로 dbt 같은 도구는 더하지 않는다. 위반이 없어야 하는 규칙은 `sql/checks/`로 검사하고, 예외가 있는 주문은 `silver.v_order_quality`에 표시한다.
 - cohort와 RFM은 직접 SQL로 분석해 gold 마트와 온톨로지 지표로 올린다. 분석하며 내린 판단이 온톨로지 설계의 근거가 되고, 그 SQL은 평가셋의 정답으로도 쓴다.
 
 ## 온톨로지
