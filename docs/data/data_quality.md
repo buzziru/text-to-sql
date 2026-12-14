@@ -111,3 +111,205 @@ FROM silver.v_order_quality;
 
 - 시각을 고치거나 주문을 지우지 않는다.
 - 위반 여부를 `silver.v_order_quality`에 주문별로 표시한다.
+
+## 4. Key and Referential Integrity
+
+**대상 테이블:** silver의 원본 테이블 8개  
+**확인한 날:** 2026-12-14
+
+**검증 규칙**
+
+- 테이블마다 한 행을 고유하게 가리키는 키가 있다.
+- 외래 키의 값은 가리키는 테이블에 있다.
+
+**검증 결과**
+
+| 관계 | 가리키는 행이 없는 행 |
+|---|---:|
+| `orders.customer_id` → `customers` | 0 |
+| `order_items.order_id` → `orders` | 0 |
+| `order_items.product_id` → `products` | 0 |
+| `order_items.seller_id` → `sellers` | 0 |
+| `order_payments.order_id` → `orders` | 0 |
+| `order_reviews.order_id` → `orders` | 0 |
+
+`products.product_category_name`은 번역표에 없는 값이 있다(6절).
+
+```sql
+SELECT COUNT(*)
+FROM silver.order_reviews AS r
+ANTI JOIN silver.orders AS o USING (order_id);
+```
+
+**추가 조사 결과**
+
+- `review_id`는 고유하지 않다. 789개가 둘 이상의 주문에 나타난다. `review_id`와 `order_id`를 묶으면 고유하다.
+- 리뷰가 둘 이상인 주문이 547건이다.
+- 반대 방향으로 보면 하위 행이 없는 주문이 있다.
+
+| 없는 것 | 주문 수 | 주문 상태 |
+|---|---:|---|
+| 상품 항목 | 775 | `unavailable` 603, `canceled` 164, `created` 5, `invoiced` 2, `shipped` 1 |
+| 결제 | 1 | `delivered` 1 |
+| 리뷰 | 768 | |
+
+**처리 방침**
+
+- silver 테이블에 기본 키를 건다. `order_items`, `order_payments`, `order_reviews`는 복합 키다.
+- 하위 행이 없는 주문을 지우지 않는다. 결제나 상품 항목이 없는 `delivered` 주문은 `silver.v_order_quality`에 표시한다.
+
+## 5. Missing Values
+
+**대상 테이블:** `orders`, `order_reviews`, `products`  
+**확인한 날:** 2026-12-14
+
+**검증 결과**
+
+원본에서 온 나머지 silver 테이블에는 NULL이 없다.
+
+| 테이블 | 컬럼 | NULL 행 |
+|---|---|---:|
+| `orders` | `order_approved_at` | 160 |
+| `orders` | `order_delivered_carrier_date` | 1,783 |
+| `orders` | `order_delivered_customer_date` | 2,965 |
+| `order_reviews` | `review_comment_title` | 87,656 |
+| `order_reviews` | `review_comment_message` | 58,247 |
+| `products` | `product_category_name`, `product_name_lenght`, `product_description_lenght`, `product_photos_qty` | 610 |
+| `products` | `product_weight_g`, `product_length_cm`, `product_height_cm`, `product_width_cm` | 2 |
+
+```sql
+SELECT
+    COUNT(*) FILTER (WHERE product_category_name IS NULL),
+    COUNT(*) FILTER (WHERE product_weight_g IS NULL)
+FROM silver.products;
+```
+
+**추가 조사 결과**
+
+- `orders`의 NULL 가운데 `delivered` 주문에 있는 것은 3절에 적었다.
+- 리뷰 56,518건은 제목과 내용이 모두 없다. 점수는 모든 리뷰에 있다.
+- `products`의 상품 정보 네 컬럼은 같은 610개 상품에서 함께 비어 있다. 이 상품은 주문 1,451건의 항목 1,603개에 나온다. 크기와 무게 네 컬럼도 같은 2개 상품에서 함께 비어 있다.
+
+**판단**
+
+리뷰의 NULL은 점수만 남긴 리뷰다. 상품 정보가 빠진 원인은 데이터에 없다.
+
+**처리 방침**
+
+- NULL을 다른 값으로 채우거나 행을 지우지 않는다.
+
+## 6. Category Translation Coverage
+
+**대상 테이블:** `products`, `product_category_name_translation`  
+**대상 컬럼:** `product_category_name`  
+**확인한 날:** 2026-12-14
+
+**검증 규칙**
+
+- 상품의 카테고리 이름은 모두 번역표에 있다.
+
+**검증 결과**
+
+카테고리 73개 가운데 2개가 원본 번역표(71행)에 없다.
+
+| product_category_name | 상품 수 |
+|---|---:|
+| `portateis_cozinha_e_preparadores_de_alimentos` | 10 |
+| `pc_gamer` | 3 |
+
+```sql
+SELECT product_category_name, COUNT(*)
+FROM silver.products
+ANTI JOIN silver.product_category_name_translation USING (product_category_name)
+WHERE product_category_name IS NOT NULL
+GROUP BY product_category_name;
+```
+
+**처리 방침**
+
+- 원본 번역표를 고치지 않고 빠진 번역 2건을 `silver.product_category_name_translation_corrections`에 더했다.
+- 둘을 합친 뷰 `silver.product_category_name_translation_all`을 쓴다. 이 뷰에서 번역이 없는 카테고리는 0개다.
+
+## 7. Zero Freight Value
+
+**대상 테이블:** `order_items`  
+**대상 컬럼:** `freight_value`  
+**확인한 날:** 2026-12-14
+
+**검증 규칙**
+
+- 가격과 배송비는 음수가 아니다.
+- 배송비가 0인 항목을 따로 조사한다.
+
+**검증 결과**
+
+| 컬럼 | 최솟값 | 최댓값 | 0인 항목 |
+|---|---:|---:|---:|
+| `price` | 0.85 | 6,735.00 | 0 |
+| `freight_value` | 0.00 | 409.68 | 383 |
+
+```sql
+SELECT s.seller_state, COUNT(*), COUNT(DISTINCT seller_id), COUNT(DISTINCT product_id)
+FROM silver.order_items
+JOIN silver.sellers AS s USING (seller_id)
+WHERE freight_value = 0
+GROUP BY s.seller_state;
+```
+
+**추가 조사 결과**
+
+- 383개 항목은 모두 SP주 판매자 9명이 판 상품 10개에서 나왔다.
+- `relogios_presentes` 214개, `moveis_decoracao` 98개, `ferramentas_jardim` 56개로 세 카테고리가 대부분이다.
+- 381개는 `delivered`, 2개는 `shipped` 주문이다.
+
+**판단**
+
+일부 판매자가 특정 상품을 무료로 배송한 것으로 추정한다. 무료 배송 여부를 나타내는 컬럼이 없어 확정할 수 없다.
+
+**처리 방침**
+
+- 원본 값을 유지한다.
+
+## 8. Payment Amount Consistency
+
+**대상 테이블:** `order_items`, `order_payments`  
+**대상 컬럼:** `price`, `freight_value`, `payment_value`  
+**확인한 날:** 2026-12-14
+
+**검증 규칙**
+
+- `delivered` 주문에서 상품 가격과 배송비의 합은 결제 금액의 합과 같다. 0.01까지의 차이는 일치로 본다.
+
+**검증 결과**
+
+결제가 있는 `delivered` 주문 96,477건을 비교했다.
+
+| 구분 | 주문 수 | 차이의 합(BRL) |
+|---|---:|---:|
+| 0.01을 넘는 차이 | 299 | |
+| 결제 금액이 더 큼 | 260 | 3,031.22 |
+| 결제 금액이 더 작음 | 39 | -199.08 |
+
+```sql
+SELECT
+    COUNT(*) FILTER (WHERE payment_amount_mismatch),
+    COUNT(*) FILTER (WHERE payment_amount_exceeds_order),
+    COUNT(*) FILTER (WHERE payment_amount_below_order)
+FROM silver.v_order_quality;
+```
+
+**추가 조사 결과**
+
+- 차이가 0이 아닌 주문은 569건이고, 그 가운데 270건은 차이가 정확히 0.01이다.
+- 금액 컬럼이 DOUBLE이던 때에는 부동소수점 오차 때문에 0.01 차이인 주문 87건이 `> 0.01` 조건에 걸려 불일치가 386건으로 나왔다.
+- 결제 금액이 더 큰 260건 가운데 252건에 신용카드 결제가 들어 있다.
+
+**판단**
+
+할부 이자가 원인일 수 있지만, 이자나 별도 요금을 적은 컬럼이 없어 확정할 수 없다.
+
+**처리 방침**
+
+- `price`, `freight_value`, `payment_value`를 DECIMAL(12,2)로 바꿨다.
+- 금액을 고치거나 주문을 지우지 않는다.
+- 불일치 여부와 방향을 `silver.v_order_quality`에 주문별로 표시한다.
