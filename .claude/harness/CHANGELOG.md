@@ -9,3 +9,7 @@
 | 2026-12-14 | 보완 | domain-fact | `ontology/CLAUDE.md` | 지표, 차원, 규칙 조건을 적는 규약을 더함 | 지표와 차원 파일을 처음 쓰면서 형식을 정해야 했음 | tests/test_ontology.py | 요청: 2026-12-14 |
 | 2026-12-14 | 쌓임 | mechanical | `.claude/harness/config.json`, `CLAUDE.md`, `.claude/rules/workflow.md` | 온톨로지의 컬럼, 참조, 지표 실행 확인을 pytest로 만들어 check에 등록 | 코드로 확인할 수 있는 것을 평가 에이전트가 보지 않게 하기 위해. 3단계에서 검증기를 만들면 합친다 | tests/test_ontology.py | 요청: 2026-12-14 |
 | 2026-12-14 | 보완 | boundary | `.claude/rules/docs.md`, `docs/plan.md` | 다음 할 일을 계획 문서에서 빼고 핸드오프 문서로 옮김 | 계획 문서를 작업마다 고치지 않기 위해 | 장치 없음: 문서 위치 규칙 | 요청: 2026-12-14 |
+| 2026-12-14 | 보완 | workflow | `.claude/skills/run-evaluation/SKILL.md` | 평가와 검토를 병렬로 부르고 diff와 검사 항목을 나눠 맡기게 함. 폴더 `CLAUDE.md`를 볼 쪽과 검토 상한 뒤의 산출물 수정 처리를 정함 | 차례로 돌리며 같은 파일을 되풀이해 읽어 시간이 들었고, 코드로 확인되는 것까지 에이전트가 봤음 | 장치 없음: 운영 절차 | 요청: 2026-12-14 |
+| 2026-12-14 | 쌓임 | workflow | `.claude/rules/workflow.md`, `.claude/rules/approvals.md`, `.claude/skills/run-evaluation/SKILL.md` | 작업 범위를 먼저 합의하고, 평가와 검토를 부르기 전에 범위가 닫혔는지 확인하게 함 | 지시 한두 개를 커밋하고 바로 PR을 열려 해 한 주제가 닫히지 않았음 | 장치 없음: 문서 규칙 | 요청: 2026-12-14 |
+| 2026-12-14 | 보완 | domain-fact | `CLAUDE.md` | silver를 만드는 노트북 목록에 금액 컬럼 변환과 품질 뷰를 정의한 노트북을 더함 | 목록대로만 다시 만들면 지금 silver와 달라짐 | 장치 없음: 문서 규칙 | 요청: 2026-12-14 |
+| 2026-12-14 | 보완 | boundary | `.claude/rules/docs.md`, `docs/plan.md` | 데이터 사전을 참고 층으로 옮기고 온톨로지와 겹쳐 적는 것을 예외로 둠 | 사용자가 쿼리할 때 기본 테이블까지 한 문서에서 훑기 위해 | 장치 없음: 문서 규칙 | 요청: 2026-12-14 |
