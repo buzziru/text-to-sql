@@ -3,6 +3,7 @@ metrics:
     name: Average Order Value
     aliases:
       - 주문당 평균 매출
+      - 객단가
       - AOV
     description: 주문 한 건의 평균 상품 매출.
     aggregation: RATIO
@@ -75,6 +76,7 @@ metrics:
   - id: freight_to_product_ratio
     name: Freight To Product Ratio
     aliases:
+      - 배송비율
       - 상품가 대비 배송비 비율
     description: 상품 매출에 대한 배송비의 비율.
     aggregation: RATIO

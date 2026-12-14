@@ -148,6 +148,19 @@ def test_constraint(item):
         assert item["applies_when"]["rule"] in RULES
 
 
+def test_terms_are_unambiguous():
+    glossary = yaml.safe_load((ONTOLOGY / "glossary.yaml").read_text(encoding="utf-8"))
+    terms = glossary["ambiguous_terms"]
+    names = [
+        alias
+        for item in [*METRICS.values(), *DIMENSIONS.values()]
+        for alias in item["aliases"]
+    ] + [term["term"] for term in terms]
+    assert len(names) == len(set(names))
+    options = [option for term in terms for option in term["options"]]
+    assert {o["metric"] for o in options if "metric" in o} <= METRICS.keys()
+
+
 def test_repeat_customer_condition(con):
     repeat, total = con.execute(
         "SELECT COUNT(*) FILTER (WHERE is_repeat), COUNT(*) FROM ("
