@@ -26,7 +26,7 @@
 
 - 메달리온 구조: `bronze`(CSV 원본) → `silver`(정제) → `gold`(분석 마트). text-to-SQL은 silver와 gold를 대상으로 한다.
 - 개념과 속성은 silver를 원천으로 두고, 계산 비용이 큰 지표는 gold 마트를 원천으로 둔다.
-- bronze → silver 변환은 번호를 붙인 순수 SQL 파일(`sql/silver/01_*.sql` 등)과 이를 차례로 실행하는 Python 실행기로 관리한다. SQL 학습이 목적이고 Power BI도 새로 배워야 하므로 dbt 같은 도구는 더하지 않는다. `docs/data/data_quality.md`의 검증 규칙은 SQL 검사 파일로 옮긴다.
+- silver와 gold는 `sql/`의 순수 SQL 파일과 실행기(`src/text_to_sql/build.py`)로 만든다. SQL 학습이 목적이고 Power BI도 새로 배워야 하므로 dbt 같은 도구는 더하지 않는다. `docs/data/data_quality.md`의 검증 규칙은 SQL 검사 파일로 옮긴다.
 - cohort와 RFM은 직접 SQL로 분석해 gold 마트와 온톨로지 지표로 올린다. 분석하며 내린 판단이 온톨로지 설계의 근거가 되고, 그 SQL은 평가셋의 정답으로도 쓴다.
 
 ## 온톨로지
@@ -68,7 +68,7 @@
 
 | 단계 | 내용 | 완료 조건 |
 | --- | --- | --- |
-| 1 | silver 변환 SQL 스크립트와 실행기 | 실행기로 bronze에서 silver를 다시 만들면 지금 DB의 silver와 같은 결과가 나온다 |
+| 1 | silver와 gold를 함께 다시 만드는 SQL과 실행기 | 실행기로 bronze에서 silver와 gold를 다시 만들면 지금 DB의 silver, gold와 같은 결과가 나온다 |
 | 1과 병행 | 배포 환경 연결 시험 | 아래 "먼저 확인할 것"의 결과가 나온다 |
 | 2 | IR 스키마 초안, cohort·RFM gold 마트(사용자), 단일 턴 평가셋. 정답 IR을 쓰려면 스키마가 있어야 하므로 초안을 가장 먼저 만든다 | 질문 40개 안팎에 정답 SQL과 정답 IR이 붙고, 개발용과 테스트용으로 나뉜다 |
 | 3 | 온톨로지 보강, 로더·검증기, IR 스키마 확정, 컴파일러 | 정답 IR을 컴파일한 SQL의 결과가 정답 SQL의 결과와 모두 같다 |
