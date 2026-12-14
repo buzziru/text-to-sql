@@ -313,3 +313,69 @@ FROM silver.v_order_quality;
 - `price`, `freight_value`, `payment_value`를 DECIMAL(12,2)로 바꿨다.
 - 금액을 고치거나 주문을 지우지 않는다.
 - 불일치 여부와 방향을 `silver.v_order_quality`에 주문별로 표시한다.
+
+## 9. City Name Consistency
+
+**대상 테이블:** `geolocation`  
+**대상 컬럼:** `geolocation_zip_code_prefix`, `geolocation_city`, `geolocation_state`  
+**확인한 날:** 2026-12-14
+
+**검증 규칙**
+
+- 우편번호 앞자리 하나는 주 하나, 도시 하나에 대응한다.
+- 같은 도시는 같은 이름으로 적혀 있다.
+
+**검증 결과**
+
+우편번호 앞자리 19,015개에 도시명이나 주가 둘 이상인 것이 있다.
+
+| 도시명 | 도시명이 둘 이상인 우편번호 | 주와 도시명의 조합 |
+|---|---:|---:|
+| 원본(`geolocation_city`) | 8,556 | 8,463 |
+| 정규화 뒤(`normalized_city`) | 521 | 6,318 |
+| 교정 뒤(`canonical_city`) | 519 | 6,317 |
+
+주가 둘 이상인 우편번호는 8개다. 8개 모두 한쪽 주에는 행이 하나뿐이다.
+
+```sql
+WITH zips AS (
+    SELECT
+        COUNT(DISTINCT geolocation_city) AS original_cities,
+        COUNT(DISTINCT normalized_city) AS normalized_cities,
+        COUNT(DISTINCT canonical_city) AS canonical_cities,
+        COUNT(DISTINCT geolocation_state) AS states
+    FROM silver.geolocation
+    GROUP BY geolocation_zip_code_prefix
+)
+SELECT
+    COUNT(*),
+    COUNT(*) FILTER (WHERE original_cities > 1),
+    COUNT(*) FILTER (WHERE normalized_cities > 1),
+    COUNT(*) FILTER (WHERE canonical_cities > 1),
+    COUNT(*) FILTER (WHERE states > 1)
+FROM zips;
+```
+
+**추가 조사 결과**
+
+- `adamantina`는 멀리 떨어진 두 우편번호에 나온다. `17800`은 좌표와 고객 데이터가 모두 아다만치나와 맞는다. `07097`의 2행은 좌표가 같은 우편번호의 `guarulhos` 166행과 가깝고, 이 우편번호의 고객 10명도 모두 `guarulhos`다.
+- `florinia`와 `florinea`는 같은 우편번호 `19870`에 나온다. 공식 이름은 Florínea다.
+- `sao paulo`가 우편번호 `18271`에 1행 있다. 이 우편번호의 나머지 112행은 `tatui`다.
+- 정규화 뒤에 남은 차이에는 지구와 상위 도시가 섞인 것(`itabatan`과 `mucuri`), 띄어쓰기 차이(`santa barbara doeste`와 `santa barbara d oeste`), 깨진 문자(`florian&oacute;polis`)가 있다.
+
+**판단**
+
+`07097`의 `adamantina`는 도시명을 잘못 적은 것이고, `florinia`는 철자 오류로 추정한다. `18271`의 `sao paulo`는 다른 도시로 보이지만 교정할 근거가 부족하다고 보았다.
+
+**처리 방침**
+
+- 원본 도시명은 `geolocation_city`에 그대로 두고, 악센트와 아포스트로피를 없애고 소문자로 바꾼 뒤 하이픈과 연속 공백을 공백 하나로 합친 이름을 `normalized_city`에 둔다.
+- 교정 규칙은 `silver.city_corrections`에 주, 우편번호, 정규화한 도시명으로 적고, 적용한 이름을 `canonical_city`에 둔다.
+
+| 우편번호 | 교정 전 | 교정 뒤 | 행 |
+|---|---|---|---:|
+| `07097` | `adamantina` | `guarulhos` | 2 |
+| `19870` | `florinia` | `florinea` | 16 |
+
+- `18271`의 `sao paulo`와 정규화 뒤에 남은 나머지 차이는 교정하지 않았다.
+- 교정은 `geolocation`에만 적용했다. `silver.customers`에는 `florinia`로 적힌 고객 레코드가 1건 남아 있다.
