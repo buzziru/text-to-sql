@@ -1,0 +1,30 @@
+constraints:
+  - id: order_temporal_sequence
+    name: Order Temporal Sequence
+    concept: order
+    type: temporal
+
+    description: >
+      주문 처리 단계의 시각은 시간 순서에 따라 역전되지 않아야 한다.
+
+    attributes:
+      - purchase_timestamp
+      - approved_at
+      - delivered_carrier_date
+      - delivered_customer_date
+
+    conditions:
+      - left: purchase_timestamp
+        operator: <=
+        right: approved_at
+
+      - left: approved_at
+        operator: <=
+        right: delivered_carrier_date
+
+      - left: delivered_carrier_date
+        operator: <=
+        right: delivered_customer_date
+
+    null_policy: compare_non_null_adjacent_values
+    severity: warning

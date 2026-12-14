@@ -1,0 +1,20 @@
+
+id: customer_writes_reviews
+
+name: Writes Reviews
+
+source: customer
+target: review
+
+type: indirect
+
+description: >
+  고객은 자신이 생성한 주문에 리뷰를 작성한다.
+  고객과 리뷰는 주문을 통해 연결된다.
+
+mapping:
+  via:
+    - relationship: customer_places_order
+    - relationship: customer_has_order_customer
+    - relatoinship: order_customer_associated_with_order
+    - relationship: order_has_reviews

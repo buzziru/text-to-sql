@@ -1,0 +1,21 @@
+
+id: order_item_sold_by_seller
+
+name: Sold By Seller
+
+source: order_item
+target: seller
+
+type: many_to_one
+
+description: >
+  하나의 Order Item은 하나의 Seller에 의해 판매된다.
+  하나의 Seller는 여러 Order Item을 판매할 수 있다.
+
+mapping:
+  source:
+    table: silver.order_items
+    column: seller_id
+  target:
+    table: silver.sellers
+    column: seller_id

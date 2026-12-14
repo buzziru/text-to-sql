@@ -1,0 +1,21 @@
+
+id: order_customer_associated_with_order
+
+name: Associated With Order
+
+source: order_customer
+target: order
+
+type: one_to_one
+
+description: >
+  하나의 OrderCustomer 레코드는 하나의 Order에 연결된다.
+  OrderCustomer는 해당 주문에 연결된 고객 식별 정보와 배송지 정보를 나타낸다.
+
+mapping:
+  source:
+    table: silver.customers
+    column: customer_id
+  target:
+    table: silver.orders
+    column: customer_id

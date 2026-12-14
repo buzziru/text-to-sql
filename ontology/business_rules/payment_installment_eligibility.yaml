@@ -1,0 +1,16 @@
+id: payment_installment_eligibility
+
+name: Payment Installment Eligibility
+
+description: >
+  신용카드 결제는 복수의 할부 횟수를 가질 수 있다.
+  다른 결제 방식은 할부 결제를 지원하지 않는다.
+
+condition: >
+  payment_installments > 1
+  implies payment_type = 'credit_card'
+
+scope:
+  concept: payment
+
+severity: warning

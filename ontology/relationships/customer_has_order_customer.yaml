@@ -1,0 +1,21 @@
+
+id: customer_has_order_customer
+
+name: Has Order Customer
+
+source: customer
+target: order_customer
+
+type: one_to_many
+
+description: >
+  하나의 Customer는 여러 OrderCustomer 레코드와 연결될 수 있다.
+  동일 고객이 여러 주문을 생성하면 주문마다 별도의 OrderCustomer 레코드가 생성된다.
+
+mapping:
+  source:
+    table: silver.customers
+    column: customer_unique_id
+  target:
+    table: silver.customers
+    column: customer_unique_id

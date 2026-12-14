@@ -1,0 +1,28 @@
+
+metrics:
+  - id: order_payment_values
+    name: Order Payment Values
+    aliases:
+      - 주문별 결제 금액
+      - 주문 결제액
+
+    description: >
+      주문별 결제 레코드의 결제액을 합산한 금액으로 배송비는 포함하지 않는다.
+      하나의 주문에 복수의 결제 수단을 사용해 분할 결제한 경우 모든 결제 수단의 결제액을 합산한다.
+
+    aggregation: SUM
+
+    expression: >
+      SUM(silve.order_payments.payment_value)
+
+    grain:
+      concept: order
+      attribute: order_id
+
+    source:
+      table: silver.order_payments
+      column: payment_value
+
+    default_filters: []
+
+    excluded_concepts: []

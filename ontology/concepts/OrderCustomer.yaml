@@ -1,0 +1,52 @@
+
+id: order_customer
+name: Order Customer
+
+description: >
+  주문에 연결된 고객 정보를 나타내는 주문 단위의 고객 레코드.
+  주문과 관련된 고객 식별 정보 및 배송지 정보를 포함한다.
+
+aliases:
+  - 주문 고객 레코드
+  - 주문별 고객 정보
+
+identity:
+  attribute: customer_id
+  description: >
+    주문에 연결된 고객 레코드 식별자.
+
+attributes:
+  - id: customer_id
+    name: Customer ID
+    description: 주문 단위의 고객 레코드 식별자
+    source:
+      table: silver.customers
+      column: customer_id
+    data_type: string
+
+  - id: customer_zip_code_prefix
+    name: Customer Zip Code Prefix
+    description: >
+      고객 레코드에 연결된 배송지 우편번호 앞자리.
+    source:
+      table: silver.customers
+      column: customer_zip_code_prefix
+    data_type: string
+
+  - id: customer_city
+    name: Customer City
+    description: >
+      고객 레코드에 연결된 배송지 도시.
+    source:
+      table: silver.customers
+      column: customer_city
+    data_type: string
+
+  - id: customer_state
+    name: Customer State
+    description: >
+      고객 레코드에 연결된 배송지의 브라질 주(State).
+    source:
+      table: silver.customers
+      column: customer_state
+    data_type: string

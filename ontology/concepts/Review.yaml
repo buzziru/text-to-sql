@@ -1,0 +1,98 @@
+
+id: review
+name: Review
+
+description: >
+  고객이 주문에 대해 평가하고 남긴 평점과 코멘트.
+  상품이나 판매자 단위가 아니라 주문 단위로 기록된다.
+
+aliases:
+  - 리뷰
+  - 후기
+  - 상품 후기
+  - 고객 리뷰
+  - 상품 리뷰
+
+identity:
+  attribute:
+    - review_id
+    - order_id
+  description:
+    하나의 주문에 여러 결제 레코드가 존재할 수 있으므로, 주문 ID와 주문 내 결제 순번을 조합하여 개별 결제 레코드를 식별한다.
+
+attributes:
+  - id: review_id
+    name: Review ID
+    aliases: 리뷰 ID
+    description: 주문에 대한 고객의 리뷰 고유 식별자
+    source:
+      table: silver.order_reviews
+      column: review_id
+    data_type: string
+
+  - id: order_id
+    name: Order ID
+    aliases: 주문 ID
+    description: 리뷰가 연결된 주문 고유 식별자
+    source:
+      table: silver.order_reviews
+      column: order_id
+    data_type: string
+
+  - id: review_score
+    name: Review Score
+    aliases: 
+      - 리뷰 점수
+      - 점수
+    description: 고객이 주문에 대한 평가로 남긴 점수(1 ~ 5점)
+    source:
+      table: silver.order_reviews
+      column: review_score
+    data_type: number
+
+  - id: review_comment_title
+    name: Review Comment Title
+    aliases: 
+      - 리뷰 제목
+      - 후기 제목
+    description: 
+      고객이 주문에 대한 평가를 작성하기 위해 남긴 리뷰의 제목
+    source:
+      table: silver.order_reviews
+      column: payment_type
+    data_type: string
+      
+  - id: review_comment_message
+    name: Review Comment Message
+    aliases:
+      - 리뷰 코멘트
+      - 후기 내용
+    description: >
+      고객이 주문에 대한 평가를 작성하기 위해 남긴 리뷰의 내용
+    source:
+      table: silver.order_reviews
+      column: review_comment_message
+    data_type: string
+
+  - id: review_creation_date
+    name: Review Creation Date
+    aliases:
+      - 후기 생성일
+      - 리뷰 작성일
+    description: >
+      고객이 남긴 리뷰가 생성된 일자
+    source:
+      table: silver.order_reviews
+      column: review_creation_date
+    data_type: timestamp
+
+  - id: review_answer_timestamp
+    name: Review Answer Timestamp
+    aliases:
+      - 답변 생성 일시
+    description: >
+      리뷰에 대한 판매자 또는 플랫폼의 답변 일시
+    source:
+      table: silver.order_reviews
+      column: review_answer_timestamp
+    data_type: timestamp

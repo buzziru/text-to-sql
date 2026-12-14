@@ -1,0 +1,75 @@
+
+id: order
+name: Order
+
+description: >
+  이커머스 플랫폼에서 발생한 하나의 주문을 나타내는 거래 단위.
+  주문 생성 시점, 승인 및 배송 관련 시점, 주문 상태 등 주문의 진행 상황과 처리 이력을 나타내는 정보를 포함한다.
+
+aliases:
+  - 주문
+  - 구매 주문
+
+identity:
+  attribute: order_id
+  description: 개별 주문 식별자
+
+attributes:
+  - id: order_id
+    name: Order ID
+    aliases: 주문 ID
+    description: 개별 주문 식별자
+    source:
+      table: silver.orders
+      column: order_id
+    data_type: string
+
+  - id: order_status
+    name: Order Status
+    aliases: 주문 상태
+    description: 고객의 주문 승인 여부, 배송 진행 상태, 취소 등 주문의 현재 처리 상태를 나타내는 값
+    source:
+      table: silver.orders
+      column: order_status
+    data_type: string
+
+  - id: purchase_timestamp
+    name: Purchase Timestamp
+    aliases:
+      - 주문 생성 시점
+      - 주문 시점
+    description: 고객이 주문을 생성한 날짜와 시각
+    source:
+      table: silver.orders
+      column: order_purchase_timestamp
+    data_type: timestamp
+
+  - id: approved_at
+    name: Approved At
+    aliases:
+      - 주문 승인 시점
+    description: 고객이 주문을 승인한 날짜와 시각
+    source:
+      table: silver.orders
+      column: order_approved_at
+    data_type: timestamp
+
+  - id: delivered_carrier_date
+    name: Delivered Carrier Date
+    aliases:
+      - 배송업체 전달 시점
+    description: 상품이 배송업체에 인계된 날짜와 시각
+    source:
+      table: silver.orders
+      column: order_delivered_carrier_date
+    data_type: timestamp
+
+  - id: delivered_customer_date
+    name: Delivered Customer Date
+    aliases:
+      - 고객 배송 시점
+    description: 상품이 고객에게 전달되어 배송 완료된 날짜와 시각
+    source:
+      table: silver.orders
+      column: order_delivered_customer_date
+    data_type: timestamp

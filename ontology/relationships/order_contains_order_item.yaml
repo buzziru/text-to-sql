@@ -1,0 +1,23 @@
+
+id: order_contains_order_item
+
+name: Contains Order Item
+
+source: order
+target: order_item
+
+predicate: contains
+
+description: >
+  하나의 order는 하나 이상의 order_item을 포함할 수 있다.
+  각각의 order_item은 하나의 order에 속한다.
+
+type: one_to_many
+
+mapping:
+  source:
+    table: silver.orders
+    column: order_id
+  target:
+    table: silver.order_items
+    column: order_id

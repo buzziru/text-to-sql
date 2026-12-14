@@ -1,0 +1,37 @@
+
+id: brazil_cep_structure
+
+name: Brazil CEP Structure
+
+category: geographic_identifier
+
+description: >
+  CEP(Código de Endereçamento Postal)는 브라질에서 사용하는 우편번호 체계이다.
+  표준 형식은 XXXXX-XXX이며 총 8자리 숫자로 구성된다.
+  Olist dataset에서는 개인정보 보호 및 익명화를 위해 앞 5자리만 제공한다.
+
+facts:
+  - id: standard_format
+    description: >
+      브라질의 표준 CEP는 XXXXX-XXX 형식의 8자리 숫자로 구성된다.
+
+  - id: dataset_representation
+    description: >
+      Olist dataset에서는 CEP의 앞 5자리만 제공한다.
+      따라서 상세 우편번호를 복원할 수 없다.
+
+applies_to:
+  - concept: customer
+    attribute: customer_zip_code_prefix
+
+  - concept: seller
+    attribute: seller_zip_code_prefix
+
+  - concept: geolocation
+    attribute: geolocation_zip_code_prefix
+
+related_terms:
+  - cep
+  - postal_code
+  - zip_code
+  - zip_code_prefix

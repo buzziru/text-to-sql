@@ -1,0 +1,21 @@
+
+id: order_has_reviews
+
+name: Has Reviews
+
+source: order
+target: review
+
+type: one_to_many
+
+description: >
+  주문에 대한 고객 리뷰를 나타낸다.
+  하나의 주문에 복수의 리뷰 레코드가 연결될 수 있다.
+
+mapping:
+  source:
+    table: silver.orders
+    column: order_id
+  target:
+    table: silver.order_reviews
+    column: order_id

@@ -1,0 +1,48 @@
+
+id: seller
+name: Seller
+
+description: >
+  이커머스 플랫폼에서 상품을 판매하는 비즈니스 주체.
+  판매자의 식별 정보와 사업장 소재지 정보를 포함한다.
+
+aliases:
+  - 판매자
+  - 벤더
+
+identity:
+  attribute: seller_id
+  description: 판매자 식별자
+    
+attributes:
+  - id: seller_id
+    name: Seller ID
+    description: 판매자 식별자
+    source:
+      table: silver.sellers
+      column: seller_id
+    data_type: string
+
+  - id: seller_zip_code_prefix
+    name: Seller Zip Code Prefix
+    description: 판매자 사업장 주소의 우편번호 앞 5자리
+    source:
+      table: silver.sellers
+      column: seller_zip_code_prefix
+    data_type: string
+
+  - id: seller_city
+    name: Seller City
+    description: 판매자 사업장이 위치한 도시
+    source:
+      table: silver.sellers
+      column: seller_city
+    data_type: string
+
+  - id: seller_state
+    name: Seller State
+    description: 판매자 사업장이 위치한 브라질의 주(State)
+    source:
+      table: silver.sellers
+      column: seller_state
+    data_type: string

@@ -1,0 +1,112 @@
+
+id: product
+name: Product
+
+description: >
+  판매자가 고객에게 판매하는 상품
+  상품은 카테고리명, 무게, 사이즈, 사진 수 등의 정보를 포함한다.
+
+aliases:
+  - 상품
+  - 제품
+
+identity:
+  attribute:
+    - product_id
+  description: 개별 상품 식별자
+    
+attributes:
+  - id: product_id
+    name: Product ID
+    description: 개별 상품 식별자
+    source:
+      table: silver.products
+      column: product_id
+    data_type: string
+
+  - id: product_category_name
+    name: Product Category name
+    aliases:
+      - 상품 카테고리명
+      - 품목명
+      - 상품 분류
+    description: 개별 상품이 속한 상품 카테고리의 명칭
+    source:
+      table: silver.products
+      column: product_category_name
+    data_type: string
+
+  - id: product_name_lenght
+    name: Product Name Length
+    aliases: 
+      - 상품명 글자 수
+      - 상품명 길이
+    description: 상품명의 글자 수를 센 값
+    source:
+      table: silver.products
+      column: product_name_lenght
+    data_type: number
+
+  - id: product_description_lenght
+    name: Product Description Length
+    aliases:
+      - 상품 설명 글자 수
+      - 상품 설명 길이
+    description: 상품 설명의 글자 수를 센 값
+    source:
+      table: silver.products
+      column: product_description_lenght
+    data_type: number
+
+  - id: product_photos_qty
+    name: Number of Product Photos
+    description: 등록된 상품 사진 수
+    source:
+      table: silver.products
+      column: product_photos_qty
+    data_type: number
+
+  - id: product_weight_g
+    name: Product Weight
+    aliases:
+      - 상품 무게
+      - 상품 중량
+    description: 상품의 무게를 그램(g) 단위로 측정한 값
+    source:
+      table: silver.products
+      column: product_weight_g
+    data_type: number
+
+  - id: product_length_cm
+    name: Product Length
+    aliases:
+      - 상품 길이
+      - 상품 기장
+      - 상품 가로 길이
+    description: 상품의 길이를 센티미터(cm) 단위로 측정한 값
+    source:
+      table: silver.products
+      column: product_length_cm
+    data_type: number
+
+  - id: product_height_cm
+    name: Product Height
+    aliases:
+      - 상품 높이
+      - 상품 세로 길이
+    description: 상품의 높이를 센티미터(cm) 단위로 측정한 값
+    source:
+      table: silver.products
+      column: product_height_cm
+    data_type: number
+
+  - id: product_width_cm
+    name: Product Width
+    aliases:
+      - 상품 너비
+      - 상품 폭
+    description: 상품의 너비를 센티미터(cm) 단위로 측정한 값
+    source:
+      table: silver.products
+      column: product_width_cm
+    data_type: number

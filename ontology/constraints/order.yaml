@@ -1,0 +1,16 @@
+constraints:
+  - id: order_basic
+    name: Constraints of Order
+    concept: order
+    type: 
+
+    description: >
+      Order가 갖춰야 할 기본적인 제약 조건
+
+    attributes:
+
+    conditions:
+
+
+    null_policy: 
+    severity: 

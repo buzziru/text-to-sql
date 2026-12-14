@@ -1,0 +1,18 @@
+
+id: customer_places_order
+
+name: Places Order
+
+source: customer
+target: order
+
+type: one_to_many
+
+description: >
+  Customer는 상품을 구매하기 위해 Order를 생성한다.
+  하나의 Customer는 여러 Order를 생성할 수 있으며, 하나의 Order는 하나의 Customer에 귀속된다.
+
+mapping:
+  via:
+    - relationship: customer_has_order_customer
+    - relationship: order_customer_associated_with_order

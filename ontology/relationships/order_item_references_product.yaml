@@ -1,0 +1,21 @@
+
+id: order_item_references_product
+
+name: References Product
+
+source: order_item
+target: product
+
+type: many_to_one
+
+description: >
+  하나의 order_item은 하나의 product를 참조한다.
+  하나의 product는 order_item의 형태로 여러 Order에 포함되어 판매될 수 있다.
+  
+mapping:
+  source:
+    table: silver.order_items
+    column: product_id
+  target:
+    table: silver.products
+    column: product_id

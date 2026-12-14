@@ -1,0 +1,88 @@
+
+id: payment
+name: Payment
+
+description: >
+  주문에 대한 개별 결제 내역을 나타내는 거래 정보.
+  결제 방식, 할부 횟수, 결제 금액 등의 정보를 포함한다.
+
+aliases:
+  - 결제 정보
+  - 주문 결제 정보
+
+identity:
+  attribute:
+    - order_id
+    - payment_sequential
+  description:
+    하나의 주문에 여러 결제 레코드가 존재할 수 있으므로, 주문 ID와 주문 내 결제 순번을 조합하여 개별 결제 레코드를 식별한다.
+
+attributes:
+  - id: order_id
+    name: Order ID
+    aliases: 주문 ID
+    description: 개별 주문 식별자
+    source:
+      table: silver.order_payments
+      column: order_id
+    data_type: string
+
+  - id: payment_sequential
+    name: Payment Sequential
+    aliases: 결제 순번
+    description: 주문마다 1번부터 시작하고, 여러 결제 수단으로 분할 결제할 때 그 순서를 나타낸다.
+    source:
+      table: silver.order_payments
+      column: payment_sequential
+    data_type: number
+
+  - id: payment_type
+    name: Customer Unique ID
+    aliases: 
+      - 결제 방식
+      - 결제 수단
+      - 결제 유형
+    description: 
+      주문 결제에 사용된 결제 방식의 유형
+    source:
+      table: silver.order_payments
+      column: payment_type
+    data_type: string
+    value_domain:
+      - value: credit_card
+        description: 신용카드 결제
+      - value: boleto
+        description: 브라질의 은행 납부용 결제 문서(Boleto)를 이용한 결제
+      - value: voucher
+        description: 바우처를 이용한 결제
+      - value: debit_card
+        description: 직불카드 결제
+      - value: not_defined
+        description: 결제 방식이 정의되지 않은 상태. 확인된 데이터에서는 모두 취소 주문에 해당한다.
+      
+  - id: payment_installments
+    name: Payment Installments
+    aliases:
+      - 할부 횟수
+      - 할부 개월 수
+      - 결제 할부 횟수
+    description: >
+      개별 결제 금액을 나누어 납부하는 할부 횟수.
+      1은 일시불 결제를 나타낸다.
+    source:
+      table: silver.order_payments
+      column: payment_installments
+    data_type: number
+
+  - id: payment_value
+    name: Payment Value
+    aliases:
+      - 결제 금액
+      - 결제액
+    description: >
+      개별 결제 레코드에서 처리된 결제 금액
+      금액 단위는 브라질 헤알(BRL)이다.
+    source:
+      table: silver.order_payments
+      column: payment_value
+    data_type: number

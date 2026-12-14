@@ -1,0 +1,27 @@
+
+id: customer
+name: Customer
+
+description: >
+  이커머스 플랫폼에서 상품을 구매하는 고객이라는 비즈니스 주체.
+  고객의 식별정보를 나타낸다.
+
+aliases:
+  - 고객
+  - 구매자
+
+identity:
+  attribute: customer_unique_id
+  description: >
+    Olist dataset에서 동일 고객을 식별하기 위한 기준.
+
+attributes:
+  - id: customer_unique_id
+    name: Customer Unique ID
+    description: >
+      여러 주문에 걸쳐 동일 고객을 식별하기 위한 데이터셋 수준의 고객 식별자.
+      실제 고객을 식별하는 고유 식별자
+    source:
+      table: silver.customers
+      column: customer_unique_id
+    data_type: string
