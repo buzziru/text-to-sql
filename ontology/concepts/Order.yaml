@@ -27,7 +27,7 @@ attributes:
   - id: order_status
     name: Order Status
     aliases: 주문 상태
-    description: 고객의 주문 승인 여부, 배송 진행 상태, 취소 등 주문의 현재 처리 상태를 나타내는 값
+    description: 고객의 결제 승인 여부, 배송 진행 상태, 취소 등 주문의 현재 처리 상태를 나타내는 값
     source:
       table: silver.orders
       column: order_status
@@ -48,7 +48,8 @@ attributes:
     name: Approved At
     aliases:
       - 주문 승인 시점
-    description: 고객이 주문을 승인한 날짜와 시각
+      - 결제 승인 시점
+    description: 결제가 승인된 날짜와 시각
     source:
       table: silver.orders
       column: order_approved_at
