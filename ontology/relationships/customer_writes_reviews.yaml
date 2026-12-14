@@ -15,6 +15,4 @@ description: >
 mapping:
   via:
     - relationship: customer_places_order
-    - relationship: customer_has_order_customer
-    - relatoinship: order_customer_associated_with_order
     - relationship: order_has_reviews

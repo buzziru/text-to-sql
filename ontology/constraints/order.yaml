@@ -2,15 +2,21 @@ constraints:
   - id: order_basic
     name: Constraints of Order
     concept: order
-    type: 
+    type: completeness
 
     description: >
-      Order가 갖춰야 할 기본적인 제약 조건
+      배송 완료된 Order는 승인, 배송업체 전달, 고객 배송 시각이 있고 상품 항목과 결제 내역이 연결되어 있어야 한다.
+
+    applies_when:
+      rule: valid_order
 
     attributes:
+      - approved_at
+      - delivered_carrier_date
+      - delivered_customer_date
 
-    conditions:
+    required_relationships:
+      - order_contains_order_item
+      - order_has_payments
 
-
-    null_policy: 
-    severity: 
+    severity: warning

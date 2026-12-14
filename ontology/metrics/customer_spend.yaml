@@ -1,0 +1,25 @@
+metrics:
+  - id: customer_spend
+    name: Customer Spend
+    aliases:
+      - 고객 지출
+      - 총 구매 금액
+      - 배송비 포함 금액
+
+    description: >
+      배송 완료된 주문의 상품 가격과 배송비를 더한 금액.
+
+    aggregation: SUM
+
+    expression: >
+      SUM(gold.fact_orders.order_total_amount)
+
+    grain:
+      concept: order
+      attribute: order_id
+
+    source:
+      table: gold.fact_orders
+      column: order_total_amount
+
+    default_filters: []

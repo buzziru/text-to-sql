@@ -7,22 +7,26 @@ metrics:
       - 주문 결제액
 
     description: >
-      주문별 결제 레코드의 결제액을 합산한 금액으로 배송비는 포함하지 않는다.
+      주문별 결제 레코드의 결제액을 합산한 금액으로 배송비를 포함한다.
       하나의 주문에 복수의 결제 수단을 사용해 분할 결제한 경우 모든 결제 수단의 결제액을 합산한다.
+      배송 완료된 주문만 대상으로 한다.
 
     aggregation: SUM
 
     expression: >
-      SUM(silve.order_payments.payment_value)
+      SUM(silver.order_payments.payment_value)
 
     grain:
-      concept: order
-      attribute: order_id
+      concept: payment
+      attribute:
+        - order_id
+        - payment_sequential
 
     source:
       table: silver.order_payments
       column: payment_value
 
-    default_filters: []
+    default_filters:
+      - rule: valid_order
 
     excluded_concepts: []

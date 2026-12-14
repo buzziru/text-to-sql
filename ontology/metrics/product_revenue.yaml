@@ -1,0 +1,28 @@
+metrics:
+  - id: product_revenue
+    name: Product Revenue
+    aliases:
+      - 매출
+      - 상품 매출
+      - 판매액
+
+    description: >
+      배송 완료된 주문의 상품 가격 합계. 배송비는 포함하지 않는다.
+
+    aggregation: SUM
+
+    expression: >
+      SUM(silver.order_items.price)
+
+    grain:
+      concept: order_item
+      attribute:
+        - order_id
+        - order_item_id
+
+    source:
+      table: silver.order_items
+      column: price
+
+    default_filters:
+      - rule: valid_order

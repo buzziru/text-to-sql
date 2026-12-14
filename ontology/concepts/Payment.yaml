@@ -37,7 +37,7 @@ attributes:
     data_type: number
 
   - id: payment_type
-    name: Customer Unique ID
+    name: Payment Type
     aliases: 
       - 결제 방식
       - 결제 수단

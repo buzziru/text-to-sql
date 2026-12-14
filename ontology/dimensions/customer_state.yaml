@@ -1,0 +1,21 @@
+id: customer_state
+
+name: Customer State
+
+aliases:
+  - 주(State)
+  - 고객 주
+  - 고객 지역
+
+description: >
+  주문 배송지의 브라질 주(State).
+
+source:
+  concept: order_customer
+  attribute: customer_state
+
+data_type: string
+
+result_notes:
+  - metric: customer_count
+    text: 일부 고객은 주문마다 배송지 주가 달라, 주별 고객 수의 합이 전체 고객 수보다 클 수 있다.

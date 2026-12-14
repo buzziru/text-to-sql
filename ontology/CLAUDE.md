@@ -8,11 +8,23 @@
 | --- | --- | --- |
 | `concepts/` | 개념(엔티티) | `id`, `aliases`, `identity.attribute`, `attributes[].source`, `data_type` |
 | `relationships/` | 개념 사이 관계. 파일 하나에 관계 하나 | `source`, `target`, `type`(`one_to_many` 등), `mapping` |
-| `metrics/` | 지표 | `aggregation`, `expression`, `grain`, `source`, `default_filters` |
-| `dimensions/` | 차원(IR의 `dimensions`가 가리키는 값). 아직 파일이 없다 | |
-| `business_rules/` | 업무 규칙 | `condition`, `scope.concept`, `severity` |
-| `constraints/` | 개념별 제약 | `constraints[]` |
+| `metrics/` | 지표 | `aggregation`, `expression`, `grain`, `source`, `default_filters`. 비율 지표는 `aggregation: RATIO`, `numerator`, `denominator` |
+| `dimensions/` | 차원(IR의 `dimensions`가 가리키는 값) | `source.concept`, `source.attribute`, `time_grains`, `group_with`, `null_label`, `result_notes` |
+| `business_rules/` | 업무 규칙 | `condition`, `scope.concept`. 위반을 검사하는 규칙에는 `severity` |
+| `constraints/` | 개념별 제약 | `constraints[]`, `conditions`, `applies_when.rule`, `required_relationships` |
 | `domain_knowledges/` | 도메인 사실(브라질 CEP 등) | `facts[]` |
-| `glossary.yaml`, `ontology.yaml` | 아직 비어 있음 | |
+| `glossary.yaml` | 여러 뜻으로 읽혀 별칭에 넣지 않고 되물을 말. `metric`이 없는 선택지는 아직 지표가 없는 뜻 | `ambiguous_terms[]` |
+| `ontology.yaml` | 아직 비어 있음 | |
 
 관계의 `mapping`은 두 형태다. 직접 조인은 `mapping.source`와 `mapping.target`에 테이블과 컬럼을 적는다. 다른 관계를 거치는 조인은 `mapping.via`에 관계 `id` 목록을 적는다.
+
+지표와 차원은 아래처럼 적는다.
+
+- `grain`은 지표의 원천 한 행이 나타내는 단위다. 결과 표의 단위는 질문이 고른 차원이 정한다. 지표는 `grain`의 개념에서 시작해 중복 없이 이어지는 차원으로만 나눈다(주문 단위 지표는 상품 카테고리로 나누지 못한다).
+- 지표의 원천 테이블은 `grain.attribute`와 이름이 같은 컬럼으로 그 개념에 조인한다.
+- 비율 지표의 `numerator`와 `denominator`에는 지표 `id`를 적는다. 분자와 분모를 각각 집계한 뒤 나누며, 둘 다 나눌 수 있는 차원으로만 나눈다.
+- `default_filters`에는 조건을 다시 쓰지 않고 업무 규칙의 `id`를 `rule`로 적는다. 원천 테이블이 이미 그 조건으로 걸러져 있으면 비워 둔다.
+- `default_filters`나 고객 분류에 쓰는 규칙의 `condition`은 원천 컬럼 이름으로 쓴 SQL 조건이다.
+- `group_with`에는 늘 함께 나눠야 하는 차원의 `id`를 적는다.
+- 차원 값이 없는 행은 결과에서 빼지 않는다. `null_label`은 그 행을 보여 줄 이름이다.
+- `result_notes`는 그 차원으로 해당 지표를 나눌 때 결과와 함께 보여 줄 안내 문구다.

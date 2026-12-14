@@ -1,0 +1,24 @@
+metrics:
+  - id: order_count
+    name: Order Count
+    aliases:
+      - 주문 수
+      - 주문 건수
+
+    description: >
+      배송 완료된 주문의 수.
+
+    aggregation: COUNT_DISTINCT
+
+    expression: >
+      COUNT(DISTINCT gold.fact_orders.order_id)
+
+    grain:
+      concept: order
+      attribute: order_id
+
+    source:
+      table: gold.fact_orders
+      column: order_id
+
+    default_filters: []

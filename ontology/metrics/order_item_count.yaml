@@ -1,0 +1,27 @@
+metrics:
+  - id: order_item_count
+    name: Order Item Count
+    aliases:
+      - 판매 상품 수
+      - 주문 상품 수
+
+    description: >
+      배송 완료된 주문에 포함된 상품 항목의 수.
+
+    aggregation: COUNT
+
+    expression: >
+      COUNT(silver.order_items.order_item_id)
+
+    grain:
+      concept: order_item
+      attribute:
+        - order_id
+        - order_item_id
+
+    source:
+      table: silver.order_items
+      column: order_item_id
+
+    default_filters:
+      - rule: valid_order

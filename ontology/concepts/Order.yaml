@@ -73,3 +73,13 @@ attributes:
       table: silver.orders
       column: order_delivered_customer_date
     data_type: timestamp
+
+  - id: estimated_delivery_date
+    name: Estimated Delivery Date
+    aliases:
+      - 배송 예정일
+    description: 주문 시 고객에게 안내된 배송 예정 날짜
+    source:
+      table: silver.orders
+      column: order_estimated_delivery_date
+    data_type: timestamp

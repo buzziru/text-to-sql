@@ -18,13 +18,13 @@ identity:
     - review_id
     - order_id
   description:
-    하나의 주문에 여러 결제 레코드가 존재할 수 있으므로, 주문 ID와 주문 내 결제 순번을 조합하여 개별 결제 레코드를 식별한다.
+    같은 리뷰 ID가 여러 주문에 나타날 수 있으므로, 리뷰 ID와 주문 ID를 조합하여 개별 리뷰 레코드를 식별한다.
 
 attributes:
   - id: review_id
     name: Review ID
     aliases: 리뷰 ID
-    description: 주문에 대한 고객의 리뷰 고유 식별자
+    description: 고객 리뷰의 식별자. 여러 주문에 나타날 수 있어 단독으로는 고유하지 않다.
     source:
       table: silver.order_reviews
       column: review_id
@@ -59,7 +59,7 @@ attributes:
       고객이 주문에 대한 평가를 작성하기 위해 남긴 리뷰의 제목
     source:
       table: silver.order_reviews
-      column: payment_type
+      column: review_comment_title
     data_type: string
       
   - id: review_comment_message
