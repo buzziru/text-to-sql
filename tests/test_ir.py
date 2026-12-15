@@ -29,7 +29,16 @@ def ontology_ids(folder, key=None):
     return ids
 
 
+def ontology_time_grains():
+    grains = set()
+    for path in (ONTOLOGY / "dimensions").glob("*.yaml"):
+        doc = yaml.safe_load(path.read_text(encoding="utf-8"))
+        grains |= {f"{doc['id']}/{grain}" for grain in doc.get("time_grains", [])}
+    return grains
+
+
 KNOWN = {
+    "time_grain": ontology_time_grains(),
     "metric": ontology_ids("metrics", "metrics"),
     "dimension": ontology_ids("dimensions"),
     "rule": ontology_ids("business_rules"),
@@ -53,6 +62,8 @@ def referenced_ids(ir):
     def dimension(ref: DimensionRef):
         if ref.id is not None:
             refs.add(("dimension", ref.id))
+            if ref.grain is not None:
+                refs.add(("time_grain", f"{ref.id}/{ref.grain}"))
         else:
             refs.update({("dimension", ref.elapsed.start), ("dimension", ref.elapsed.end)})
 
@@ -105,7 +116,8 @@ def test_referenced_ids_cover_every_place():
     ir = IR.model_validate({
         "metrics": [{"id": "m1", "calc": {"type": "change", "time_dimension": "t1",
                                          "shift": 1, "unit": "year", "output": "previous"}}],
-        "dimensions": [{"elapsed": {"start": "t2", "end": "t3", "unit": "day"}, "name": "e"}],
+        "dimensions": [{"id": "t1", "grain": "month"},
+                       {"elapsed": {"start": "t2", "end": "t3", "unit": "day"}, "name": "e"}],
         "filters": [
             {"kind": "time_range", "dimension": "t4", "last": {"n": 1, "unit": "month"}},
             {"kind": "segment", "rule": "r1"},
@@ -118,6 +130,7 @@ def test_referenced_ids_cover_every_place():
         ("metric", "m1"), ("metric", "m2"), ("metric", "m3"),
         ("dimension", "t1"), ("dimension", "t2"), ("dimension", "t3"),
         ("dimension", "t4"), ("dimension", "d1"), ("rule", "r1"), ("concept", "c1"),
+        ("time_grain", "t1/month"),
     }
 
 
@@ -136,7 +149,7 @@ def dimension_filter(dimension, op, value=None):
 
 INVALID = {
     "지표가 없다": {"metrics": []},
-    "모르는 필드": {"metrics": METRIC, "time_grain": "month"},
+    "모르는 필드": {"metrics": METRIC, "group_by": ["customer_state"]},
     "조건에 kind가 없다": {"metrics": METRIC, "filters": [{"rule": "repeat_customer"}]},
     "id와 elapsed를 함께 쓴다": {
         "metrics": METRIC, "dimensions": [{"id": "purchase_date", "elapsed": ELAPSED, "name": "e"}]},
@@ -206,6 +219,29 @@ INVALID = {
         "metrics": [{"id": "order_count", "calc": {
             "type": "change", "time_dimension": "purchase_date", "shift": 0, "unit": "month",
             "output": "previous"}}]},
+    "between의 하한이 상한보다 크다": {
+        "metrics": METRIC, "filters": [dimension_filter({"id": "order_total_amount"}, "between", [100, 10])]},
+    "order_by에 같은 이름이 두 번": {
+        "metrics": METRIC, "dimensions": [STATE],
+        "order_by": [{"by": "order_count"}, {"by": "order_count", "direction": "desc"}]},
+    "limit.per에 같은 이름이 두 번": {
+        "metrics": METRIC, "dimensions": [STATE, MONTH],
+        "order_by": [{"by": "order_count"}], "limit": {"n": 3, "per": ["customer_state", "customer_state"]}},
+    "change의 시간 차원이 어디에도 없다": {
+        "metrics": [{"id": "order_count", "calc": {
+            "type": "change", "time_dimension": "purchase_date", "shift": 1, "unit": "year",
+            "output": "previous"}}],
+        "dimensions": [STATE]},
+    "change의 시간 차원이 요일": {
+        "metrics": [{"id": "order_count", "calc": {
+            "type": "change", "time_dimension": "purchase_date", "shift": 1, "unit": "month",
+            "output": "previous"}}],
+        "dimensions": [{"id": "purchase_date", "grain": "day_of_week"}]},
+    "change의 시간 차원이 두 번": {
+        "metrics": [{"id": "order_count", "calc": {
+            "type": "change", "time_dimension": "purchase_date", "shift": 1, "unit": "month",
+            "output": "previous"}}],
+        "dimensions": [MONTH, {"id": "purchase_date", "grain": "year", "name": "year"}]},
     "차원 없이 having": {"metrics": METRIC, "having": [{"metric": "order_count", "op": ">", "value": 1}]},
     "차원 없이 totals": {"metrics": METRIC, "totals": True},
 }

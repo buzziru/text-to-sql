@@ -81,6 +81,9 @@ def check_value(op: Op, value: Scalar | list[Scalar] | None) -> None:
     elif op == Op.BETWEEN:
         if not isinstance(value, list) or len(value) != 2:
             raise ValueError("between의 value는 [하한, 상한] 두 값이다")
+        low, high = value
+        if type(low) is type(high) and low > high:
+            raise ValueError("between의 하한이 상한보다 크다")
     elif op in (Op.IN, Op.NOT_IN):
         if not isinstance(value, list) or not value:
             raise ValueError(f"{op}의 value는 값이 하나 이상 든 목록이다")
@@ -92,8 +95,9 @@ class Elapsed(_Model):
     """두 시간 차원 사이에 흐른 기간을 `unit` 단위의 정수로 센 값.
 
     `start`가 기준 시점이다. 고객 단위 차원(첫 구매 시점)을 `start`로, 주문 단위 차원(구매
-    시점)을 `end`로 두면 주문마다 그 고객의 첫 구매로부터 흐른 기간이 된다. `month`는 두
-    시점을 달의 1일로 자른 뒤 센 달 수다(1월 31일 → 2월 1일은 1).
+    시점)을 `end`로 두면 주문마다 그 고객의 첫 구매로부터 흐른 기간이 된다. 시각은 버리고
+    센다. `day`는 두 시점을 날짜로 자른 뒤 센 일수라서 같은 날이면 0이다. `week`는 그 일수를
+    7로 나눈 몫이다. `month`는 두 시점을 달의 1일로 자른 뒤 센 달 수다(1월 31일 → 2월 1일은 1).
     """
 
     start: str
@@ -152,7 +156,7 @@ class DimensionFilter(_Model):
 
 
 class LastPeriod(_Model):
-    """분석 기간의 마지막 날로 끝나는 최근 기간. 마지막 날은 온톨로지가 정한다."""
+    """온톨로지가 정한 기준일로 끝나는 최근 기간."""
 
     n: int = Field(ge=1)
     unit: PeriodUnit
@@ -162,7 +166,7 @@ class TimeRangeFilter(_Model):
     """시간 차원의 범위. `start`는 포함하고 `end`는 포함하지 않는다.
 
     "2018년"은 start 2018-01-01, end 2019-01-01이다. 날짜를 적는 대신 `last`로 최근 기간을
-    적을 수 있다. 오늘이 아니라 데이터의 분석 기간 끝이 기준이다.
+    적을 수 있다. 기준일은 온톨로지가 정한다.
     """
 
     kind: Literal["time_range"]
@@ -228,8 +232,9 @@ class Share(_Model):
     """지표 값을 더 넓은 묶음의 같은 지표 값으로 나눈 비율.
 
     분모는 `within`에 적은 차원으로만 나눠 지표를 다시 집계한 값이다. `within`이 비어 있으면
-    전체다. 고객 수처럼 겹쳐 세지 않는 지표도 분모를 다시 세므로, 주별 비중의 합은 100%를
-    넘을 수 있다. 코호트 리텐션은 within에 코호트 차원을 두어 코호트 크기로 나눈다.
+    전체다. 분모에도 IR의 `filters`가 걸리고, `having`과 `limit`은 걸리지 않는다. 고객 수처럼
+    겹쳐 세지 않는 지표도 분모를 다시 세므로, 주(state)별 비중의 합은 100%를 넘을 수 있다.
+    코호트 리텐션은 within에 코호트 차원을 두어 코호트 크기로 나눈다.
     """
 
     type: Literal["share"]
@@ -305,6 +310,13 @@ class Limit(_Model):
 
 
 class IR(_Model):
+    """질문 하나를 적은 IR.
+
+    `totals`는 결과 끝에 모든 차원을 묶지 않은 합계 행 하나를 더한다. 합계 행의 지표는 행 값을
+    더하지 않고 `filters`만 건 전체로 다시 집계한다. 합계 행에서 `share`는 1이고, `running_total`과
+    `change`는 비운다.
+    """
+
     metrics: list[MetricRef] = Field(min_length=1)
     dimensions: list[DimensionRef] = []
     filters: list[Filter] = []
@@ -324,16 +336,22 @@ class IR(_Model):
             raise ValueError(f"참조 이름이 겹친다: {sorted(duplicated)}. name을 붙인다")
 
         dimensions = dict(zip(dimension_refs, self.dimensions))
+        order_refs = [order.by for order in self.order_by]
+        if len(order_refs) != len(set(order_refs)):
+            raise ValueError("order_by에 같은 이름이 두 번 있다")
         for order in self.order_by:
             if order.by not in refs:
                 raise ValueError(f"order_by.by '{order.by}'가 지표나 차원의 참조 이름이 아니다")
         for metric in self.metrics:
             self._check_calc(metric.calc, dimensions)
+            if isinstance(metric.calc, Change):
+                self._check_change(metric.calc)
 
         if self.limit is not None:
             if not self.order_by:
                 raise ValueError("limit에는 order_by가 있어야 결과가 정해진다")
-            self._check_partition(self.limit.per, dimensions, "limit.per")
+            if self.limit.per:
+                self._check_partition(self.limit.per, dimensions, "limit.per")
         if (self.having or self.totals) and not self.dimensions:
             raise ValueError("having과 totals는 결과를 차원으로 나눌 때만 쓴다")
         return self
@@ -342,11 +360,28 @@ class IR(_Model):
     def _check_partition(
         partition: list[str], dimensions: dict[str, DimensionRef], field: str
     ) -> None:
+        if len(partition) != len(set(partition)):
+            raise ValueError(f"{field}에 같은 이름이 두 번 있다")
         unknown = set(partition) - dimensions.keys()
         if unknown:
             raise ValueError(f"{field}에 IR의 차원이 아닌 이름이 있다: {sorted(unknown)}")
         if set(partition) >= dimensions.keys():
             raise ValueError(f"{field}에는 IR의 차원 가운데 일부만 적는다")
+
+    def _check_change(self, change: Change) -> None:
+        grouped = [d for d in self.dimensions if d.id == change.time_dimension]
+        if len(grouped) > 1:
+            raise ValueError("change.time_dimension이 dimensions에 두 번 있어 비교할 행이 정해지지 않는다")
+        if grouped:
+            if grouped[0].grain not in TRUNCATING_GRAINS:
+                raise ValueError("change는 day~year grain으로 나눈 시간 차원에만 쓴다")
+            return
+        ranged = any(
+            isinstance(f, TimeRangeFilter) and f.dimension == change.time_dimension
+            for f in self.filters
+        )
+        if not ranged:
+            raise ValueError("change.time_dimension이 dimensions에도 시간 범위에도 없어 앞당길 기간이 없다")
 
     @classmethod
     def _check_calc(cls, calc: Calc | None, dimensions: dict[str, DimensionRef]) -> None:
