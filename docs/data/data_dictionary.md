@@ -18,6 +18,7 @@
 | [`silver.city_corrections`](#silvercity_corrections) | 도시명 교정 규칙 | `state`, `zip_code_prefix`, `original_city` | |
 | [`silver.v_order_quality`](#silverv_order_quality) | 주문(뷰) | `order_id` | `order_id` → orders |
 | [`gold.fact_orders`](#goldfact_orders) | 배송 완료 주문 | `order_id` | `order_id` → orders |
+| [`gold.dim_customers`](#golddim_customers) | 배송 완료 주문이 있는 고객 | `customer_unique_id` | `customer_unique_id` → fact_orders |
 
 쿼리할 때 틀리기 쉬운 점:
 
@@ -195,3 +196,18 @@ NULL은 비교할 값이 없다는 뜻이다. 시각 비교는 한쪽 시각이 
 | `product_amount` | DECIMAL(38,2) | | 상품 가격의 합 |
 | `freight_amount` | DECIMAL(38,2) | | 배송비의 합 |
 | `order_total_amount` | DECIMAL(38,2) | | 상품 가격과 배송비의 합. 결제 금액과 다를 수 있다 |
+
+### gold.dim_customers
+
+`gold.fact_orders`를 `customer_unique_id`로 묶은 표다. 배송 완료 주문만 센다.
+
+| 컬럼 | 타입 | NULL | 의미 |
+| --- | --- | --- | --- |
+| `customer_unique_id` | VARCHAR | | 실제 고객 식별자 |
+| `first_purchase_at` | TIMESTAMP | | 첫 주문 시각 |
+| `first_purchase_month` | DATE | | 첫 주문 월의 1일. 첫 구매월 코호트 |
+| `last_purchase_at` | TIMESTAMP | | 마지막 주문 시각 |
+| `purchase_date_count` | BIGINT | | 주문한 날짜 수. 같은 날 여러 주문은 하루로 센다 |
+| `order_count` | BIGINT | | 주문 수 |
+| `product_amount_sum` | DECIMAL(38,2) | | `product_amount`의 합 |
+| `order_total_amount_sum` | DECIMAL(38,2) | | `order_total_amount`의 합 |
