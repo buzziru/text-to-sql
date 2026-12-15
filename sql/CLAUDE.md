@@ -26,7 +26,7 @@
 
 ## 컬럼 이름
 
-silver는 원본 컬럼 이름을 그대로 둔다. gold에서 새로 만드는 컬럼은 아래 꼴로 짓는다.
+silver는 원본 컬럼 이름을 그대로 두고, 새로 만드는 컬럼에도 이 규칙을 적용하지 않는다. gold에서 새로 만드는 컬럼은 아래 꼴로 짓는다.
 
 | 값 | 꼴 | 예 |
 | --- | --- | --- |
@@ -34,4 +34,5 @@ silver는 원본 컬럼 이름을 그대로 둔다. gold에서 새로 만드는 
 | 날짜(DATE) | `<사건>_date` | 아직 없음 |
 | 그 달 1일로 자른 날짜(DATE) | `<사건>_month` | `first_purchase_month` |
 | 개수 | `<세는 대상>_count` | `order_count`, `purchase_date_count` |
-| 합계 | `<더한 컬럼 이름>_sum` | `product_amount_sum` |
+| 그 테이블 한 행의 금액 | `<무엇>_amount` | `product_amount`, `order_total_amount` |
+| 다른 gold 테이블의 컬럼을 더 큰 단위로 다시 더한 값 | `<더한 컬럼 이름>_sum` | `product_amount_sum` |
