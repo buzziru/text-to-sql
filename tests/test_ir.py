@@ -1,0 +1,230 @@
+import json
+import re
+from pathlib import Path
+
+import pytest
+import yaml
+from pydantic import ValidationError
+
+from text_to_sql.ir import (
+    IR,
+    Change,
+    DimensionFilter,
+    DimensionRef,
+    MetricFilter,
+    SegmentFilter,
+    TimeRangeFilter,
+)
+
+ROOT = Path(__file__).resolve().parent.parent
+QUESTIONS = ROOT / "docs" / "ir_questions.md"
+ONTOLOGY = ROOT / "ontology"
+
+
+def ontology_ids(folder, key=None):
+    ids = set()
+    for path in (ONTOLOGY / folder).glob("*.yaml"):
+        doc = yaml.safe_load(path.read_text(encoding="utf-8"))
+        ids |= {item["id"] for item in (doc[key] if key else [doc])}
+    return ids
+
+
+KNOWN = {
+    "metric": ontology_ids("metrics", "metrics"),
+    "dimension": ontology_ids("dimensions"),
+    "rule": ontology_ids("business_rules"),
+    "concept": ontology_ids("concepts"),
+}
+
+
+def load_examples():
+    text = QUESTIONS.read_text(encoding="utf-8")
+    blocks = re.findall(r"```json\n(.*?)\n```", text, flags=re.DOTALL)
+    return [json.loads(block) for block in blocks]
+
+
+EXAMPLES = load_examples()
+
+
+def referenced_ids(ir):
+    """IR이 온톨로지에서 가리키는 id를 (종류, id) 쌍으로 모은다."""
+    refs = set()
+
+    def dimension(ref: DimensionRef):
+        if ref.id is not None:
+            refs.add(("dimension", ref.id))
+        else:
+            refs.update({("dimension", ref.elapsed.start), ("dimension", ref.elapsed.end)})
+
+    def condition(item):
+        if isinstance(item, DimensionFilter):
+            dimension(item.dimension)
+        elif isinstance(item, TimeRangeFilter):
+            refs.add(("dimension", item.dimension))
+        elif isinstance(item, SegmentFilter):
+            refs.add(("rule", item.rule))
+        elif isinstance(item, MetricFilter):
+            refs.update({("metric", item.metric), ("concept", item.per)})
+            for inner in item.filters:
+                condition(inner)
+
+    for metric in ir.metrics:
+        refs.add(("metric", metric.id))
+        if isinstance(metric.calc, Change):
+            refs.add(("dimension", metric.calc.time_dimension))
+    for ref in ir.dimensions:
+        dimension(ref)
+    for item in ir.filters:
+        condition(item)
+    for having in ir.having:
+        refs.add(("metric", having.metric))
+    return refs
+
+
+def test_every_question_has_an_example():
+    text = QUESTIONS.read_text(encoding="utf-8")
+    listed = re.findall(r"^\| (Q\d+) \|", text, flags=re.MULTILINE)
+    example_ids = [example["id"] for example in EXAMPLES]
+    assert len(example_ids) == len(set(example_ids))
+    assert listed == example_ids
+
+
+@pytest.mark.parametrize("example", EXAMPLES, ids=[e["id"] for e in EXAMPLES])
+def test_example_follows_schema_and_ontology(example):
+    ir = IR.model_validate(example["ir"])
+    needs = {tuple(item.split(":", 1)) for item in example["needs"]}
+    missing = {
+        (kind, name)
+        for kind, name in referenced_ids(ir)
+        if name not in KNOWN[kind] and (kind, name) not in needs
+    }
+    assert not missing, f"온톨로지에도 needs에도 없는 id: {sorted(missing)}"
+
+
+def test_referenced_ids_cover_every_place():
+    ir = IR.model_validate({
+        "metrics": [{"id": "m1", "calc": {"type": "change", "time_dimension": "t1",
+                                         "shift": 1, "unit": "year", "output": "previous"}}],
+        "dimensions": [{"elapsed": {"start": "t2", "end": "t3", "unit": "day"}, "name": "e"}],
+        "filters": [
+            {"kind": "time_range", "dimension": "t4", "last": {"n": 1, "unit": "month"}},
+            {"kind": "segment", "rule": "r1"},
+            {"kind": "metric", "metric": "m2", "per": "c1", "op": ">", "value": 1,
+             "filters": [{"kind": "dimension", "dimension": {"id": "d1"}, "op": "=", "value": "x"}]},
+        ],
+        "having": [{"metric": "m3", "op": ">", "value": 0}],
+    })
+    assert referenced_ids(ir) == {
+        ("metric", "m1"), ("metric", "m2"), ("metric", "m3"),
+        ("dimension", "t1"), ("dimension", "t2"), ("dimension", "t3"),
+        ("dimension", "t4"), ("dimension", "d1"), ("rule", "r1"), ("concept", "c1"),
+    }
+
+
+METRIC = [{"id": "order_count"}]
+STATE = {"id": "customer_state"}
+MONTH = {"id": "purchase_date", "grain": "month"}
+ELAPSED = {"start": "first_purchase_date", "end": "purchase_date", "unit": "month"}
+
+
+def dimension_filter(dimension, op, value=None):
+    item = {"kind": "dimension", "dimension": dimension, "op": op}
+    if value is not None:
+        item["value"] = value
+    return item
+
+
+INVALID = {
+    "지표가 없다": {"metrics": []},
+    "모르는 필드": {"metrics": METRIC, "time_grain": "month"},
+    "조건에 kind가 없다": {"metrics": METRIC, "filters": [{"rule": "repeat_customer"}]},
+    "id와 elapsed를 함께 쓴다": {
+        "metrics": METRIC, "dimensions": [{"id": "purchase_date", "elapsed": ELAPSED, "name": "e"}]},
+    "id도 elapsed도 없다": {"metrics": METRIC, "dimensions": [{"grain": "month"}]},
+    "elapsed에 grain을 쓴다": {
+        "metrics": METRIC, "dimensions": [{"elapsed": ELAPSED, "grain": "month", "name": "e"}]},
+    "dimensions의 elapsed에 name이 없다": {"metrics": METRIC, "dimensions": [{"elapsed": ELAPSED}]},
+    "bins가 오름차순이 아니다": {
+        "metrics": METRIC, "dimensions": [{"id": "customer_purchase_count", "bins": [3, 2]}]},
+    "bins가 비었다": {"metrics": METRIC, "dimensions": [{"id": "customer_purchase_count", "bins": []}]},
+    "grain과 bins를 함께 쓴다": {
+        "metrics": METRIC, "dimensions": [{"id": "purchase_date", "grain": "month", "bins": [1]}]},
+    "조건에 bins를 쓴다": {
+        "metrics": METRIC,
+        "filters": [dimension_filter({"id": "customer_purchase_count", "bins": [2]}, ">", 1)]},
+    "between에 값이 하나다": {"metrics": METRIC, "filters": [dimension_filter(STATE, "between", [1])]},
+    "in에 빈 목록": {"metrics": METRIC, "filters": [dimension_filter(STATE, "in", [])]},
+    "in에 값 하나": {"metrics": METRIC, "filters": [dimension_filter(STATE, "in", "SP")]},
+    "is_null에 값": {"metrics": METRIC, "filters": [dimension_filter(STATE, "is_null", "SP")]},
+    "=에 목록": {"metrics": METRIC, "filters": [dimension_filter(STATE, "=", ["SP"])]},
+    "=에 값이 없다": {"metrics": METRIC, "filters": [dimension_filter(STATE, "=")]},
+    "시간 범위에 날짜와 last를 함께 쓴다": {"metrics": METRIC, "filters": [{
+        "kind": "time_range", "dimension": "purchase_date", "start": "2018-01-01",
+        "last": {"n": 3, "unit": "month"}}]},
+    "시간 범위가 비었다": {"metrics": METRIC, "filters": [
+        {"kind": "time_range", "dimension": "purchase_date"}]},
+    "start가 end보다 늦다": {"metrics": METRIC, "filters": [{
+        "kind": "time_range", "dimension": "purchase_date", "start": "2018-02-01", "end": "2018-01-01"}]},
+    "last가 0": {"metrics": METRIC, "filters": [
+        {"kind": "time_range", "dimension": "purchase_date", "last": {"n": 0, "unit": "month"}}]},
+    "지표 조건에 in": {"metrics": METRIC, "filters": [{
+        "kind": "metric", "metric": "order_count", "per": "customer", "op": "in", "value": [1, 2]}]},
+    "having에 is_null": {
+        "metrics": METRIC, "dimensions": [STATE],
+        "having": [{"metric": "order_count", "op": "is_null", "value": 1}]},
+    "참조 이름이 겹친다": {"metrics": METRIC, "dimensions": [MONTH, {"id": "purchase_date", "grain": "year"}]},
+    "지표와 차원의 참조 이름이 겹친다": {
+        "metrics": [{"id": "order_count", "name": "customer_state"}], "dimensions": [STATE]},
+    "order_by가 모르는 이름": {"metrics": METRIC, "order_by": [{"by": "product_revenue"}]},
+    "limit에 order_by가 없다": {"metrics": METRIC, "dimensions": [STATE], "limit": {"n": 3}},
+    "limit.n이 0": {
+        "metrics": METRIC, "dimensions": [STATE],
+        "order_by": [{"by": "order_count"}], "limit": {"n": 0}},
+    "limit.per가 모르는 이름": {
+        "metrics": METRIC, "dimensions": [STATE, MONTH],
+        "order_by": [{"by": "order_count"}], "limit": {"n": 3, "per": ["product_category"]}},
+    "limit.per가 차원을 모두 덮는다": {
+        "metrics": METRIC, "dimensions": [STATE],
+        "order_by": [{"by": "order_count"}], "limit": {"n": 3, "per": ["customer_state"]}},
+    "share.within이 모르는 이름": {
+        "metrics": [{"id": "order_count", "calc": {"type": "share", "within": ["x"]}}],
+        "dimensions": [STATE, MONTH]},
+    "share.within이 차원을 모두 덮는다": {
+        "metrics": [{"id": "order_count", "calc": {"type": "share", "within": ["customer_state"]}}],
+        "dimensions": [STATE]},
+    "차원 없이 share": {"metrics": [{"id": "order_count", "calc": {"type": "share"}}]},
+    "running_total.along이 시간 차원이 아니다": {
+        "metrics": [{"id": "order_count", "calc": {"type": "running_total", "along": "customer_state"}}],
+        "dimensions": [STATE]},
+    "running_total.along이 요일": {
+        "metrics": [{"id": "order_count", "calc": {"type": "running_total", "along": "purchase_date"}}],
+        "dimensions": [{"id": "purchase_date", "grain": "day_of_week"}]},
+    "running_total.along이 모르는 이름": {
+        "metrics": [{"id": "order_count", "calc": {"type": "running_total", "along": "purchase_date"}}],
+        "dimensions": [STATE]},
+    "change.shift가 0": {
+        "metrics": [{"id": "order_count", "calc": {
+            "type": "change", "time_dimension": "purchase_date", "shift": 0, "unit": "month",
+            "output": "previous"}}]},
+    "차원 없이 having": {"metrics": METRIC, "having": [{"metric": "order_count", "op": ">", "value": 1}]},
+    "차원 없이 totals": {"metrics": METRIC, "totals": True},
+}
+
+
+@pytest.mark.parametrize("ir", INVALID.values(), ids=INVALID.keys())
+def test_invalid_ir_is_rejected(ir):
+    with pytest.raises(ValidationError):
+        IR.model_validate(ir)
+
+
+def test_running_total_along_elapsed():
+    IR.model_validate({
+        "metrics": [{"id": "product_revenue", "calc": {"type": "running_total", "along": "months"}}],
+        "dimensions": [{"elapsed": ELAPSED, "name": "months"}],
+    })
+
+
+def test_json_schema_builds():
+    """LLM 어댑터가 출력 스키마로 넘길 JSON 스키마를 만들 수 있어야 한다."""
+    schema = IR.model_json_schema()
+    assert {"MetricFilter", "Change", "DimensionRef"} <= schema["$defs"].keys()
