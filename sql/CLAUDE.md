@@ -23,3 +23,15 @@
 - silver 테이블에는 기본 키를 건다. 예외는 `checks/primary_key.sql`에 있다. `CREATE OR REPLACE TABLE`은 있던 기본 키를 이어받지 않으므로 같은 파일에서 건다.
 - `checks/`의 파일은 위반한 행을 고르는 `SELECT` 하나다. 한 행이라도 나오면 `build`가 실패한다.
 - 파일을 지우거나 테이블 이름을 바꿔도 DB에 있던 옛 테이블은 남는다. 직접 `DROP`한다.
+
+## 컬럼 이름
+
+silver는 원본 컬럼 이름을 그대로 둔다. gold에서 새로 만드는 컬럼은 아래 꼴로 짓는다.
+
+| 값 | 꼴 | 예 |
+| --- | --- | --- |
+| 시각(TIMESTAMP) | `<사건>_at` | `first_purchase_at` |
+| 날짜(DATE) | `<사건>_date` | 아직 없음 |
+| 그 달 1일로 자른 날짜(DATE) | `<사건>_month` | `first_purchase_month` |
+| 개수 | `<세는 대상>_count` | `order_count`, `purchase_date_count` |
+| 합계 | `<더한 컬럼 이름>_sum` | `product_amount_sum` |
