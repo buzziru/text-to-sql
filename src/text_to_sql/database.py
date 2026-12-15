@@ -24,3 +24,17 @@ def query(con, sql: str, fetch_method="fetchdf"):
         raise ValueError(f"Unsupported fetch method: {fetch_method}")
 
     return fetch_methods[fetch_method]()
+
+
+def enable_sql(con):
+    from IPython import get_ipython
+
+    shell = get_ipython()
+
+    def sql(line, cell):
+        df = con.execute(cell).fetchdf()
+        if not line.strip():
+            return df
+        shell.user_ns[line.strip()] = df
+    
+    shell.register_magic_function(sql, "cell")

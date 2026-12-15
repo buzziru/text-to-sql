@@ -5,7 +5,7 @@
 ## 정제를 바꾸는 순서
 
 1. 노트북에서는 `SELECT`로 조사만 한다. silver와 gold를 바꾸는 문장은 이 폴더의 파일에 적는다.
-2. 해당 파일을 고친다. 도시명 교정은 `silver/08_city_corrections.sql`에, 카테고리 번역은 `silver/07_category_translation.sql`에 행을 더한다. `customers`는 교정표의 `original_city`를 원본 표기 그대로와 비교하므로, 하이픈이나 작은따옴표가 든 이름은 교정되지 않는다.
+2. 해당 파일을 고친다. 도시명 교정은 `silver/08_city_corrections.sql`에, 카테고리 번역은 `silver/07_category_translation.sql`에 행을 더한다. 교정표의 `original_city`에는 `geolocation`의 `normalized_city` 값을 적는다. `customers`는 이 값을 정규화하지 않은 원본 도시명과 비교하므로, 하이픈이나 작은따옴표가 든 이름은 교정되지 않는다.
 3. 노트북에서 열어 둔 연결로 다시 만든다.
 
    ```python
@@ -23,3 +23,16 @@
 - silver 테이블에는 기본 키를 건다. 예외는 `checks/primary_key.sql`에 있다. `CREATE OR REPLACE TABLE`은 있던 기본 키를 이어받지 않으므로 같은 파일에서 건다.
 - `checks/`의 파일은 위반한 행을 고르는 `SELECT` 하나다. 한 행이라도 나오면 `build`가 실패한다.
 - 파일을 지우거나 테이블 이름을 바꿔도 DB에 있던 옛 테이블은 남는다. 직접 `DROP`한다.
+
+## 컬럼 이름
+
+silver는 원본 컬럼 이름을 그대로 두고, 새로 만드는 컬럼에도 이 규칙을 적용하지 않는다. gold에서 새로 만드는 컬럼은 아래 꼴로 짓는다.
+
+| 값 | 꼴 | 예 |
+| --- | --- | --- |
+| 시각(TIMESTAMP) | `<사건>_at` | `first_purchase_at` |
+| 날짜(DATE) | `<사건>_date` | 아직 없음 |
+| 그 달 1일로 자른 날짜(DATE) | `<사건>_month` | `first_purchase_month` |
+| 개수 | `<세는 대상>_count` | `order_count`, `purchase_date_count` |
+| 그 테이블 한 행의 금액 | `<무엇>_amount` | `product_amount`, `order_total_amount` |
+| 다른 gold 테이블의 컬럼을 더 큰 단위로 다시 더한 값 | `<더한 컬럼 이름>_sum` | `product_amount_sum` |
