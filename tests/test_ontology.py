@@ -9,7 +9,7 @@ from text_to_sql.config import DB_PATH
 ONTOLOGY = Path(__file__).resolve().parent.parent / "ontology"
 DB_TYPES = {
     "string": ("VARCHAR",),
-    "number": ("BIGINT", "DECIMAL", "DOUBLE"),
+    "number": ("TINYINT", "INTEGER", "BIGINT", "DECIMAL", "DOUBLE"),
     "timestamp": ("TIMESTAMP",),
 }
 

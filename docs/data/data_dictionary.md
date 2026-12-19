@@ -51,7 +51,7 @@ NULL 칸에 "있음"이 없으면 지금 데이터에 NULL이 없다.
 | 컬럼 | 타입 | NULL | 의미 |
 | --- | --- | --- | --- |
 | `order_id` | VARCHAR | | 주문 식별자 |
-| `order_item_id` | BIGINT | | 주문 안의 항목 순번. 주문마다 1부터 시작한다 |
+| `order_item_id` | TINYINT | | 주문 안의 항목 순번. 주문마다 1부터 시작한다 |
 | `product_id` | VARCHAR | | 상품 식별자 |
 | `seller_id` | VARCHAR | | 판매자 식별자 |
 | `shipping_limit_date` | TIMESTAMP | | 판매자가 배송업체에 넘겨야 하는 기한 |
@@ -63,7 +63,7 @@ NULL 칸에 "있음"이 없으면 지금 데이터에 NULL이 없다.
 | 컬럼 | 타입 | NULL | 의미 |
 | --- | --- | --- | --- |
 | `order_id` | VARCHAR | | 주문 식별자 |
-| `payment_sequential` | BIGINT | | 주문 안의 결제 순번. 여러 수단으로 나눠 내면 늘어난다 |
+| `payment_sequential` | TINYINT | | 주문 안의 결제 순번. 여러 수단으로 나눠 내면 늘어난다 |
 | `payment_type` | VARCHAR | | 결제 수단. `credit_card`, `boleto`(은행 납부용 결제 문서), `voucher`, `debit_card`, `not_defined` |
 | `payment_installments` | BIGINT | | 할부 횟수. 1은 일시불 |
 | `payment_value` | DECIMAL(12,2) | | 결제 금액 |
@@ -74,7 +74,7 @@ NULL 칸에 "있음"이 없으면 지금 데이터에 NULL이 없다.
 | --- | --- | --- | --- |
 | `review_id` | VARCHAR | | 리뷰 식별자. 여러 주문에 나타날 수 있어 단독으로는 고유하지 않다 |
 | `order_id` | VARCHAR | | 주문 식별자 |
-| `review_score` | BIGINT | | 평점(1\~5) |
+| `review_score` | INTEGER | | 평점(1\~5) |
 | `review_comment_title` | VARCHAR | 있음 | 리뷰 제목 |
 | `review_comment_message` | VARCHAR | 있음 | 리뷰 내용 |
 | `review_creation_date` | TIMESTAMP | | 리뷰가 만들어진 날 |

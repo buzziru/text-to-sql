@@ -1,7 +1,7 @@
 CREATE OR REPLACE TABLE silver.order_items AS
 SELECT
     order_id,
-    order_item_id,
+    CAST(order_item_id AS TINYINT) AS order_item_id,
     product_id,
     seller_id,
     shipping_limit_date,
