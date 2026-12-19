@@ -210,7 +210,6 @@ NULL은 비교할 값이 없다는 뜻이다. 시각 비교는 한쪽 시각이 
 | `last_purchase_at` | TIMESTAMP | | 마지막 주문 시각 |
 | `purchase_date_count` | BIGINT | | 주문한 날짜 수. 같은 날 여러 주문은 하루로 센다 |
 | `order_count` | BIGINT | | 주문 수 |
-| `day_count` | BIGINT | | `purchase_date_count`와 같은 값 |
 | `product_amount_sum` | DECIMAL(38,2) | | `product_amount`의 합 |
 | `order_total_amount_sum` | DECIMAL(38,2) | | `order_total_amount`의 합 |
 
