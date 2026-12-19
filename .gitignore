@@ -6,14 +6,16 @@
 # Data
 /data/
 
-# Python Cache
+# Python cache and build
 __pycache__/
-
-# Jupyter Cache
-.ipynb_checkpoints/
-
 *.egg-info
 
-.env
+# Jupyter cache
+.ipynb_checkpoints/
 
+# Editor
+.vscode/
+
+# Local work
 _workspace/
+notebooks/practice/
