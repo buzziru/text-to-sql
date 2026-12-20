@@ -54,6 +54,15 @@ class PeriodUnit(StrEnum):
     YEAR = "year"
 
 
+CHANGE_UNITS = {
+    Grain.DAY: frozenset(PeriodUnit),
+    Grain.WEEK: frozenset({PeriodUnit.WEEK}),
+    Grain.MONTH: frozenset({PeriodUnit.MONTH, PeriodUnit.QUARTER, PeriodUnit.YEAR}),
+    Grain.QUARTER: frozenset({PeriodUnit.QUARTER, PeriodUnit.YEAR}),
+    Grain.YEAR: frozenset({PeriodUnit.YEAR}),
+}
+
+
 class Op(StrEnum):
     EQ = "="
     NE = "!="
@@ -74,7 +83,7 @@ Scalar = str | int | float | bool
 
 
 def check_value(op: Op, value: Scalar | list[Scalar] | None) -> None:
-    """연산자마다 값의 개수를 맞춘다. `between`은 양 끝을 포함한다."""
+    """연산자마다 값의 개수를 맞춘다. `between`은 양 끝을 포함하고, 두 값은 모두 수이거나 모두 문자열이다."""
     if op in (Op.IS_NULL, Op.IS_NOT_NULL):
         if value is not None:
             raise ValueError(f"{op}에는 value를 쓰지 않는다")
@@ -82,7 +91,10 @@ def check_value(op: Op, value: Scalar | list[Scalar] | None) -> None:
         if not isinstance(value, list) or len(value) != 2:
             raise ValueError("between의 value는 [하한, 상한] 두 값이다")
         low, high = value
-        if type(low) is type(high) and low > high:
+        numeric = [isinstance(v, (int, float)) and not isinstance(v, bool) for v in value]
+        if not all(numeric) and not all(isinstance(v, str) for v in value):
+            raise ValueError("between의 두 값은 모두 수이거나 모두 문자열이다")
+        if all(numeric) and low > high:
             raise ValueError("between의 하한이 상한보다 크다")
     elif op in (Op.IN, Op.NOT_IN):
         if not isinstance(value, list) or not value:
@@ -156,7 +168,7 @@ class DimensionFilter(_Model):
 
 
 class LastPeriod(_Model):
-    """온톨로지가 정한 기준일로 끝나는 최근 기간."""
+    """온톨로지가 정한 기준일의 전날까지인 최근 기간. 기준일은 포함하지 않는다."""
 
     n: int = Field(ge=1)
     unit: PeriodUnit
@@ -189,7 +201,8 @@ class SegmentFilter(_Model):
     """업무 규칙으로 정한 집단에 드는(`negate`면 들지 않는) 개체만 남긴다.
 
     지표에 늘 붙는 규칙은 온톨로지의 `default_filters`가 맡고, 여기에는 질문이 고른 집단만
-    적는다("재구매 고객의 …").
+    적는다("재구매 고객의 …"). 규칙의 판정이 NULL인 개체(배송 시각이 없는 주문의 배송 지연 여부)는
+    `negate`와 관계없이 뺀다.
     """
 
     kind: Literal["segment"]
@@ -248,12 +261,26 @@ class RunningTotal(_Model):
     along: str
 
 
+class MovingAverage(_Model):
+    """`along` 차원의 순서로 그 행까지 이어진 `n`개 기간의 지표 값을 평균한 값.
+
+    기간마다 지표를 집계한 뒤 평균한다. `n`개 기간의 값이 다 있지 않으면 비운다. IR의 시간
+    범위 밖에 있는 값은 가져오지 않으므로 범위의 처음 `n` - 1개 행도 빈다. 나머지 차원마다 따로
+    계산한다.
+    """
+
+    type: Literal["moving_average"]
+    along: str
+    n: int = Field(ge=2)
+
+
 class Change(_Model):
     """`time_dimension`의 시간을 `shift` `unit`만큼 앞당겨 같은 지표를 다시 잰 값과 비교한다.
 
     결과를 그 시간 차원으로 나눴으면 행마다 비교하고(월별 매출의 전월 대비), 나누지 않았으면
     그 차원에 걸린 범위를 통째로 앞당긴다(올해 1~8월과 작년 1~8월). 비교 기간의 값은 IR의
-    시간 범위 밖에 있어도 가져온다.
+    시간 범위 밖에 있어도 가져온다. 시간 차원으로 나눴으면 `unit`은 앞당긴 시점이 그 grain의
+    시작 시점이 되는 단위만 쓴다(월별 결과에 day나 week는 쓰지 않는다).
     """
 
     type: Literal["change"]
@@ -263,7 +290,9 @@ class Change(_Model):
     output: Literal["previous", "difference", "pct_change"]
 
 
-Calc = Annotated[Share | RunningTotal | Change, Field(discriminator="type")]
+Calc = Annotated[
+    Share | RunningTotal | MovingAverage | Change, Field(discriminator="type")
+]
 
 
 class MetricRef(_Model):
@@ -313,8 +342,8 @@ class IR(_Model):
     """질문 하나를 적은 IR.
 
     `totals`는 결과 끝에 모든 차원을 묶지 않은 합계 행 하나를 더한다. 합계 행의 지표는 행 값을
-    더하지 않고 `filters`만 건 전체로 다시 집계한다. 합계 행에서 `share`는 1이고, `running_total`과
-    `change`는 비운다.
+    더하지 않고 `filters`만 건 전체로 다시 집계한다. 합계 행에서 `share`는 1이고, `running_total`,
+    `moving_average`, `change`는 비운다.
     """
 
     metrics: list[MetricRef] = Field(min_length=1)
@@ -375,6 +404,10 @@ class IR(_Model):
         if grouped:
             if grouped[0].grain not in TRUNCATING_GRAINS:
                 raise ValueError("change는 day~year grain으로 나눈 시간 차원에만 쓴다")
+            if change.unit not in CHANGE_UNITS[grouped[0].grain]:
+                raise ValueError(
+                    f"{grouped[0].grain} grain으로 나눈 결과는 {change.unit} 단위로 앞당겨 비교하지 못한다"
+                )
             return
         ranged = any(
             isinstance(f, TimeRangeFilter) and f.dimension == change.time_dimension
@@ -387,9 +420,9 @@ class IR(_Model):
     def _check_calc(cls, calc: Calc | None, dimensions: dict[str, DimensionRef]) -> None:
         if isinstance(calc, Share):
             cls._check_partition(calc.within, dimensions, "share.within")
-        elif isinstance(calc, RunningTotal):
+        elif isinstance(calc, (RunningTotal, MovingAverage)):
             along = dimensions.get(calc.along)
             if along is None:
-                raise ValueError(f"running_total.along '{calc.along}'가 IR의 차원이 아니다")
+                raise ValueError(f"{calc.type}.along '{calc.along}'가 IR의 차원이 아니다")
             if along.elapsed is None and along.grain not in TRUNCATING_GRAINS:
-                raise ValueError("running_total.along은 day~year grain의 시간 차원이나 elapsed다")
+                raise ValueError(f"{calc.type}.along은 day~year grain의 시간 차원이나 elapsed다")

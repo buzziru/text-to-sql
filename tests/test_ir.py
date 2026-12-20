@@ -221,6 +221,18 @@ INVALID = {
             "output": "previous"}}]},
     "between의 하한이 상한보다 크다": {
         "metrics": METRIC, "filters": [dimension_filter({"id": "order_total_amount"}, "between", [100, 10])]},
+    "between의 하한이 상한보다 큰 int와 float": {
+        "metrics": METRIC, "filters": [dimension_filter({"id": "order_total_amount"}, "between", [100, 10.5])]},
+    "between에 수와 문자열을 섞는다": {
+        "metrics": METRIC, "filters": [dimension_filter({"id": "order_total_amount"}, "between", [10, "100"])]},
+    "moving_average.along이 시간 차원이 아니다": {
+        "metrics": [{"id": "order_count", "calc": {
+            "type": "moving_average", "along": "customer_state", "n": 3}}],
+        "dimensions": [STATE]},
+    "moving_average.n이 1": {
+        "metrics": [{"id": "order_count", "calc": {
+            "type": "moving_average", "along": "purchase_date", "n": 1}}],
+        "dimensions": [MONTH]},
     "order_by에 같은 이름이 두 번": {
         "metrics": METRIC, "dimensions": [STATE],
         "order_by": [{"by": "order_count"}, {"by": "order_count", "direction": "desc"}]},
@@ -251,6 +263,34 @@ INVALID = {
 def test_invalid_ir_is_rejected(ir):
     with pytest.raises(ValidationError):
         IR.model_validate(ir)
+
+
+@pytest.mark.parametrize("grain, unit, allowed", [
+    ("day", "month", True),
+    ("week", "week", True),
+    ("week", "month", False),
+    ("month", "year", True),
+    ("month", "day", False),
+    ("quarter", "quarter", True),
+    ("quarter", "month", False),
+    ("year", "quarter", False),
+])
+def test_change_unit_matches_grain(grain, unit, allowed):
+    ir = {
+        "metrics": [{"id": "order_count", "calc": {
+            "type": "change", "time_dimension": "purchase_date", "shift": 1, "unit": unit,
+            "output": "previous"}}],
+        "dimensions": [{"id": "purchase_date", "grain": grain}],
+    }
+    if allowed:
+        IR.model_validate(ir)
+    else:
+        with pytest.raises(ValidationError):
+            IR.model_validate(ir)
+
+
+def test_between_leaves_string_order_to_the_database():
+    IR.model_validate({"metrics": METRIC, "filters": [dimension_filter(STATE, "between", ["SP", "RJ"])]})
 
 
 def test_running_total_along_elapsed():
