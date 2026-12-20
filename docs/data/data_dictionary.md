@@ -19,6 +19,7 @@
 | [`silver.v_order_quality`](#silverv_order_quality) | 주문(뷰) | `order_id` | `order_id` → orders |
 | [`gold.fact_orders`](#goldfact_orders) | 배송 완료 주문 | `order_id` | `order_id` → orders |
 | [`gold.dim_customers`](#golddim_customers) | 배송 완료 주문이 있는 고객 | `customer_unique_id` | `customer_unique_id` → fact_orders |
+| [`gold.customer_rfm`](#goldcustomer_rfm) | 2017년 이후 첫 구매한 고객의 RFM 점수와 세그먼트 | `customer_unique_id` | `customer_unique_id` → dim_customers |
 
 쿼리할 때 틀리기 쉬운 점:
 
@@ -50,7 +51,7 @@ NULL 칸에 "있음"이 없으면 지금 데이터에 NULL이 없다.
 | 컬럼 | 타입 | NULL | 의미 |
 | --- | --- | --- | --- |
 | `order_id` | VARCHAR | | 주문 식별자 |
-| `order_item_id` | BIGINT | | 주문 안의 항목 순번. 주문마다 1부터 시작한다 |
+| `order_item_id` | TINYINT | | 주문 안의 항목 순번. 주문마다 1부터 시작한다 |
 | `product_id` | VARCHAR | | 상품 식별자 |
 | `seller_id` | VARCHAR | | 판매자 식별자 |
 | `shipping_limit_date` | TIMESTAMP | | 판매자가 배송업체에 넘겨야 하는 기한 |
@@ -62,7 +63,7 @@ NULL 칸에 "있음"이 없으면 지금 데이터에 NULL이 없다.
 | 컬럼 | 타입 | NULL | 의미 |
 | --- | --- | --- | --- |
 | `order_id` | VARCHAR | | 주문 식별자 |
-| `payment_sequential` | BIGINT | | 주문 안의 결제 순번. 여러 수단으로 나눠 내면 늘어난다 |
+| `payment_sequential` | TINYINT | | 주문 안의 결제 순번. 여러 수단으로 나눠 내면 늘어난다 |
 | `payment_type` | VARCHAR | | 결제 수단. `credit_card`, `boleto`(은행 납부용 결제 문서), `voucher`, `debit_card`, `not_defined` |
 | `payment_installments` | BIGINT | | 할부 횟수. 1은 일시불 |
 | `payment_value` | DECIMAL(12,2) | | 결제 금액 |
@@ -73,7 +74,7 @@ NULL 칸에 "있음"이 없으면 지금 데이터에 NULL이 없다.
 | --- | --- | --- | --- |
 | `review_id` | VARCHAR | | 리뷰 식별자. 여러 주문에 나타날 수 있어 단독으로는 고유하지 않다 |
 | `order_id` | VARCHAR | | 주문 식별자 |
-| `review_score` | BIGINT | | 평점(1\~5) |
+| `review_score` | INTEGER | | 평점(1\~5) |
 | `review_comment_title` | VARCHAR | 있음 | 리뷰 제목 |
 | `review_comment_message` | VARCHAR | 있음 | 리뷰 내용 |
 | `review_creation_date` | TIMESTAMP | | 리뷰가 만들어진 날 |
@@ -211,3 +212,27 @@ NULL은 비교할 값이 없다는 뜻이다. 시각 비교는 한쪽 시각이 
 | `order_count` | BIGINT | | 주문 수 |
 | `product_amount_sum` | DECIMAL(38,2) | | `product_amount`의 합 |
 | `order_total_amount_sum` | DECIMAL(38,2) | | `order_total_amount`의 합 |
+
+### gold.customer_rfm
+
+`gold.dim_customers`에서 첫 주문이 2017-01-01 이후인 고객만 골라 최근성(R), 빈도(F), 금액(M)에 점수를 매긴 표다. 기준일은 2018-09-01이고, 점수는 클수록 좋다.
+
+| 컬럼 | 타입 | NULL | 의미 |
+| --- | --- | --- | --- |
+| `customer_unique_id` | VARCHAR | | 실제 고객 식별자 |
+| `recency_days` | BIGINT | | 마지막 주문일부터 기준일까지의 일수 |
+| `purchase_date_count` | BIGINT | | 주문한 날짜 수. 같은 날 여러 주문은 하루로 센다 |
+| `monetary` | DOUBLE | | 주문한 날 하루당 평균 상품 금액. `product_amount_sum` / `purchase_date_count` |
+| `r_score` | INTEGER | | 최근성 점수. 60일 이하 3, 365일 이하 2, 그보다 길면 1 |
+| `f_score` | INTEGER | | 빈도 점수. 주문한 날짜가 2일 이상이면 2, 하루면 1 |
+| `m_score` | INTEGER | | 금액 점수. 270 이상 3, 69 초과 270 미만 2, 69 이하 1 |
+| `segment` | VARCHAR | | 점수 조합으로 나눈 고객 묶음. 아래 표의 여섯 값 |
+
+| `segment` | R | F | M |
+| --- | --- | --- | --- |
+| `신규` | 3 | 1 | 전체 |
+| `고액` | 2 | 1 | 3 |
+| `일반` | 2 | 1 | 1, 2 |
+| `핵심` | 2, 3 | 2 | 2, 3 |
+| `소액 재구매` | 2, 3 | 2 | 1 |
+| `이탈` | 1 | 전체 | 전체 |
