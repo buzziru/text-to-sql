@@ -106,8 +106,9 @@ def test_relationship(item, con, columns):
 @each(BASE_METRICS)
 def test_base_metric(item, con, columns):
     source = item["source"]
-    assert (source["table"], source["column"]) in columns
-    assert source["table"] in item["expression"]
+    for column in as_list(source["column"]):
+        assert (source["table"], column) in columns
+        assert f"{source['table']}.{column}" in item["expression"]
     grain = item["grain"]
     assert set(as_list(grain["attribute"])) <= attributes(grain["concept"])
     assert_unique(con, source["table"], grain["attribute"])
@@ -170,10 +171,15 @@ def test_repeat_customer_condition(con):
     assert 0 < repeat < total
 
 
-def test_revenue_matches_fact_orders(con):
+@pytest.mark.parametrize("metric, column", [
+    ("product_revenue", "product_amount"),
+    ("freight_amount", "freight_amount"),
+    ("customer_spend", "order_total_amount"),
+])
+def test_item_amounts_match_fact_orders(con, metric, column):
     item_level, order_level = con.execute(
-        "SELECT (SELECT SUM(price) FROM silver.order_items"
-        " JOIN silver.orders USING (order_id) WHERE order_status = 'delivered'),"
-        " (SELECT SUM(product_amount) FROM gold.fact_orders)"
+        f"SELECT (SELECT {METRICS[metric]['expression']} FROM silver.order_items"
+        f" JOIN silver.orders USING (order_id) WHERE {RULES['valid_order']['condition']}),"
+        f" (SELECT SUM({column}) FROM gold.fact_orders)"
     ).fetchone()
     assert item_level == order_level
