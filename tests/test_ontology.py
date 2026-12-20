@@ -103,6 +103,14 @@ def test_relationship(item, con, columns):
     assert current == item["target"]
 
 
+def metric_sql(item):
+    sql = f"SELECT {item['expression']} FROM {item['source']['table']}"
+    if item["default_filters"]:
+        conditions = [RULES[f["rule"]]["condition"] for f in item["default_filters"]]
+        sql += " JOIN silver.orders USING (order_id) WHERE " + " AND ".join(conditions)
+    return sql
+
+
 @each(BASE_METRICS)
 def test_base_metric(item, con, columns):
     source = item["source"]
@@ -113,11 +121,7 @@ def test_base_metric(item, con, columns):
     assert set(as_list(grain["attribute"])) <= attributes(grain["concept"])
     assert_unique(con, source["table"], grain["attribute"])
 
-    sql = f"SELECT {item['expression']} FROM {source['table']}"
-    if item["default_filters"]:
-        conditions = [RULES[f["rule"]]["condition"] for f in item["default_filters"]]
-        sql += " JOIN silver.orders USING (order_id) WHERE " + " AND ".join(conditions)
-    assert con.execute(sql).fetchone()[0] > 0
+    assert con.execute(metric_sql(item)).fetchone()[0] > 0
 
 
 @each(RATIO_METRICS)
@@ -178,8 +182,7 @@ def test_repeat_customer_condition(con):
 ])
 def test_item_amounts_match_fact_orders(con, metric, column):
     item_level, order_level = con.execute(
-        f"SELECT (SELECT {METRICS[metric]['expression']} FROM silver.order_items"
-        f" JOIN silver.orders USING (order_id) WHERE {RULES['valid_order']['condition']}),"
+        f"SELECT ({metric_sql(METRICS[metric])}),"
         f" (SELECT SUM({column}) FROM gold.fact_orders)"
     ).fetchone()
     assert item_level == order_level

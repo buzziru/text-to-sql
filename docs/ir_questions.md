@@ -48,7 +48,7 @@ IR 스키마 초안(`src/text_to_sql/ir.py`)을 만들며 정리한 질문 목�
 | Q35 | 2018년에 두 번 이상 주문한 고객은 몇 명인가? | 유형 3 | 시간 조건 | X | 개체별 지표 조건 |
 | Q36 | 매출이 1만 헤알 이상인 판매자는 몇 명인가? | 유형 3 | 지표·그레인 | X | 개체별 지표 조건 |
 | Q37 | 주(state)마다 매출 상위 3개 카테고리는? | 유형 4 | 조인 | X | 그룹별 상위 N |
-| Q38 | 2018년 달마다 주문이 가장 많은 요일은? | 유형 4 | 시간 조건 | X | 그룹별 상위 N, 차원별 grain |
+| Q38 | 2018년 달마다 주문이 가장 많은 요일은? | 유형 4 | 시간 조건 | X | 그룹별 상위 N, 차원별 grain, 날짜에서 뽑은 grain |
 | Q39 | 2018년 월별 매출과 전월 대비 증감률은? | 유형 5 | 시간 조건 | X | 기간 비교 |
 | Q40 | 2018년 1~8월 월별 주문 수와 전년 같은 달 주문 수는? | 유형 5 | 시간 조건 | X | 기간 비교 |
 | Q41 | 2018년 1분기 매출을 작년 1분기와 비교해 줘 | 유형 5 | 시간 조건 | X | 기간 비교 |
@@ -134,8 +134,6 @@ IR 스키마 초안(`src/text_to_sql/ir.py`)을 만들며 정리한 질문 목�
 ```
 
 ### Q05 고객이 가장 많은 도시 10곳은?
-
-IR에는 질문이 말한 차원만 적는다. 함께 묶을 주(state)는 `group_with`를 보고 컴파일러가 붙인다.
 
 ```json
 {"id": "Q05", "needs": [], "ir": {
@@ -607,7 +605,7 @@ N05의 `after_month`가 경과 기간 차원이다.
 
 ### Q44 마지막 구매 후 180일 넘게 지난 재구매 고객은 몇 명인가?
 
-`recency_days`는 `gold.customer_rfm.recency_days`를 원천으로 둔 고객 차원이다.
+`recency_days`는 `gold.customer_rfm.recency_days`를 원천으로 둔 고객 차원이다. 이 마트에 없는 고객(2017년 전에 첫 구매)은 값이 비어 조건에서 빠진다.
 
 ```json
 {"id": "Q44", "needs": ["dimension:recency_days"], "ir": {
@@ -670,7 +668,7 @@ N05의 `after_month`가 경과 기간 차원이다.
 `late_delivery_rate`는 `late_delivery` 규칙에 드는 주문 수를 판정할 수 있는 주문 수로 나눈 비율 지표다.
 
 ```json
-{"id": "Q48", "needs": ["metric:late_delivery_rate"], "ir": {
+{"id": "Q48", "needs": ["metric:late_delivery_rate", "rule:late_delivery"], "ir": {
   "metrics": [{"id": "late_delivery_rate"}],
   "dimensions": [{"id": "customer_state"}],
   "having": [{"metric": "order_count", "op": ">=", "value": 100}],
@@ -683,7 +681,7 @@ N05의 `after_month`가 경과 기간 차원이다.
 `first_order_late`는 고객의 첫 주문이 `late_delivery` 규칙에 드는지를 나타내는 고객 차원이다.
 
 ```json
-{"id": "Q49", "needs": ["metric:repeat_rate_180d", "dimension:first_order_late"], "ir": {
+{"id": "Q49", "needs": ["metric:repeat_rate_180d", "dimension:first_order_late", "rule:late_delivery"], "ir": {
   "metrics": [{"id": "repeat_rate_180d"}],
   "dimensions": [{"id": "first_order_late"}]
 }}
@@ -691,7 +689,7 @@ N05의 `after_month`가 경과 기간 차원이다.
 
 ### Q50 첫 구매 후 90일 내 재구매율은?
 
-분모는 첫 구매 후 90일을 관측할 수 있는 고객이다. Q29는 관측 기간과 관계없이 재구매한 고객 수를 세므로 Q29의 값을 전체 고객 수로 나누면 이 비율보다 낮게 나온다.
+Q29는 관측 기간과 관계없이 재구매한 고객 수를 세므로 Q29의 값을 전체 고객 수로 나누면 이 비율보다 낮게 나온다.
 
 ```json
 {"id": "Q50", "needs": ["metric:repeat_rate_90d"], "ir": {"metrics": [{"id": "repeat_rate_90d"}]}}

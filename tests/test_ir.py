@@ -153,7 +153,7 @@ INVALID = {
     "조건에 kind가 없다": {"metrics": METRIC, "filters": [{"rule": "repeat_customer"}]},
     "id와 elapsed를 함께 쓴다": {
         "metrics": METRIC, "dimensions": [{"id": "purchase_date", "elapsed": ELAPSED, "name": "e"}]},
-    "id도 elapsed도 없다": {"metrics": METRIC, "dimensions": [{"grain": "month"}]},
+    "id도 elapsed도 없다": {"metrics": METRIC, "filters": [dimension_filter({"grain": "month"}, "=", 1)]},
     "elapsed에 grain을 쓴다": {
         "metrics": METRIC, "dimensions": [{"elapsed": ELAPSED, "grain": "month", "name": "e"}]},
     "dimensions의 elapsed에 name이 없다": {"metrics": METRIC, "dimensions": [{"elapsed": ELAPSED}]},
@@ -182,9 +182,9 @@ INVALID = {
         {"kind": "time_range", "dimension": "purchase_date", "last": {"n": 0, "unit": "month"}}]},
     "지표 조건에 in": {"metrics": METRIC, "filters": [{
         "kind": "metric", "metric": "order_count", "per": "customer", "op": "in", "value": [1, 2]}]},
-    "having에 is_null": {
+    "having에 in": {
         "metrics": METRIC, "dimensions": [STATE],
-        "having": [{"metric": "order_count", "op": "is_null", "value": 1}]},
+        "having": [{"metric": "order_count", "op": "in", "value": [1, 2]}]},
     "참조 이름이 겹친다": {"metrics": METRIC, "dimensions": [MONTH, {"id": "purchase_date", "grain": "year"}]},
     "지표와 차원의 참조 이름이 겹친다": {
         "metrics": [{"id": "order_count", "name": "customer_state"}], "dimensions": [STATE]},
@@ -218,7 +218,13 @@ INVALID = {
     "change.shift가 0": {
         "metrics": [{"id": "order_count", "calc": {
             "type": "change", "time_dimension": "purchase_date", "shift": 0, "unit": "month",
-            "output": "previous"}}]},
+            "output": "previous"}}],
+        "dimensions": [MONTH]},
+    "change의 시간 범위에 끝이 없다": {
+        "metrics": [{"id": "order_count", "calc": {
+            "type": "change", "time_dimension": "purchase_date", "shift": 1, "unit": "year",
+            "output": "previous"}}],
+        "filters": [{"kind": "time_range", "dimension": "purchase_date", "start": "2018-01-01"}]},
     "between의 하한이 상한보다 크다": {
         "metrics": METRIC, "filters": [dimension_filter({"id": "order_total_amount"}, "between", [100, 10])]},
     "between의 하한이 상한보다 큰 int와 float": {
