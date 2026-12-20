@@ -61,6 +61,7 @@ IR 스키마 초안(`src/text_to_sql/ir.py`)을 만들며 정리한 질문 목�
 | Q48 | 주문이 100건 이상인 주(state)의 배송 지연율은? | 거시 | 지표·그레인 | X | having |
 | Q49 | 첫 주문이 지연된 고객과 제때 받은 고객의 180일 내 재구매율은? | N06 | 지표·그레인 | O | |
 | Q50 | 첫 구매 후 90일 내 재구매율은? | N06 | 시간 조건 | O | |
+| Q51 | 주문이 1,000건 이상인 카테고리의 주문 수와 평균 리뷰 점수는? | 거시 | 조인 | X | having |
 
 기존 형태로 적을 수 있는 질문도 온톨로지 항목이 더 필요할 수 있다. 필요한 항목은 4절 예시의 `needs`에 있다.
 
@@ -77,7 +78,7 @@ IR 스키마 초안(`src/text_to_sql/ir.py`)을 만들며 정리한 질문 목�
 | 이동평균 | Q46 | 앞 기간 여러 개의 값을 함께 봐야 한다 | `MovingAverage` |
 | 집단 조건 | Q19, Q44 | 업무 규칙이 `default_filters`로만 들어가면 "재구매 고객의 …"처럼 질문이 고른 집단을 적을 곳이 없다 | `SegmentFilter` |
 | 구간 | Q24 | 수치 차원을 구간으로 묶어야 한다 | `DimensionRef.bins` |
-| having | Q33, Q34, Q48 | 집계한 결과 행에 거는 조건이다 | `IR.having` |
+| having | Q33, Q34, Q48, Q51 | 집계한 결과 행에 거는 조건이다 | `IR.having` |
 | 개체별 지표 조건 | Q35, Q36 | 고객이나 판매자마다 먼저 집계한 값으로 개체를 고른 뒤 다시 집계한다 | `MetricFilter` |
 | 그룹별 상위 N | Q37, Q38, Q47 | `limit`이 결과 전체에만 걸린다 | `Limit.per` |
 | 기간 비교 | Q39~Q42 | 비교 기간의 값이 IR의 시간 범위 밖에 있다 | `Change` |
@@ -101,7 +102,6 @@ IR 스키마 초안(`src/text_to_sql/ir.py`)을 만들며 정리한 질문 목�
 - 판매자 매출 십분위별 누적 매출 비중(거시): 십분위를 판매자 속성으로 두어도 남는다. 누적은 시간 차원과 경과 기간에만 걸리고, `calc` 하나에 누적과 비중을 함께 적지 못한다.
 - 상품 매출 구성비와 배송비 구성비의 차이(N03): 결과 열끼리의 산술이다.
 - 2018년 상반기와 하반기 매출 비교: 상반기·하반기는 grain이 아니고, 서로 다른 두 범위를 한 IR에 적지 못한다.
-- 카테고리별 고객 수: `ontology/CLAUDE.md`의 규칙상 상품 카테고리로 나누지 못한다. 5절의 설계 선택에 따라 달라진다.
 
 ## 4. 예시 IR
 
@@ -135,7 +135,7 @@ IR 스키마 초안(`src/text_to_sql/ir.py`)을 만들며 정리한 질문 목�
 
 ### Q05 고객이 가장 많은 도시 10곳은?
 
-IR에는 질문이 말한 차원만 적는다(5절의 `group_with` 항목).
+IR에는 질문이 말한 차원만 적는다. 함께 묶을 주(state)는 `group_with`를 보고 컴파일러가 붙인다.
 
 ```json
 {"id": "Q05", "needs": [], "ir": {
@@ -697,11 +697,15 @@ N05의 `after_month`가 경과 기간 차원이다.
 {"id": "Q50", "needs": ["metric:repeat_rate_90d"], "ir": {"metrics": [{"id": "repeat_rate_90d"}]}}
 ```
 
-## 5. 정해야 할 설계 선택
+### Q51 주문이 1,000건 이상인 카테고리의 주문 수와 평균 리뷰 점수는?
 
-아래는 초안의 선택이거나 아직 정하지 않은 것이며 사용자의 결정을 기다린다.
+`average_review_score`는 주문마다 리뷰 점수를 평균한 뒤 주문끼리 다시 평균한 지표다.
 
-- 같은 질문의 표현을 하나로 정하는 규칙: 초안은 `MetricFilter`의 docstring에 규칙을 적었다(Q25와 Q35). 이 규칙이 없으면 IR 일치가 같은 질문에서 갈린다.
-- `group_with`를 누가 붙일지: 초안은 컴파일러가 붙이고 IR에는 질문이 말한 차원만 적는다(Q05).
-- 중복 없이 세는 지표를 다른 grain의 차원으로 나눌지: `ontology/CLAUDE.md`의 규칙은 고객 수를 상품 카테고리로 나누지 못하게 한다.
-- IR 일치에 넣을 요소: 계획은 지표, 차원, 필터만 비교한다. `having`, `calc`, `limit.per`를 비교에 넣을지 정한다. `name`은 비교하지 않는 편이 맞다.
+```json
+{"id": "Q51", "needs": ["metric:average_review_score"], "ir": {
+  "metrics": [{"id": "order_count"}, {"id": "average_review_score"}],
+  "dimensions": [{"id": "product_category"}],
+  "having": [{"metric": "order_count", "op": ">=", "value": 1000}],
+  "order_by": [{"by": "average_review_score", "direction": "desc"}]
+}}
+```
