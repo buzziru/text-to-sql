@@ -30,3 +30,4 @@
 | 2026-12-21 | 보완 | mechanical | `.claude/hooks/review_diffs.py`, `.claude/settings.json`, `.claude/skills/run-evaluation/SKILL.md` | 평가와 검토에 넘길 diff를 스크립트가 나눠 만들고, 지금 커밋의 diff 경로가 지시문에 없으면 hook이 에이전트 호출을 막음 | diff를 나누지 않고 두 에이전트에 같은 diff를 넘기는 실수가 되풀이되어 #9 2라운드에서 같은 지적이 두 번 나왔음 | .claude/hooks/review_diffs.py | 요청: 2026-12-21 |
 | 2026-12-21 | 보완 | boundary | `.claude/agents/pr-reviewer.md` | 산출물 파일에서는 범위와 전파만 보고, 규약과 루브릭 판정은 평가에 맡김 | 늘 보는 항목(정본 충돌, 다시 적은 정의)이 루브릭 R3과 같은 기준으로 산출물을 판정해 평가와 지적이 겹쳤음 | 장치 없음: 에이전트 정의 | 요청: 2026-12-21 |
 | 2026-12-21 | 보완 | domain-fact | `.claude/rules/docs.md` | 문서 체계의 정본 층에 평가셋(`eval/`)을 더함 | 평가셋의 정답 SQL과 정답 IR이 단계 완료 조건의 기준이 되어, 다른 문서가 맞추는 정본으로 둠 | tests/test_eval_set.py | 요청: 2026-12-21 |
+| 2026-12-21 | 보완 | boundary | `.claude/harness/config.json` | 산출물(`outputs`)에 `eval/`을 더함 | 평가셋의 정답 IR과 SQL이 PR 전 검토만 받고 평가 에이전트의 판정을 거치지 않았음 | .claude/harness/config.json | 요청: 2026-12-21 |
