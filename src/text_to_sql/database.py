@@ -1,4 +1,5 @@
 import duckdb
+
 from text_to_sql.config import DB_PATH
 
 

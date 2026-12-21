@@ -24,7 +24,7 @@ def load(folder, key=None):
     items = [item for doc in docs for item in (doc[key] if key else [doc])]
     ids = [item["id"] for item in items]
     assert len(ids) == len(set(ids)), f"{folder}: 중복 id"
-    return dict(zip(ids, items))
+    return dict(zip(ids, items, strict=True))
 
 
 CONCEPTS = load("concepts")
