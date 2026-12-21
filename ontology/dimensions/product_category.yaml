@@ -19,6 +19,14 @@ data_type: string
 null_label: 카테고리 없음
 
 result_notes:
+  - metric: repeat_customer_count
+    text: 여러 카테고리의 상품을 산 재구매 고객은 카테고리마다 세므로, 카테고리별 재구매 고객 수의 합이 전체 재구매 고객 수보다 클 수 있다.
+  - metric: seller_count
+    text: 여러 카테고리의 상품을 판 판매자는 카테고리마다 세므로, 카테고리별 판매자 수의 합이 전체 판매자 수보다 클 수 있다.
+  - metric: late_order_count
+    text: 여러 카테고리의 상품이 든 주문은 카테고리마다 세므로, 카테고리별 지연 주문 수의 합이 전체 지연 주문 수보다 클 수 있다.
+  - metric: delivery_recorded_order_count
+    text: 여러 카테고리의 상품이 든 주문은 카테고리마다 세므로, 카테고리별 합이 전체보다 클 수 있다.
   - metric: order_count
     text: 여러 카테고리의 상품이 든 주문은 카테고리마다 세므로, 카테고리별 주문 수의 합이 전체 주문 수보다 클 수 있다.
   - metric: customer_count

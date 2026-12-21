@@ -92,7 +92,7 @@ metrics:
     aliases:
       - 배송 지연율
       - 지연율
-    description: 배송 시각이 기록된 배송 완료 주문 가운데 지연된 주문의 비율.
+    description: 지연된 주문의 비율.
     aggregation: RATIO
     numerator: late_order_count
     denominator: delivery_recorded_order_count

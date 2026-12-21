@@ -301,8 +301,6 @@ IR 스키마 초안(`src/text_to_sql/ir.py`)을 만들며 정리한 질문 목�
 
 ### Q20 재구매율은?
 
-한 숫자로 답하는 비율은 온톨로지의 비율 지표로 두자는 제안이다. 지표의 정의는 온톨로지 YAML을 작성하는 사용자가 정한다.
-
 ```json
 {"id": "Q20", "needs": [], "ir": {"metrics": [{"id": "repeat_customer_rate"}]}}
 ```

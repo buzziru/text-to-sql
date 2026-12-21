@@ -6,10 +6,6 @@ aliases:
   - R 점수
   - 최근성 점수
 
-description: >
-  RFM의 최근성 점수(1에서 3까지).
-  analysis_start_date 이후에 첫 주문한 고객만 값이 있다.
-
 source:
   concept: customer
   attribute: r_score

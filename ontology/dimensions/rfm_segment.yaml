@@ -7,10 +7,6 @@ aliases:
   - 고객 세그먼트
   - 고객 등급
 
-description: >
-  R, F, M 점수 조합으로 나눈 고객 묶음.
-  analysis_start_date 이후에 첫 주문한 고객만 값이 있다.
-
 source:
   concept: customer
   attribute: rfm_segment

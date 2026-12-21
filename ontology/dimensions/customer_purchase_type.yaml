@@ -7,9 +7,6 @@ aliases:
   - 구매 유형
   - 재구매 고객과 1회 구매 고객
 
-description: >
-  고객이 repeat_customer 규칙에 드는지. 서로 다른 날짜에 두 번 이상 주문했으면 재구매 고객이다.
-
 source:
   rule: repeat_customer
 

@@ -6,7 +6,7 @@ metrics:
       - 재구매자 수
 
     description: >
-      repeat_customer 규칙에 드는 고객의 수. 서로 다른 날짜에 두 번 이상 주문한 고객이다.
+      재구매 고객의 수.
 
     aggregation: COUNT_DISTINCT
 
