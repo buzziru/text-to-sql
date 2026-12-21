@@ -25,14 +25,13 @@
 ## 데이터
 
 - 메달리온 구조: `bronze`(CSV 원본) → `silver`(정제) → `gold`(분석 마트). text-to-SQL은 silver와 gold를 대상으로 한다.
-- 개념과 속성은 silver를 원천으로 두고, 계산 비용이 큰 지표는 gold 마트를 원천으로 둔다.
+- 개념과 속성은 silver를 원천으로 두고, 계산 비용이 큰 지표와 고객 단위로 집계한 속성은 gold 마트를 원천으로 둔다.
 - silver와 gold는 `sql/`의 순수 SQL 파일과 실행기(`src/text_to_sql/build.py`)로 만든다. SQL 학습이 목적이고 Power BI도 새로 배워야 하므로 dbt 같은 도구는 더하지 않는다. 위반이 없어야 하는 규칙은 `sql/checks/`로 검사하고, 예외가 있는 주문은 `silver.v_order_quality`에 표시한다.
 - cohort와 RFM은 직접 SQL로 분석해 gold 마트와 온톨로지 지표로 올린다. 분석하며 내린 판단이 온톨로지 설계의 근거가 되고, 그 SQL은 평가셋의 정답으로도 쓴다.
 
 ## 온톨로지
 
 - 개념, 지표, 업무 규칙, 차원의 정의는 사용자와 Claude가 대화로 정하고 Claude가 YAML로 쓴다. 사용자는 Claude가 쓴 것을 확인하고 필요하면 직접 고친다. Claude는 형식 규약, 로더, 검증기, IR 스키마, 컴파일러도 만든다.
-- 분석에 쓰는 날짜 셋(분석 시작일, 관측 종료일, 기준일)은 `ontology/ontology.yaml`의 `reference_dates`에 둔다. "최근 N개월"은 기준일로 센다(최근 3개월은 2018년 6\~8월).
 - N일 내 재구매율은 30, 90, 180, 365일 지표를 따로 둔다. 분모는 첫 구매 후 N일을 관측할 수 있는 고객이다. 다른 N을 물으면 거절한다. 지표에 인자를 두면 IR 스키마와 컴파일러가 복잡해지기 때문이다.
 - 온톨로지를 DB와 대조하는 검사는 `tests/test_ontology.py`에 있다.
 - 온톨로지는 나중에 Power BI 시맨틱 모델(테이블, 관계, DAX measure)을 생성하는 정본이 된다. 그래서 지표의 `aggregation`, `grain`, `default_filters`는 SQL 문자열 하나로 적지 않고 구조로 적는다.
