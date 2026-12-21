@@ -1,7 +1,7 @@
 
 metrics:
-  - id: order_payment_values
-    name: Order Payment Values
+  - id: payment_amount
+    name: Payment Amount
     aliases:
       - 주문별 결제 금액
       - 주문 결제액

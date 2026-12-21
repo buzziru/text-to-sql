@@ -1,6 +1,6 @@
 constraints:
-  - id: order_payment_matches_spend
-    name: Order Payment Matches Spend
+  - id: order_payment_matches_total
+    name: Order Payment Matches Total
     concept: order
     type: amount_consistency
 
@@ -11,9 +11,9 @@ constraints:
       rule: valid_order
 
     conditions:
-      - left: order_payment_values
+      - left: payment_amount
         operator: "="
-        right: customer_spend
+        right: order_total_amount
         tolerance: 0.01
 
     null_policy: skip_when_either_is_null

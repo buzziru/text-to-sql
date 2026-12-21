@@ -148,7 +148,7 @@ IR 스키마 초안(`src/text_to_sql/ir.py`)을 만들며 정리한 질문 목�
 
 ```json
 {"id": "Q06", "needs": [], "ir": {
-  "metrics": [{"id": "product_revenue"}, {"id": "freight_amount"}, {"id": "customer_spend"}],
+  "metrics": [{"id": "product_revenue"}, {"id": "freight_amount"}, {"id": "order_total_amount"}],
   "dimensions": [{"id": "customer_state"}]
 }}
 ```
@@ -188,7 +188,7 @@ IR 스키마 초안(`src/text_to_sql/ir.py`)을 만들며 정리한 질문 목�
 
 ```json
 {"id": "Q10", "needs": ["dimension:payment_type"], "ir": {
-  "metrics": [{"id": "order_payment_values"}],
+  "metrics": [{"id": "payment_amount"}],
   "dimensions": [{"id": "payment_type"}]
 }}
 ```

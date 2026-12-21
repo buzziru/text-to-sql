@@ -178,7 +178,7 @@ def test_repeat_customer_condition(con):
 @pytest.mark.parametrize("metric, column", [
     ("product_revenue", "product_amount"),
     ("freight_amount", "freight_amount"),
-    ("customer_spend", "order_total_amount"),
+    ("order_total_amount", "order_total_amount"),
 ])
 def test_item_amounts_match_fact_orders(con, metric, column):
     item_level, order_level = con.execute(
