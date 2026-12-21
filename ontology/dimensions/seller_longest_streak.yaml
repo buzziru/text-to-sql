@@ -13,3 +13,11 @@ source:
 data_type: number
 
 null_label: 분석 기간 판매 없음
+
+result_notes:
+  - metric: product_revenue
+    text: 최장 연속 판매 개월 수는 분석 시작일(analysis_start_date) 이후 판매로 셌다. 같은 기준으로 보려면 분석 시작일부터의 기간을 건다.
+  - metric: order_count
+    text: 최장 연속 판매 개월 수는 분석 시작일(analysis_start_date) 이후 판매로 셌다. 같은 기준으로 보려면 분석 시작일부터의 기간을 건다.
+  - metric: order_item_count
+    text: 최장 연속 판매 개월 수는 분석 시작일(analysis_start_date) 이후 판매로 셌다. 같은 기준으로 보려면 분석 시작일부터의 기간을 건다.

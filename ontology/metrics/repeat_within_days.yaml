@@ -3,6 +3,7 @@ metrics:
     name: Observable Customer Count 30 Days
     aliases:
       - 30일 관측 가능 고객 수
+      - 30일 재구매율 분모
 
     description: >
       첫 구매 후 30일을 관측할 수 있는 고객의 수.
@@ -26,7 +27,7 @@ metrics:
   - id: repeat_customer_count_30d
     name: Repeat Customer Count 30 Days
     aliases:
-      - 30일 내 재구매 고객 수
+      - 30일 관측 고객 중 재구매 고객 수
 
     description: >
       30일 내 재구매 고객의 수.
@@ -52,6 +53,7 @@ metrics:
     name: Observable Customer Count 90 Days
     aliases:
       - 90일 관측 가능 고객 수
+      - 90일 재구매율 분모
 
     description: >
       첫 구매 후 90일을 관측할 수 있는 고객의 수.
@@ -75,7 +77,7 @@ metrics:
   - id: repeat_customer_count_90d
     name: Repeat Customer Count 90 Days
     aliases:
-      - 90일 내 재구매 고객 수
+      - 90일 관측 고객 중 재구매 고객 수
 
     description: >
       90일 내 재구매 고객의 수.
@@ -101,6 +103,7 @@ metrics:
     name: Observable Customer Count 180 Days
     aliases:
       - 180일 관측 가능 고객 수
+      - 180일 재구매율 분모
 
     description: >
       첫 구매 후 180일을 관측할 수 있는 고객의 수.
@@ -124,7 +127,7 @@ metrics:
   - id: repeat_customer_count_180d
     name: Repeat Customer Count 180 Days
     aliases:
-      - 180일 내 재구매 고객 수
+      - 180일 관측 고객 중 재구매 고객 수
 
     description: >
       180일 내 재구매 고객의 수.
@@ -150,6 +153,7 @@ metrics:
     name: Observable Customer Count 365 Days
     aliases:
       - 365일 관측 가능 고객 수
+      - 365일 재구매율 분모
 
     description: >
       첫 구매 후 365일을 관측할 수 있는 고객의 수.
@@ -173,7 +177,7 @@ metrics:
   - id: repeat_customer_count_365d
     name: Repeat Customer Count 365 Days
     aliases:
-      - 365일 내 재구매 고객 수
+      - 365일 관측 고객 중 재구매 고객 수
 
     description: >
       365일 내 재구매 고객의 수.

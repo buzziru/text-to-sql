@@ -62,6 +62,10 @@ IR 스키마 초안(`src/text_to_sql/ir.py`)을 만들며 정리한 질문 목�
 | Q49 | 첫 주문이 지연된 고객과 제때 받은 고객의 180일 내 재구매율은? | N06 | 지표·그레인 | O | |
 | Q50 | 첫 구매 후 90일 내 재구매율은? | N06 | 시간 조건 | O | |
 | Q51 | 주문이 1,000건 이상인 카테고리의 주문 수와 평균 리뷰 점수는? | 거시 | 조인 | X | having |
+| Q55 | 12개월 이상 연속으로 판매한 판매자는 몇 명인가? | 거시 | 지표·그레인 | O | |
+| Q56 | 매출 상위 10% 판매자의 매출 비중은? | 거시 | 지표·그레인 | X | 비중 |
+| Q57 | 첫 주문 리뷰 점수가 4점 미만, 4점대, 5점인 고객의 180일 내 재구매율은? | N06 | 지표·그레인 | X | 구간 |
+| Q58 | 첫 구매 후 365일을 관측할 수 있는 재구매 고객 가운데 1년 안에 다시 산 비율은? | N06 | 지표·그레인 | X | 집단 조건 |
 
 기존 형태로 적을 수 있는 질문도 온톨로지 항목이 더 필요할 수 있다. 필요한 항목은 4절 예시의 `needs`에 있다.
 
@@ -73,11 +77,11 @@ IR 스키마 초안(`src/text_to_sql/ir.py`)을 만들며 정리한 질문 목�
 | 날짜에서 뽑은 grain | Q12, Q15, Q38 | 요일, 월(1~12), 시간대는 날짜를 자른 값이 아니다 | `Grain`의 `day_of_week`, `month_of_year`, `hour` |
 | 경과 기간 | Q27~Q32 | 고객마다 다른 기준 시점(첫 구매)에서 잰 기간은 고정 날짜 범위로 적지 못한다 | `Elapsed` |
 | 최근 기간 | Q14 | 데이터가 2018년에 끝나 "최근"의 기준일을 날짜로 박을 수 없다 | `TimeRangeFilter.last` |
-| 비중, 합계 행 | Q16, Q17, Q21, Q28, Q43, Q47 | 구성비와 합계 행은 다른 행이나 전체 집계를 함께 봐야 한다 | `Share`, `IR.totals` |
+| 비중, 합계 행 | Q16, Q17, Q21, Q28, Q43, Q47, Q56 | 구성비와 합계 행은 다른 행이나 전체 집계를 함께 봐야 한다 | `Share`, `IR.totals` |
 | 누적 | Q18 | 앞 행까지의 합은 행 하나의 집계가 아니다 | `RunningTotal` |
 | 이동평균 | Q46 | 앞 기간 여러 개의 값을 함께 봐야 한다 | `MovingAverage` |
-| 집단 조건 | Q19, Q44 | 업무 규칙이 `default_filters`로만 들어가면 "재구매 고객의 …"처럼 질문이 고른 집단을 적을 곳이 없다 | `SegmentFilter` |
-| 구간 | Q24 | 수치 차원을 구간으로 묶어야 한다 | `DimensionRef.bins` |
+| 집단 조건 | Q19, Q44, Q58 | 업무 규칙이 `default_filters`로만 들어가면 "재구매 고객의 …"처럼 질문이 고른 집단을 적을 곳이 없다 | `SegmentFilter` |
+| 구간 | Q24, Q57 | 수치 차원을 구간으로 묶어야 한다 | `DimensionRef.bins` |
 | having | Q33, Q34, Q48, Q51 | 집계한 결과 행에 거는 조건이다 | `IR.having` |
 | 개체별 지표 조건 | Q35, Q36 | 고객이나 판매자마다 먼저 집계한 값으로 개체를 고른 뒤 다시 집계한다 | `MetricFilter` |
 | 그룹별 상위 N | Q37, Q38, Q47 | `limit`이 결과 전체에만 걸린다 | `Limit.per` |
@@ -92,8 +96,6 @@ IR 스키마 초안(`src/text_to_sql/ir.py`)을 만들며 정리한 질문 목�
 - 결제 금액이 주문 금액보다 큰 주문은 몇 건인가?(N02): 주문 단위 금액 차이를 gold 마트의 주문 속성으로 둔다.
 - 초과 결제 주문 가운데 신용카드를 쓴 비율은?(N02): 주문별 결제 수단 플래그를 주문 속성으로 둔다.
 - 재구매 간격의 중앙값은?(N04): 고객별 첫 재구매 간격을 고객 속성으로 두고 중앙값 지표를 만든다.
-- 12개월 연속으로 판매한 판매자는 몇 명인가?(거시): 연속한 달을 묶는 계산은 IR에 없다. 판매자별 최장 연속 판매 개월 수를 판매자 속성으로 둔다.
-- 매출 상위 10% 판매자의 매출 비중은?(거시): 판매자를 매출 순으로 열 묶음으로 나눈 값을 판매자 속성으로 둔다.
 
 이 초안의 IR로 적지 못하는 합성 질의다. 3단계에서 IR 스키마를 확정할 때 다시 본다.
 
@@ -668,8 +670,6 @@ N05의 `after_month`가 경과 기간 차원이다.
 
 ### Q49 첫 주문이 지연된 고객과 제때 받은 고객의 180일 내 재구매율은?
 
-`first_order_late`는 고객의 첫 주문이 `late_delivery` 규칙에 드는지를 나타내는 고객 차원이다.
-
 ```json
 {"id": "Q49", "needs": [], "ir": {
   "metrics": [{"id": "repeat_rate_180d"}],
@@ -687,13 +687,58 @@ Q29는 관측 기간과 관계없이 재구매한 고객 수를 세므로 Q29의
 
 ### Q51 주문이 1,000건 이상인 카테고리의 주문 수와 평균 리뷰 점수는?
 
-`average_review_score`는 주문마다 리뷰 점수를 평균한 뒤 주문끼리 다시 평균한 지표다.
-
 ```json
 {"id": "Q51", "needs": [], "ir": {
   "metrics": [{"id": "order_count"}, {"id": "average_review_score"}],
   "dimensions": [{"id": "product_category"}],
   "having": [{"metric": "order_count", "op": ">=", "value": 1000}],
   "order_by": [{"by": "average_review_score", "direction": "desc"}]
+}}
+```
+
+### Q55 12개월 이상 연속으로 판매한 판매자는 몇 명인가?
+
+```json
+{"id": "Q55", "needs": [], "ir": {
+  "metrics": [{"id": "seller_count"}],
+  "filters": [{"kind": "dimension", "dimension": {"id": "seller_longest_streak"}, "op": ">=", "value": 12}]
+}}
+```
+
+### Q56 매출 상위 10% 판매자의 매출 비중은?
+
+십분위와 같은 기간으로 매출을 센다. 비중의 분모는 1등급만 남기기 전의 전체 매출이다.
+
+```json
+{"id": "Q56", "needs": [], "ir": {
+  "metrics": [
+    {"id": "product_revenue"},
+    {"id": "product_revenue", "calc": {"type": "share"}, "name": "revenue_share"}
+  ],
+  "dimensions": [{"id": "seller_revenue_decile"}],
+  "filters": [{"kind": "time_range", "dimension": "purchase_date", "start": "2017-01-01"}],
+  "order_by": [{"by": "seller_revenue_decile"}],
+  "limit": {"n": 1}
+}}
+```
+
+### Q57 첫 주문 리뷰 점수가 4점 미만, 4점대, 5점인 고객의 180일 내 재구매율은?
+
+리뷰 점수는 5점이 가장 크므로 경계 4, 5가 세 구간을 만든다.
+
+```json
+{"id": "Q57", "needs": [], "ir": {
+  "metrics": [{"id": "repeat_rate_180d"}],
+  "dimensions": [{"id": "first_order_review_score", "bins": [4, 5]}],
+  "order_by": [{"by": "first_order_review_score"}]
+}}
+```
+
+### Q58 첫 구매 후 365일을 관측할 수 있는 재구매 고객 가운데 1년 안에 다시 산 비율은?
+
+```json
+{"id": "Q58", "needs": [], "ir": {
+  "metrics": [{"id": "repeat_rate_365d"}],
+  "filters": [{"kind": "segment", "rule": "repeat_customer"}]
 }}
 ```

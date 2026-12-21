@@ -202,7 +202,7 @@ class SegmentFilter(_Model):
 
     지표에 늘 붙는 규칙은 온톨로지의 `default_filters`가 맡고, 여기에는 질문이 고른 집단만
     적는다("재구매 고객의 …"). 규칙의 판정이 NULL인 개체(배송 시각이 없는 주문의 배송 지연 여부)는
-    `negate`와 관계없이 뺀다.
+    `negate`와 관계없이 뺀다. 비율 지표에는 분자와 분모에 함께 건다.
     """
 
     kind: Literal["segment"]
