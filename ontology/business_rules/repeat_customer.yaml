@@ -12,3 +12,6 @@ condition: >
 
 scope:
   concept: customer
+
+applies_when:
+  rule: valid_order

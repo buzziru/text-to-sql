@@ -9,8 +9,8 @@
 | `concepts/` | 개념(엔티티) | `id`, `aliases`, `identity.attribute`, `attributes[].source`, `data_type` |
 | `relationships/` | 개념 사이 관계. 파일 하나에 관계 하나 | `source`, `target`, `type`(`one_to_many` 등), `mapping` |
 | `metrics/` | 지표 | `aggregation`, `expression`, `grain`, `source`, `default_filters`. 비율 지표는 `aggregation: RATIO`, `numerator`, `denominator` |
-| `dimensions/` | 차원(IR의 `dimensions`가 가리키는 값) | `source.concept`, `source.attribute`, `time_grains`, `group_with`, `null_label`, `result_notes` |
-| `business_rules/` | 업무 규칙 | `condition`, `scope.concept`. 위반을 검사하는 규칙에는 `severity` |
+| `dimensions/` | 차원(IR의 `dimensions`가 가리키는 값) | `source.concept`, `source.attribute`, `time_grains`, `group_with`, `null_label`, `result_notes`. 규칙의 판정을 값으로 쓰는 차원은 `source.rule`과 `labels`(`true`, `false`) |
+| `business_rules/` | 업무 규칙 | `condition`, `scope.concept`, `applies_when.rule`(이 규칙을 적용하기 전에 걸러 둘 규칙). 위반을 검사하는 규칙에는 `severity` |
 | `constraints/` | 개념별 제약 | `constraints[]`, `conditions`, `applies_when.rule`, `required_relationships` |
 | `domain_knowledges/` | 도메인 사실(브라질 CEP 등) | `facts[]` |
 | `glossary.yaml` | 여러 뜻으로 읽혀 별칭에 넣지 않고 되물을 말. `metric`이 없는 선택지는 아직 지표가 없는 뜻 | `ambiguous_terms[]` |

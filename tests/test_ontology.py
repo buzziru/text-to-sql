@@ -107,7 +107,8 @@ def metric_sql(item):
     sql = f"SELECT {item['expression']} FROM {item['source']['table']}"
     if item["default_filters"]:
         conditions = [RULES[f["rule"]]["condition"] for f in item["default_filters"]]
-        sql += " JOIN silver.orders USING (order_id) WHERE " + " AND ".join(conditions)
+        sql += (" WHERE order_id IN (SELECT order_id FROM silver.orders WHERE "
+                + " AND ".join(conditions) + ")")
     return sql
 
 
@@ -132,7 +133,11 @@ def test_ratio_metric(item):
 @each(DIMENSIONS)
 def test_dimension(item):
     source = item["source"]
-    assert source["attribute"] in attributes(source["concept"])
+    if "rule" in source:
+        assert source["rule"] in RULES
+        assert set(item["labels"]) == {True, False}
+    else:
+        assert source["attribute"] in attributes(source["concept"])
     assert {n["metric"] for n in item.get("result_notes", [])} <= METRICS.keys()
     assert set(item.get("group_with", [])) <= DIMENSIONS.keys()
 
@@ -140,6 +145,8 @@ def test_dimension(item):
 @each(RULES)
 def test_business_rule(item):
     assert item["scope"]["concept"] in CONCEPTS
+    if "applies_when" in item:
+        assert item["applies_when"]["rule"] in RULES
 
 
 @each(CONSTRAINTS)

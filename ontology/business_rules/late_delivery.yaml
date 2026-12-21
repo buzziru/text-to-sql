@@ -12,3 +12,6 @@ condition: >
 
 scope:
   concept: order
+
+applies_when:
+  rule: valid_order
