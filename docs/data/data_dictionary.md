@@ -194,6 +194,8 @@ NULL은 비교할 값이 없다는 뜻이다. 시각 비교는 한쪽 시각이 
 | `customer_state` | VARCHAR | | 배송지 주 |
 | `customer_city` | VARCHAR | | 배송지 도시 |
 | `order_purchase_timestamp` | TIMESTAMP | | 주문한 시각 |
+| `order_delivered_customer_date` | TIMESTAMP | 있음 | 고객에게 배송된 시각. 배송 완료인데 값이 없는 주문이 8건 있다 |
+| `order_estimated_delivery_date` | TIMESTAMP | | 배송 예정일 |
 | `product_amount` | DECIMAL(38,2) | | 상품 가격의 합 |
 | `freight_amount` | DECIMAL(38,2) | | 배송비의 합 |
 | `order_total_amount` | DECIMAL(38,2) | | 상품 가격과 배송비의 합. 결제 금액과 다를 수 있다 |
