@@ -103,20 +103,25 @@ def test_relationship(item, con, columns):
     assert current == item["target"]
 
 
+def metric_sql(item):
+    sql = f"SELECT {item['expression']} FROM {item['source']['table']}"
+    if item["default_filters"]:
+        conditions = [RULES[f["rule"]]["condition"] for f in item["default_filters"]]
+        sql += " JOIN silver.orders USING (order_id) WHERE " + " AND ".join(conditions)
+    return sql
+
+
 @each(BASE_METRICS)
 def test_base_metric(item, con, columns):
     source = item["source"]
-    assert (source["table"], source["column"]) in columns
-    assert source["table"] in item["expression"]
+    for column in as_list(source["column"]):
+        assert (source["table"], column) in columns
+        assert f"{source['table']}.{column}" in item["expression"]
     grain = item["grain"]
     assert set(as_list(grain["attribute"])) <= attributes(grain["concept"])
     assert_unique(con, source["table"], grain["attribute"])
 
-    sql = f"SELECT {item['expression']} FROM {source['table']}"
-    if item["default_filters"]:
-        conditions = [RULES[f["rule"]]["condition"] for f in item["default_filters"]]
-        sql += " JOIN silver.orders USING (order_id) WHERE " + " AND ".join(conditions)
-    assert con.execute(sql).fetchone()[0] > 0
+    assert con.execute(metric_sql(item)).fetchone()[0] > 0
 
 
 @each(RATIO_METRICS)
@@ -170,10 +175,14 @@ def test_repeat_customer_condition(con):
     assert 0 < repeat < total
 
 
-def test_revenue_matches_fact_orders(con):
+@pytest.mark.parametrize("metric, column", [
+    ("product_revenue", "product_amount"),
+    ("freight_amount", "freight_amount"),
+    ("customer_spend", "order_total_amount"),
+])
+def test_item_amounts_match_fact_orders(con, metric, column):
     item_level, order_level = con.execute(
-        "SELECT (SELECT SUM(price) FROM silver.order_items"
-        " JOIN silver.orders USING (order_id) WHERE order_status = 'delivered'),"
-        " (SELECT SUM(product_amount) FROM gold.fact_orders)"
+        f"SELECT ({metric_sql(METRICS[metric])}),"
+        f" (SELECT SUM({column}) FROM gold.fact_orders)"
     ).fetchone()
     assert item_level == order_level

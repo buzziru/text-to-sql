@@ -1,0 +1,709 @@
+# IR이 다룰 질문 형태
+
+IR 스키마 초안(`src/text_to_sql/ir.py`)을 만들며 정리한 질문 목록이다. 노트북의 분석 주제(고객 분포, 금액 차이, 주(state)별 고객, 재구매, 코호트, 매출 추이, 카테고리, 배송)와 RFM에서 나올 질문, 그리고 실사용에서 나올 질문을 모았다. 처음 계획한 IR 형태(`{metrics, dimensions, filters, time_grain, order_by, limit}`)로 적을 수 있는지 점검하고, 적지 못하는 형태를 스키마에 더했다.
+
+- 평가셋이 아니다. 평가셋은 이 목록을 참고해 따로 만들고 정답 SQL을 붙인다.
+- `needs`는 그 질문에 답하려면 온톨로지에 더할 항목이다. `time_grain:<차원>/<grain>`은 그 차원의 `time_grains`에 더할 값이다.
+
+## 1. 질문 목록과 점검 결과
+
+출처의 N01~N07은 `notebooks/customer_analysis/`의 노트북 번호이고, 거시는 `notebooks/01_Macro.ipynb`다. 난이도는 `docs/plan.md` 평가 절의 구분이다. "기존 형태"는 처음 계획한 IR 형태로 적을 수 있는지다.
+
+| id | 질문 | 출처 | 난이도 | 기존 형태 | 더한 IR 요소 |
+| --- | --- | --- | --- | --- | --- |
+| Q01 | 전체 고객 수는? | N01 | 단일 테이블 | O | |
+| Q02 | 배송 완료된 주문 수와 총매출은? | N01 | 조인 | O | |
+| Q03 | 주문당 평균 매출과 고객당 평균 매출은? | N01 | 지표·그레인 | O | |
+| Q04 | 주(state)별 고객 수를 많은 순으로 보여 줘 | N01 | 단일 테이블 | O | |
+| Q05 | 고객이 가장 많은 도시 10곳은? | N01 | 단일 테이블 | O | |
+| Q06 | 주(state)별 상품 매출, 배송비, 고객 지출은? | N03 | 조인 | O | |
+| Q07 | 주(state)별 고객당 평균 매출, 고객당 주문 수, 주문당 평균 배송비는? | N03 | 지표·그레인 | O | |
+| Q08 | 상품가 대비 배송비 비율이 가장 높은 주 5곳은? | N03 | 지표·그레인 | O | |
+| Q09 | 매출 상위 10개 카테고리는? | 실사용 | 조인 | O | |
+| Q10 | 결제 수단별 결제 금액은? | N02 | 단일 테이블 | O | |
+| Q11 | 2018년 월별 매출은? | 실사용 | 시간 조건 | O | 시간 범위 |
+| Q12 | 요일별 주문 수는? | 실사용 | 시간 조건 | X | 날짜에서 뽑은 grain |
+| Q13 | 2017년 11월 일별 주문 수는? | 실사용 | 시간 조건 | O | 시간 범위 |
+| Q14 | 최근 3개월 주(state)별 매출은? | 실사용 | 시간 조건 | X | 최근 기간 |
+| Q15 | 해마다 1~8월 매출을 연도별로 비교해 줘 | 실사용 | 시간 조건 | X | 날짜에서 뽑은 grain |
+| Q16 | 주(state)별 고객 수와 전체 대비 비중을 합계 행과 함께 보여 줘 | N01 | 지표·그레인 | X | 비중, 합계 행 |
+| Q17 | 주(state)별 상품 매출 구성비와 배송비 구성비는? | N03 | 지표·그레인 | X | 비중 |
+| Q18 | 2018년 월별 누적 매출은? | 실사용 | 시간 조건 | X | 누적 |
+| Q19 | 재구매 고객은 몇 명인가? | N04 | 지표·그레인 | X | 집단 조건 |
+| Q20 | 재구매율은? | N04 | 지표·그레인 | O | |
+| Q21 | 재구매 고객과 1회 구매 고객의 매출 비중은? | N04 | 지표·그레인 | X | 비중 |
+| Q22 | 재구매 고객과 1회 구매 고객의 고객당 주문 수, 고객당 평균 매출, 주문당 평균 매출은? | N04 | 지표·그레인 | O | |
+| Q23 | 구매 횟수별 고객 수는? | N04 | 지표·그레인 | O | |
+| Q24 | 구매 횟수 1회, 2회, 3~4회, 5회 이상 구간별 고객 수와 고객당 평균 매출은? | N04 | 지표·그레인 | X | 구간 |
+| Q25 | 주문을 두 번 이상 한 고객의 고객당 평균 주문 수는? | N01 | 지표·그레인 | O | |
+| Q26 | 2017년 이후 첫 구매월별 고객 수는? | N05, 유형 1 | 시간 조건 | O | |
+| Q27 | 첫 구매월 코호트별, 경과 개월별 활동 고객 수는? | N05, 유형 1 | 시간 조건 | X | 차원별 grain, 경과 기간 |
+| Q28 | 첫 구매월 코호트별 경과 개월 리텐션은? | N05, 유형 1 | 시간 조건 | X | 차원별 grain, 경과 기간, 비중 |
+| Q29 | 첫 구매 후 90일 안에 다시 구매한 고객은 몇 명인가? | 유형 2 | 시간 조건 | X | 경과 기간 |
+| Q30 | 고객들이 첫 구매 후 30일 동안 낸 매출은? | 유형 2 | 시간 조건 | X | 경과 기간 |
+| Q31 | 첫 구매월 코호트별로 첫 6개월 동안의 고객당 평균 매출은? | N05, 유형 1·2 | 시간 조건 | X | 경과 기간 |
+| Q32 | 주문부터 배송 완료까지 10일 넘게 걸린 주문은 몇 건인가? | 실사용 | 시간 조건 | X | 경과 기간 |
+| Q33 | 고객이 1,000명 이상인 주(state)의 고객당 평균 매출은? | N03, 유형 3 | 지표·그레인 | X | having |
+| Q34 | 판매 상품 수가 100개 이상인 카테고리의 매출과 배송비 비율은? | 유형 3 | 지표·그레인 | X | having |
+| Q35 | 2018년에 두 번 이상 주문한 고객은 몇 명인가? | 유형 3 | 시간 조건 | X | 개체별 지표 조건 |
+| Q36 | 매출이 1만 헤알 이상인 판매자는 몇 명인가? | 유형 3 | 지표·그레인 | X | 개체별 지표 조건 |
+| Q37 | 주(state)마다 매출 상위 3개 카테고리는? | 유형 4 | 조인 | X | 그룹별 상위 N |
+| Q38 | 2018년 달마다 주문이 가장 많은 요일은? | 유형 4 | 시간 조건 | X | 그룹별 상위 N, 차원별 grain, 날짜에서 뽑은 grain |
+| Q39 | 2018년 월별 매출과 전월 대비 증감률은? | 유형 5 | 시간 조건 | X | 기간 비교 |
+| Q40 | 2018년 1~8월 월별 주문 수와 전년 같은 달 주문 수는? | 유형 5 | 시간 조건 | X | 기간 비교 |
+| Q41 | 2018년 1분기 매출을 작년 1분기와 비교해 줘 | 유형 5 | 시간 조건 | X | 기간 비교 |
+| Q42 | 주(state)별 2018년 1~8월 매출이 작년 같은 기간보다 몇 % 늘었나? | 유형 5 | 시간 조건 | X | 기간 비교 |
+| Q43 | RFM 세그먼트별 고객 수와 매출 비중은? | N07 | 지표·그레인 | X | 비중 |
+| Q44 | 마지막 구매 후 180일 넘게 지난 재구매 고객은 몇 명인가? | N07 | 지표·그레인 | X | 집단 조건 |
+| Q45 | R 점수 3, F 점수 1인 고객의 고객당 평균 매출은? | N07 | 지표·그레인 | O | |
+| Q46 | 2017년 이후 월별 매출과 3개월 이동평균은? | 거시 | 시간 조건 | X | 이동평균 |
+| Q47 | 2017년 이후 달마다 매출 1위 카테고리와 그 달 매출에서 차지하는 비중은? | 거시 | 시간 조건 | X | 그룹별 상위 N, 비중 |
+| Q48 | 주문이 100건 이상인 주(state)의 배송 지연율은? | 거시 | 지표·그레인 | X | having |
+| Q49 | 첫 주문이 지연된 고객과 제때 받은 고객의 180일 내 재구매율은? | N06 | 지표·그레인 | O | |
+| Q50 | 첫 구매 후 90일 내 재구매율은? | N06 | 시간 조건 | O | |
+| Q51 | 주문이 1,000건 이상인 카테고리의 주문 수와 평균 리뷰 점수는? | 거시 | 조인 | X | having |
+
+기존 형태로 적을 수 있는 질문도 온톨로지 항목이 더 필요할 수 있다. 필요한 항목은 4절 예시의 `needs`에 있다.
+
+## 2. 기존 형태로 적지 못한 것
+
+| 형태 | 질문 | 왜 기존 형태로 안 되나 | 스키마에서 맡는 곳 |
+| --- | --- | --- | --- |
+| 차원별 grain | Q27, Q28, Q38 | 최상위 `time_grain` 하나로는 시간 차원 두 개의 단위를 따로 정하지 못한다 | `DimensionRef.grain`, `name` |
+| 날짜에서 뽑은 grain | Q12, Q15, Q38 | 요일, 월(1~12), 시간대는 날짜를 자른 값이 아니다 | `Grain`의 `day_of_week`, `month_of_year`, `hour` |
+| 경과 기간 | Q27~Q32 | 고객마다 다른 기준 시점(첫 구매)에서 잰 기간은 고정 날짜 범위로 적지 못한다 | `Elapsed` |
+| 최근 기간 | Q14 | 데이터가 2018년에 끝나 "최근"의 기준일을 날짜로 박을 수 없다 | `TimeRangeFilter.last` |
+| 비중, 합계 행 | Q16, Q17, Q21, Q28, Q43, Q47 | 구성비와 합계 행은 다른 행이나 전체 집계를 함께 봐야 한다 | `Share`, `IR.totals` |
+| 누적 | Q18 | 앞 행까지의 합은 행 하나의 집계가 아니다 | `RunningTotal` |
+| 이동평균 | Q46 | 앞 기간 여러 개의 값을 함께 봐야 한다 | `MovingAverage` |
+| 집단 조건 | Q19, Q44 | 업무 규칙이 `default_filters`로만 들어가면 "재구매 고객의 …"처럼 질문이 고른 집단을 적을 곳이 없다 | `SegmentFilter` |
+| 구간 | Q24 | 수치 차원을 구간으로 묶어야 한다 | `DimensionRef.bins` |
+| having | Q33, Q34, Q48, Q51 | 집계한 결과 행에 거는 조건이다 | `IR.having` |
+| 개체별 지표 조건 | Q35, Q36 | 고객이나 판매자마다 먼저 집계한 값으로 개체를 고른 뒤 다시 집계한다 | `MetricFilter` |
+| 그룹별 상위 N | Q37, Q38, Q47 | `limit`이 결과 전체에만 걸린다 | `Limit.per` |
+| 기간 비교 | Q39~Q42 | 비교 기간의 값이 IR의 시간 범위 밖에 있다 | `Change` |
+
+각 요소의 뜻은 `src/text_to_sql/ir.py`의 docstring에 있다.
+
+## 3. IR로 적지 않는 질문
+
+온톨로지에 항목을 더하면 IR을 바꾸지 않고 답할 수 있는 질문이다. 지표나 개체 속성으로 미리 계산해 둔다.
+
+- 결제 금액이 주문 금액보다 큰 주문은 몇 건인가?(N02): 주문 단위 금액 차이를 gold 마트의 주문 속성으로 둔다.
+- 초과 결제 주문 가운데 신용카드를 쓴 비율은?(N02): 주문별 결제 수단 플래그를 주문 속성으로 둔다.
+- 재구매 간격의 중앙값은?(N04): 고객별 첫 재구매 간격을 고객 속성으로 두고 중앙값 지표를 만든다.
+- 12개월 연속으로 판매한 판매자는 몇 명인가?(거시): 연속한 달을 묶는 계산은 IR에 없다. 판매자별 최장 연속 판매 개월 수를 판매자 속성으로 둔다.
+- 매출 상위 10% 판매자의 매출 비중은?(거시): 판매자를 매출 순으로 열 묶음으로 나눈 값을 판매자 속성으로 둔다.
+
+이 초안의 IR로 적지 못하는 질문이다. 다단계 분석 단계에서 다시 본다.
+
+- 경과 개월별 코호트 가중 평균 리텐션(N05): 경과 개월마다 그 개월을 관측할 수 있는 코호트만 분모에 넣어야 한다. 코호트별 관측 기간을 아는 질의 두 단계가 필요하다.
+- 구매 후 경과일 구간별 30일당 재구매율(N07): 구간마다 그때까지 재구매하지 않은 고객과 관측한 날수를 분모로 다시 구해야 한다.
+- 판매자 매출 십분위별 누적 매출 비중(거시): 십분위를 판매자 속성으로 두어도 남는다. 누적은 시간 차원과 경과 기간에만 걸리고, `calc` 하나에 누적과 비중을 함께 적지 못한다.
+- 상품 매출 구성비와 배송비 구성비의 차이(N03): 결과 열끼리의 산술이다.
+- 2018년 상반기와 하반기 매출 비교: 상반기·하반기는 grain이 아니고, 서로 다른 두 범위를 한 IR에 적지 못한다.
+
+## 4. 예시 IR
+
+### Q01 전체 고객 수는?
+
+```json
+{"id": "Q01", "needs": [], "ir": {"metrics": [{"id": "customer_count"}]}}
+```
+
+### Q02 배송 완료된 주문 수와 총매출은?
+
+```json
+{"id": "Q02", "needs": [], "ir": {"metrics": [{"id": "order_count"}, {"id": "product_revenue"}]}}
+```
+
+### Q03 주문당 평균 매출과 고객당 평균 매출은?
+
+```json
+{"id": "Q03", "needs": [], "ir": {"metrics": [{"id": "average_order_value"}, {"id": "revenue_per_customer"}]}}
+```
+
+### Q04 주(state)별 고객 수를 많은 순으로 보여 줘
+
+```json
+{"id": "Q04", "needs": [], "ir": {
+  "metrics": [{"id": "customer_count"}],
+  "dimensions": [{"id": "customer_state"}],
+  "order_by": [{"by": "customer_count", "direction": "desc"}]
+}}
+```
+
+### Q05 고객이 가장 많은 도시 10곳은?
+
+```json
+{"id": "Q05", "needs": [], "ir": {
+  "metrics": [{"id": "customer_count"}],
+  "dimensions": [{"id": "customer_city"}],
+  "order_by": [{"by": "customer_count", "direction": "desc"}],
+  "limit": {"n": 10}
+}}
+```
+
+### Q06 주(state)별 상품 매출, 배송비, 고객 지출은?
+
+```json
+{"id": "Q06", "needs": [], "ir": {
+  "metrics": [{"id": "product_revenue"}, {"id": "freight_amount"}, {"id": "customer_spend"}],
+  "dimensions": [{"id": "customer_state"}]
+}}
+```
+
+### Q07 주(state)별 고객당 평균 매출, 고객당 주문 수, 주문당 평균 배송비는?
+
+```json
+{"id": "Q07", "needs": [], "ir": {
+  "metrics": [{"id": "revenue_per_customer"}, {"id": "orders_per_customer"}, {"id": "freight_per_order"}],
+  "dimensions": [{"id": "customer_state"}]
+}}
+```
+
+### Q08 상품가 대비 배송비 비율이 가장 높은 주 5곳은?
+
+```json
+{"id": "Q08", "needs": [], "ir": {
+  "metrics": [{"id": "freight_to_product_ratio"}],
+  "dimensions": [{"id": "customer_state"}],
+  "order_by": [{"by": "freight_to_product_ratio", "direction": "desc"}],
+  "limit": {"n": 5}
+}}
+```
+
+### Q09 매출 상위 10개 카테고리는?
+
+```json
+{"id": "Q09", "needs": [], "ir": {
+  "metrics": [{"id": "product_revenue"}],
+  "dimensions": [{"id": "product_category"}],
+  "order_by": [{"by": "product_revenue", "direction": "desc"}],
+  "limit": {"n": 10}
+}}
+```
+
+### Q10 결제 수단별 결제 금액은?
+
+```json
+{"id": "Q10", "needs": ["dimension:payment_type"], "ir": {
+  "metrics": [{"id": "order_payment_values"}],
+  "dimensions": [{"id": "payment_type"}]
+}}
+```
+
+### Q11 2018년 월별 매출은?
+
+```json
+{"id": "Q11", "needs": [], "ir": {
+  "metrics": [{"id": "product_revenue"}],
+  "dimensions": [{"id": "purchase_date", "grain": "month"}],
+  "filters": [{"kind": "time_range", "dimension": "purchase_date", "start": "2018-01-01", "end": "2019-01-01"}],
+  "order_by": [{"by": "purchase_date"}]
+}}
+```
+
+### Q12 요일별 주문 수는?
+
+```json
+{"id": "Q12", "needs": ["time_grain:purchase_date/day_of_week"], "ir": {
+  "metrics": [{"id": "order_count"}],
+  "dimensions": [{"id": "purchase_date", "grain": "day_of_week"}],
+  "order_by": [{"by": "purchase_date"}]
+}}
+```
+
+### Q13 2017년 11월 일별 주문 수는?
+
+```json
+{"id": "Q13", "needs": [], "ir": {
+  "metrics": [{"id": "order_count"}],
+  "dimensions": [{"id": "purchase_date", "grain": "day"}],
+  "filters": [{"kind": "time_range", "dimension": "purchase_date", "start": "2017-11-01", "end": "2017-12-01"}],
+  "order_by": [{"by": "purchase_date"}]
+}}
+```
+
+### Q14 최근 3개월 주(state)별 매출은?
+
+```json
+{"id": "Q14", "needs": [], "ir": {
+  "metrics": [{"id": "product_revenue"}],
+  "dimensions": [{"id": "customer_state"}],
+  "filters": [{"kind": "time_range", "dimension": "purchase_date", "last": {"n": 3, "unit": "month"}}],
+  "order_by": [{"by": "product_revenue", "direction": "desc"}]
+}}
+```
+
+### Q15 해마다 1~8월 매출을 연도별로 비교해 줘
+
+연도별 매출을 같은 달 범위로 맞춰 보는 질문이다.
+
+```json
+{"id": "Q15", "needs": ["time_grain:purchase_date/month_of_year"], "ir": {
+  "metrics": [{"id": "product_revenue"}],
+  "dimensions": [{"id": "purchase_date", "grain": "year"}],
+  "filters": [{"kind": "dimension", "dimension": {"id": "purchase_date", "grain": "month_of_year"}, "op": "<=", "value": 8}],
+  "order_by": [{"by": "purchase_date"}]
+}}
+```
+
+### Q16 주(state)별 고객 수와 전체 대비 비중을 합계 행과 함께 보여 줘
+
+```json
+{"id": "Q16", "needs": [], "ir": {
+  "metrics": [
+    {"id": "customer_count"},
+    {"id": "customer_count", "calc": {"type": "share"}, "name": "customer_share"}
+  ],
+  "dimensions": [{"id": "customer_state"}],
+  "order_by": [{"by": "customer_count", "direction": "desc"}],
+  "totals": true
+}}
+```
+
+### Q17 주(state)별 상품 매출 구성비와 배송비 구성비는?
+
+```json
+{"id": "Q17", "needs": [], "ir": {
+  "metrics": [
+    {"id": "product_revenue", "calc": {"type": "share"}, "name": "revenue_share"},
+    {"id": "freight_amount", "calc": {"type": "share"}, "name": "freight_share"}
+  ],
+  "dimensions": [{"id": "customer_state"}],
+  "order_by": [{"by": "revenue_share", "direction": "desc"}]
+}}
+```
+
+### Q18 2018년 월별 누적 매출은?
+
+```json
+{"id": "Q18", "needs": [], "ir": {
+  "metrics": [
+    {"id": "product_revenue"},
+    {"id": "product_revenue", "calc": {"type": "running_total", "along": "purchase_date"}, "name": "cumulative_revenue"}
+  ],
+  "dimensions": [{"id": "purchase_date", "grain": "month"}],
+  "filters": [{"kind": "time_range", "dimension": "purchase_date", "start": "2018-01-01", "end": "2019-01-01"}],
+  "order_by": [{"by": "purchase_date"}]
+}}
+```
+
+### Q19 재구매 고객은 몇 명인가?
+
+```json
+{"id": "Q19", "needs": [], "ir": {
+  "metrics": [{"id": "customer_count"}],
+  "filters": [{"kind": "segment", "rule": "repeat_customer"}]
+}}
+```
+
+### Q20 재구매율은?
+
+한 숫자로 답하는 비율은 온톨로지의 비율 지표로 두자는 제안이다. 지표의 정의는 온톨로지 YAML을 작성하는 사용자가 정한다.
+
+```json
+{"id": "Q20", "needs": ["metric:repeat_customer_rate"], "ir": {"metrics": [{"id": "repeat_customer_rate"}]}}
+```
+
+### Q21 재구매 고객과 1회 구매 고객의 매출 비중은?
+
+`customer_purchase_type`은 `repeat_customer` 규칙으로 고객을 재구매와 1회 구매로 나누는 차원이다.
+
+```json
+{"id": "Q21", "needs": ["dimension:customer_purchase_type"], "ir": {
+  "metrics": [
+    {"id": "product_revenue"},
+    {"id": "product_revenue", "calc": {"type": "share"}, "name": "revenue_share"}
+  ],
+  "dimensions": [{"id": "customer_purchase_type"}]
+}}
+```
+
+### Q22 재구매 고객과 1회 구매 고객의 고객당 주문 수, 고객당 평균 매출, 주문당 평균 매출은?
+
+```json
+{"id": "Q22", "needs": ["dimension:customer_purchase_type"], "ir": {
+  "metrics": [{"id": "orders_per_customer"}, {"id": "revenue_per_customer"}, {"id": "average_order_value"}],
+  "dimensions": [{"id": "customer_purchase_type"}]
+}}
+```
+
+### Q23 구매 횟수별 고객 수는?
+
+`customer_purchase_count`는 `gold.dim_customers.purchase_date_count`(주문한 날짜 수)를 원천으로 둔 고객 차원이다.
+
+```json
+{"id": "Q23", "needs": ["dimension:customer_purchase_count"], "ir": {
+  "metrics": [{"id": "customer_count"}],
+  "dimensions": [{"id": "customer_purchase_count"}],
+  "order_by": [{"by": "customer_purchase_count"}]
+}}
+```
+
+### Q24 구매 횟수 1회, 2회, 3~4회, 5회 이상 구간별 고객 수와 고객당 평균 매출은?
+
+구매 횟수는 1 이상이므로 경계 2, 3, 5가 네 구간을 만든다.
+
+```json
+{"id": "Q24", "needs": ["dimension:customer_purchase_count"], "ir": {
+  "metrics": [{"id": "customer_count"}, {"id": "revenue_per_customer"}],
+  "dimensions": [{"id": "customer_purchase_count", "bins": [2, 3, 5]}],
+  "order_by": [{"by": "customer_purchase_count"}]
+}}
+```
+
+### Q25 주문을 두 번 이상 한 고객의 고객당 평균 주문 수는?
+
+N01은 주문 수로 고객을 골라 `repeat_customer` 규칙과 기준이 다르므로 주문 수 차원으로 적는다. 고객의 평생 주문 수는 마트에 있으므로 개체별 지표 조건이 아니라 차원 조건이다.
+
+```json
+{"id": "Q25", "needs": ["dimension:customer_order_count"], "ir": {
+  "metrics": [{"id": "orders_per_customer"}],
+  "filters": [{"kind": "dimension", "dimension": {"id": "customer_order_count"}, "op": ">=", "value": 2}]
+}}
+```
+
+### Q26 2017년 이후 첫 구매월별 고객 수는?
+
+`first_purchase_date`는 `gold.dim_customers.first_purchase_at`을 원천으로 둔 고객 단위 시간 차원이다. 첫 구매월은 이 차원의 month grain이므로 따로 두지 않는다.
+
+```json
+{"id": "Q26", "needs": ["dimension:first_purchase_date", "time_grain:first_purchase_date/month"], "ir": {
+  "metrics": [{"id": "customer_count"}],
+  "dimensions": [{"id": "first_purchase_date", "grain": "month"}],
+  "filters": [{"kind": "time_range", "dimension": "first_purchase_date", "start": "2017-01-01"}],
+  "order_by": [{"by": "first_purchase_date"}]
+}}
+```
+
+### Q27 첫 구매월 코호트별, 경과 개월별 활동 고객 수는?
+
+N05의 `after_month`가 경과 기간 차원이다.
+
+```json
+{"id": "Q27", "needs": ["dimension:first_purchase_date", "time_grain:first_purchase_date/month"], "ir": {
+  "metrics": [{"id": "customer_count"}],
+  "dimensions": [
+    {"id": "first_purchase_date", "grain": "month", "name": "cohort_month"},
+    {"elapsed": {"start": "first_purchase_date", "end": "purchase_date", "unit": "month"}, "name": "months_since_first"}
+  ],
+  "filters": [{"kind": "time_range", "dimension": "first_purchase_date", "start": "2017-01-01"}],
+  "order_by": [{"by": "cohort_month"}, {"by": "months_since_first"}]
+}}
+```
+
+### Q28 첫 구매월 코호트별 경과 개월 리텐션은?
+
+분모는 코호트 차원으로만 나눠 다시 센 고객 수, 즉 코호트 크기다.
+
+```json
+{"id": "Q28", "needs": ["dimension:first_purchase_date", "time_grain:first_purchase_date/month"], "ir": {
+  "metrics": [{"id": "customer_count", "calc": {"type": "share", "within": ["cohort_month"]}, "name": "retention"}],
+  "dimensions": [
+    {"id": "first_purchase_date", "grain": "month", "name": "cohort_month"},
+    {"elapsed": {"start": "first_purchase_date", "end": "purchase_date", "unit": "month"}, "name": "months_since_first"}
+  ],
+  "filters": [{"kind": "time_range", "dimension": "first_purchase_date", "start": "2017-01-01"}],
+  "order_by": [{"by": "cohort_month"}, {"by": "months_since_first"}]
+}}
+```
+
+### Q29 첫 구매 후 90일 안에 다시 구매한 고객은 몇 명인가?
+
+`repeat_customer` 규칙을 따라 경과 일수 1부터 센다.
+
+```json
+{"id": "Q29", "needs": ["dimension:first_purchase_date"], "ir": {
+  "metrics": [{"id": "customer_count"}],
+  "filters": [{"kind": "dimension", "dimension": {"elapsed": {"start": "first_purchase_date", "end": "purchase_date", "unit": "day"}}, "op": "between", "value": [1, 90]}]
+}}
+```
+
+### Q30 고객들이 첫 구매 후 30일 동안 낸 매출은?
+
+```json
+{"id": "Q30", "needs": ["dimension:first_purchase_date"], "ir": {
+  "metrics": [{"id": "product_revenue"}],
+  "filters": [{"kind": "dimension", "dimension": {"elapsed": {"start": "first_purchase_date", "end": "purchase_date", "unit": "day"}}, "op": "<", "value": 30}]
+}}
+```
+
+### Q31 첫 구매월 코호트별로 첫 6개월 동안의 고객당 평균 매출은?
+
+첫 구매월을 0개월로 센다. 6개월을 다 관측하지 못한 코호트는 결과 요약에서 알린다.
+
+```json
+{"id": "Q31", "needs": ["dimension:first_purchase_date", "time_grain:first_purchase_date/month"], "ir": {
+  "metrics": [{"id": "revenue_per_customer"}],
+  "dimensions": [{"id": "first_purchase_date", "grain": "month"}],
+  "filters": [
+    {"kind": "time_range", "dimension": "first_purchase_date", "start": "2017-01-01"},
+    {"kind": "dimension", "dimension": {"elapsed": {"start": "first_purchase_date", "end": "purchase_date", "unit": "month"}}, "op": "<=", "value": 5}
+  ],
+  "order_by": [{"by": "first_purchase_date"}]
+}}
+```
+
+### Q32 주문부터 배송 완료까지 10일 넘게 걸린 주문은 몇 건인가?
+
+```json
+{"id": "Q32", "needs": ["dimension:delivered_date"], "ir": {
+  "metrics": [{"id": "order_count"}],
+  "filters": [{"kind": "dimension", "dimension": {"elapsed": {"start": "purchase_date", "end": "delivered_date", "unit": "day"}}, "op": ">", "value": 10}]
+}}
+```
+
+### Q33 고객이 1,000명 이상인 주(state)의 고객당 평균 매출은?
+
+```json
+{"id": "Q33", "needs": [], "ir": {
+  "metrics": [{"id": "revenue_per_customer"}],
+  "dimensions": [{"id": "customer_state"}],
+  "having": [{"metric": "customer_count", "op": ">=", "value": 1000}],
+  "order_by": [{"by": "revenue_per_customer", "direction": "desc"}]
+}}
+```
+
+### Q34 판매 상품 수가 100개 이상인 카테고리의 매출과 배송비 비율은?
+
+```json
+{"id": "Q34", "needs": [], "ir": {
+  "metrics": [{"id": "product_revenue"}, {"id": "freight_to_product_ratio"}],
+  "dimensions": [{"id": "product_category"}],
+  "having": [{"metric": "order_item_count", "op": ">=", "value": 100}],
+  "order_by": [{"by": "product_revenue", "direction": "desc"}]
+}}
+```
+
+### Q35 2018년에 두 번 이상 주문한 고객은 몇 명인가?
+
+기간을 정한 주문 수는 마트의 평생 주문 수로 대신할 수 없어 개체별 지표 조건으로 적는다.
+
+```json
+{"id": "Q35", "needs": [], "ir": {
+  "metrics": [{"id": "customer_count"}],
+  "filters": [{
+    "kind": "metric", "metric": "order_count", "per": "customer", "op": ">=", "value": 2,
+    "filters": [{"kind": "time_range", "dimension": "purchase_date", "start": "2018-01-01", "end": "2019-01-01"}]
+  }]
+}}
+```
+
+### Q36 매출이 1만 헤알 이상인 판매자는 몇 명인가?
+
+```json
+{"id": "Q36", "needs": ["metric:seller_count"], "ir": {
+  "metrics": [{"id": "seller_count"}],
+  "filters": [{"kind": "metric", "metric": "product_revenue", "per": "seller", "op": ">=", "value": 10000}]
+}}
+```
+
+### Q37 주(state)마다 매출 상위 3개 카테고리는?
+
+```json
+{"id": "Q37", "needs": [], "ir": {
+  "metrics": [{"id": "product_revenue"}],
+  "dimensions": [{"id": "customer_state"}, {"id": "product_category"}],
+  "order_by": [{"by": "product_revenue", "direction": "desc"}],
+  "limit": {"n": 3, "per": ["customer_state"]}
+}}
+```
+
+### Q38 2018년 달마다 주문이 가장 많은 요일은?
+
+같은 차원을 grain만 바꿔 두 번 쓰므로 `name`을 붙인다.
+
+```json
+{"id": "Q38", "needs": ["time_grain:purchase_date/day_of_week"], "ir": {
+  "metrics": [{"id": "order_count"}],
+  "dimensions": [
+    {"id": "purchase_date", "grain": "month", "name": "purchase_month"},
+    {"id": "purchase_date", "grain": "day_of_week", "name": "purchase_weekday"}
+  ],
+  "filters": [{"kind": "time_range", "dimension": "purchase_date", "start": "2018-01-01", "end": "2019-01-01"}],
+  "order_by": [{"by": "order_count", "direction": "desc"}],
+  "limit": {"n": 1, "per": ["purchase_month"]}
+}}
+```
+
+### Q39 2018년 월별 매출과 전월 대비 증감률은?
+
+2018년 1월의 전월 값은 시간 범위 밖인 2017년 12월에서 가져온다.
+
+```json
+{"id": "Q39", "needs": [], "ir": {
+  "metrics": [
+    {"id": "product_revenue"},
+    {"id": "product_revenue", "calc": {"type": "change", "time_dimension": "purchase_date", "shift": 1, "unit": "month", "output": "pct_change"}, "name": "revenue_mom_pct"}
+  ],
+  "dimensions": [{"id": "purchase_date", "grain": "month"}],
+  "filters": [{"kind": "time_range", "dimension": "purchase_date", "start": "2018-01-01", "end": "2019-01-01"}],
+  "order_by": [{"by": "purchase_date"}]
+}}
+```
+
+### Q40 2018년 1~8월 월별 주문 수와 전년 같은 달 주문 수는?
+
+```json
+{"id": "Q40", "needs": [], "ir": {
+  "metrics": [
+    {"id": "order_count"},
+    {"id": "order_count", "calc": {"type": "change", "time_dimension": "purchase_date", "shift": 1, "unit": "year", "output": "previous"}, "name": "order_count_last_year"}
+  ],
+  "dimensions": [{"id": "purchase_date", "grain": "month"}],
+  "filters": [{"kind": "time_range", "dimension": "purchase_date", "start": "2018-01-01", "end": "2018-09-01"}],
+  "order_by": [{"by": "purchase_date"}]
+}}
+```
+
+### Q41 2018년 1분기 매출을 작년 1분기와 비교해 줘
+
+```json
+{"id": "Q41", "needs": [], "ir": {
+  "metrics": [
+    {"id": "product_revenue"},
+    {"id": "product_revenue", "calc": {"type": "change", "time_dimension": "purchase_date", "shift": 1, "unit": "year", "output": "previous"}, "name": "revenue_last_year"},
+    {"id": "product_revenue", "calc": {"type": "change", "time_dimension": "purchase_date", "shift": 1, "unit": "year", "output": "pct_change"}, "name": "revenue_yoy_pct"}
+  ],
+  "dimensions": [{"id": "purchase_date", "grain": "quarter"}],
+  "filters": [{"kind": "time_range", "dimension": "purchase_date", "start": "2018-01-01", "end": "2018-04-01"}]
+}}
+```
+
+### Q42 주(state)별 2018년 1~8월 매출이 작년 같은 기간보다 몇 % 늘었나?
+
+결과를 시간으로 나누지 않으므로 `change`가 시간 범위를 통째로 1년 앞당긴다.
+
+```json
+{"id": "Q42", "needs": [], "ir": {
+  "metrics": [
+    {"id": "product_revenue"},
+    {"id": "product_revenue", "calc": {"type": "change", "time_dimension": "purchase_date", "shift": 1, "unit": "year", "output": "pct_change"}, "name": "revenue_yoy_pct"}
+  ],
+  "dimensions": [{"id": "customer_state"}],
+  "filters": [{"kind": "time_range", "dimension": "purchase_date", "start": "2018-01-01", "end": "2018-09-01"}],
+  "order_by": [{"by": "revenue_yoy_pct", "direction": "desc"}]
+}}
+```
+
+### Q43 RFM 세그먼트별 고객 수와 매출 비중은?
+
+`rfm_segment`는 `gold.customer_rfm.segment`를 원천으로 둔 고객 차원이다. 이 마트에는 2017년 전에 첫 구매한 고객이 없어, 그 고객은 세그먼트가 비어 있는 행으로 나온다.
+
+```json
+{"id": "Q43", "needs": ["dimension:rfm_segment"], "ir": {
+  "metrics": [
+    {"id": "customer_count"},
+    {"id": "product_revenue", "calc": {"type": "share"}, "name": "revenue_share"}
+  ],
+  "dimensions": [{"id": "rfm_segment"}],
+  "order_by": [{"by": "revenue_share", "direction": "desc"}]
+}}
+```
+
+### Q44 마지막 구매 후 180일 넘게 지난 재구매 고객은 몇 명인가?
+
+`recency_days`는 `gold.customer_rfm.recency_days`를 원천으로 둔 고객 차원이다. 이 마트에 없는 고객(2017년 전에 첫 구매)은 값이 비어 조건에서 빠진다.
+
+```json
+{"id": "Q44", "needs": ["dimension:recency_days"], "ir": {
+  "metrics": [{"id": "customer_count"}],
+  "filters": [
+    {"kind": "dimension", "dimension": {"id": "recency_days"}, "op": ">", "value": 180},
+    {"kind": "segment", "rule": "repeat_customer"}
+  ]
+}}
+```
+
+### Q45 R 점수 3, F 점수 1인 고객의 고객당 평균 매출은?
+
+```json
+{"id": "Q45", "needs": ["dimension:r_score", "dimension:f_score"], "ir": {
+  "metrics": [{"id": "revenue_per_customer"}],
+  "filters": [
+    {"kind": "dimension", "dimension": {"id": "r_score"}, "op": "=", "value": 3},
+    {"kind": "dimension", "dimension": {"id": "f_score"}, "op": "=", "value": 1}
+  ]
+}}
+```
+
+### Q46 2017년 이후 월별 매출과 3개월 이동평균은?
+
+```json
+{"id": "Q46", "needs": [], "ir": {
+  "metrics": [
+    {"id": "product_revenue"},
+    {"id": "product_revenue", "calc": {"type": "moving_average", "along": "purchase_date", "n": 3}, "name": "revenue_moving_avg_3m"}
+  ],
+  "dimensions": [{"id": "purchase_date", "grain": "month"}],
+  "filters": [{"kind": "time_range", "dimension": "purchase_date", "start": "2017-01-01"}],
+  "order_by": [{"by": "purchase_date"}]
+}}
+```
+
+### Q47 2017년 이후 달마다 매출 1위 카테고리와 그 달 매출에서 차지하는 비중은?
+
+비중의 분모는 1위만 남기기 전 그 달의 전체 매출이다.
+
+```json
+{"id": "Q47", "needs": [], "ir": {
+  "metrics": [
+    {"id": "product_revenue"},
+    {"id": "product_revenue", "calc": {"type": "share", "within": ["purchase_month"]}, "name": "revenue_share"}
+  ],
+  "dimensions": [
+    {"id": "purchase_date", "grain": "month", "name": "purchase_month"},
+    {"id": "product_category"}
+  ],
+  "filters": [{"kind": "time_range", "dimension": "purchase_date", "start": "2017-01-01"}],
+  "order_by": [{"by": "product_revenue", "direction": "desc"}],
+  "limit": {"n": 1, "per": ["purchase_month"]}
+}}
+```
+
+### Q48 주문이 100건 이상인 주(state)의 배송 지연율은?
+
+`late_delivery_rate`는 `late_delivery` 규칙에 드는 주문 수를 판정할 수 있는 주문 수로 나눈 비율 지표다.
+
+```json
+{"id": "Q48", "needs": ["metric:late_delivery_rate", "rule:late_delivery"], "ir": {
+  "metrics": [{"id": "late_delivery_rate"}],
+  "dimensions": [{"id": "customer_state"}],
+  "having": [{"metric": "order_count", "op": ">=", "value": 100}],
+  "order_by": [{"by": "late_delivery_rate", "direction": "desc"}]
+}}
+```
+
+### Q49 첫 주문이 지연된 고객과 제때 받은 고객의 180일 내 재구매율은?
+
+`first_order_late`는 고객의 첫 주문이 `late_delivery` 규칙에 드는지를 나타내는 고객 차원이다.
+
+```json
+{"id": "Q49", "needs": ["metric:repeat_rate_180d", "dimension:first_order_late", "rule:late_delivery"], "ir": {
+  "metrics": [{"id": "repeat_rate_180d"}],
+  "dimensions": [{"id": "first_order_late"}]
+}}
+```
+
+### Q50 첫 구매 후 90일 내 재구매율은?
+
+Q29는 관측 기간과 관계없이 재구매한 고객 수를 세므로 Q29의 값을 전체 고객 수로 나누면 이 비율보다 낮게 나온다.
+
+```json
+{"id": "Q50", "needs": ["metric:repeat_rate_90d"], "ir": {"metrics": [{"id": "repeat_rate_90d"}]}}
+```
+
+### Q51 주문이 1,000건 이상인 카테고리의 주문 수와 평균 리뷰 점수는?
+
+`average_review_score`는 주문마다 리뷰 점수를 평균한 뒤 주문끼리 다시 평균한 지표다.
+
+```json
+{"id": "Q51", "needs": ["metric:average_review_score"], "ir": {
+  "metrics": [{"id": "order_count"}, {"id": "average_review_score"}],
+  "dimensions": [{"id": "product_category"}],
+  "having": [{"metric": "order_count", "op": ">=", "value": 1000}],
+  "order_by": [{"by": "average_review_score", "direction": "desc"}]
+}}
+```
