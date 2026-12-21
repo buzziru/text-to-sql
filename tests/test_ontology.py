@@ -104,19 +104,25 @@ def test_relationship(item, con, columns):
     assert current == item["target"]
 
 
-RULE_SUBQUERIES = {
-    "order": "order_id IN (SELECT order_id FROM silver.orders WHERE {})",
-    "customer": "customer_unique_id IN (SELECT customer_unique_id FROM gold.fact_orders"
-                " GROUP BY customer_unique_id HAVING {})",
-}
+SCOPE_KEYS = {"order": "order_id", "customer": "customer_unique_id"}
+
+
+def resolve(condition):
+    def date(match):
+        return f"DATE '{REFERENCE_DATES[match.group(1)]}'"
+    return re.sub(r"\{(\w+)\}", date, condition)
+
+
+def rule_filter(rule):
+    key = SCOPE_KEYS[rule["scope"]["concept"]]
+    return f"{key} IN (SELECT {key} FROM {rule['scope']['table']} WHERE {resolve(rule['condition'])})"
 
 
 def metric_sql(item):
     sql = f"SELECT {item['expression']} FROM {item['source']['table']}"
     rules = [RULES[f["rule"]] for f in item["default_filters"]]
     if rules:
-        conditions = [RULE_SUBQUERIES[r["scope"]["concept"]].format(r["condition"]) for r in rules]
-        sql += " WHERE " + " AND ".join(conditions)
+        sql += " WHERE " + " AND ".join(rule_filter(r) for r in rules)
     return sql
 
 
@@ -151,8 +157,10 @@ def test_dimension(item):
 
 
 @each(RULES)
-def test_business_rule(item):
+def test_business_rule(item, con):
     assert item["scope"]["concept"] in CONCEPTS
+    if "severity" not in item:
+        con.execute(f"SELECT COUNT(*) FROM {item['scope']['table']} WHERE {resolve(item['condition'])}")
     if "applies_when" in item:
         assert item["applies_when"]["rule"] in RULES
 
@@ -185,7 +193,7 @@ def test_repeat_customer_condition(con):
     repeat, total = con.execute(
         "SELECT COUNT(*) FILTER (WHERE is_repeat), COUNT(*) FROM ("
         f" SELECT {RULES['repeat_customer']['condition']} AS is_repeat"
-        " FROM gold.fact_orders GROUP BY customer_unique_id)"
+        " FROM gold.dim_customers)"
     ).fetchone()
     assert 0 < repeat < total
 

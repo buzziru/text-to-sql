@@ -3,10 +3,11 @@ id: repeat_customer
 name: Repeat Customer
 
 condition: >
-  COUNT(DISTINCT CAST(order_purchase_timestamp AS DATE)) >= 2
+  purchase_date_count >= 2
 
 scope:
   concept: customer
+  table: gold.dim_customers
 
 applies_when:
   rule: valid_order

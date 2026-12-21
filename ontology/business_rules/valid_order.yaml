@@ -7,3 +7,4 @@ condition: >
 
 scope:
   concept: order
+  table: silver.orders

@@ -8,5 +8,6 @@ condition: >
 
 scope:
   concept: payment
+  table: silver.order_payments
 
 severity: warning

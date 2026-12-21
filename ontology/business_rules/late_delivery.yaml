@@ -7,6 +7,7 @@ condition: >
 
 scope:
   concept: order
+  table: gold.fact_orders
 
 applies_when:
   rule: valid_order
