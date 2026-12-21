@@ -23,3 +23,32 @@ metrics:
 
     default_filters:
       - rule: repeat_customer
+
+  - id: median_days_to_second_purchase
+    name: Median Days To Second Purchase
+    aliases:
+      - 재구매 간격 중앙값
+      - 첫 재구매까지 걸린 일수 중앙값
+
+    description: >
+      첫 구매일부터 두 번째 구매일까지 걸린 일수의 중앙값.
+
+    aggregation: MEDIAN
+
+    expression: >
+      MEDIAN(DATE_DIFF('day',
+        CAST(gold.dim_customers.first_purchase_at AS DATE),
+        CAST(gold.dim_customers.second_purchase_at AS DATE)))
+
+    grain:
+      concept: customer
+      attribute: customer_unique_id
+
+    source:
+      table: gold.dim_customers
+      column:
+        - first_purchase_at
+        - second_purchase_at
+
+    default_filters:
+      - rule: repeat_customer

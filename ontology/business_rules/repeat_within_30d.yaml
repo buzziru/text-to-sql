@@ -1,0 +1,13 @@
+id: repeat_within_30d
+
+name: Repeat Within 30 Days
+
+description: >
+  첫 구매일부터 30일 안에 다른 날짜에 다시 주문한 고객. 첫 구매와 같은 날의 주문은 재구매로 보지 않는다.
+
+condition: >
+  DATE_DIFF('day', CAST(first_purchase_at AS DATE), CAST(second_purchase_at AS DATE)) <= 30
+
+scope:
+  concept: customer
+  table: gold.dim_customers

@@ -1,0 +1,13 @@
+id: overpaid_order
+
+name: Overpaid Order
+
+description: >
+  고객이 결제한 금액(payment_amount)이 주문 금액(order_total_amount)보다 큰 주문.
+
+condition: >
+  payment_amount_exceeds_order
+
+scope:
+  concept: order
+  table: silver.v_order_quality

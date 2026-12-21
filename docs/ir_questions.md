@@ -671,7 +671,7 @@ N05의 `after_month`가 경과 기간 차원이다.
 `first_order_late`는 고객의 첫 주문이 `late_delivery` 규칙에 드는지를 나타내는 고객 차원이다.
 
 ```json
-{"id": "Q49", "needs": ["metric:repeat_rate_180d", "dimension:first_order_late"], "ir": {
+{"id": "Q49", "needs": [], "ir": {
   "metrics": [{"id": "repeat_rate_180d"}],
   "dimensions": [{"id": "first_order_late"}]
 }}
@@ -682,7 +682,7 @@ N05의 `after_month`가 경과 기간 차원이다.
 Q29는 관측 기간과 관계없이 재구매한 고객 수를 세므로 Q29의 값을 전체 고객 수로 나누면 이 비율보다 낮게 나온다.
 
 ```json
-{"id": "Q50", "needs": ["metric:repeat_rate_90d"], "ir": {"metrics": [{"id": "repeat_rate_90d"}]}}
+{"id": "Q50", "needs": [], "ir": {"metrics": [{"id": "repeat_rate_90d"}]}}
 ```
 
 ### Q51 주문이 1,000건 이상인 카테고리의 주문 수와 평균 리뷰 점수는?
@@ -690,7 +690,7 @@ Q29는 관측 기간과 관계없이 재구매한 고객 수를 세므로 Q29의
 `average_review_score`는 주문마다 리뷰 점수를 평균한 뒤 주문끼리 다시 평균한 지표다.
 
 ```json
-{"id": "Q51", "needs": ["metric:average_review_score"], "ir": {
+{"id": "Q51", "needs": [], "ir": {
   "metrics": [{"id": "order_count"}, {"id": "average_review_score"}],
   "dimensions": [{"id": "product_category"}],
   "having": [{"metric": "order_count", "op": ">=", "value": 1000}],

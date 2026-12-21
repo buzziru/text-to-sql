@@ -84,3 +84,19 @@ attributes:
       table: silver.orders
       column: order_estimated_delivery_date
     data_type: timestamp
+
+  - id: review_score
+    name: Review Score
+    description: 고객이 주문에 남긴 리뷰 점수(1점에서 5점). 리뷰가 둘 이상인 주문은 평균이라 정수가 아닐 수 있고, 리뷰가 없는 주문은 값이 없다.
+    source:
+      table: gold.fact_orders
+      column: review_score
+    data_type: number
+
+  - id: uses_credit_card
+    name: Uses Credit Card
+    description: 주문 결제에 신용카드가 한 건이라도 들어 있는지. 다른 결제 수단과 섞어 낸 주문도 사용으로 본다.
+    source:
+      table: gold.fact_orders
+      column: uses_credit_card
+    data_type: boolean

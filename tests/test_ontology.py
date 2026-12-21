@@ -12,6 +12,7 @@ DB_TYPES = {
     "string": ("VARCHAR",),
     "number": ("TINYINT", "INTEGER", "BIGINT", "DECIMAL", "DOUBLE"),
     "timestamp": ("TIMESTAMP",),
+    "boolean": ("BOOLEAN",),
 }
 
 
@@ -149,9 +150,14 @@ def test_dimension(item):
     source = item["source"]
     if "rule" in source:
         assert source["rule"] in RULES
+        boolean = True
+    else:
+        attribute = next(a for a in CONCEPTS[source["concept"]]["attributes"] if a["id"] == source["attribute"])
+        boolean = attribute["data_type"] == "boolean"
+    if boolean:
         assert set(item["labels"]) == {True, False}
     else:
-        assert source["attribute"] in attributes(source["concept"])
+        assert "labels" not in item
     assert {n["metric"] for n in item.get("result_notes", [])} <= METRICS.keys()
     assert set(item.get("group_with", [])) <= DIMENSIONS.keys()
 
@@ -269,3 +275,24 @@ def test_descriptions_do_not_copy_canonical_facts(path):
     for text in descriptions(yaml.safe_load(path.read_text(encoding="utf-8"))):
         assert not re.search(r"\d{4}-\d{2}-\d{2}", text), f"날짜는 reference_dates의 id로 가리킨다: {text}"
         assert not any(condition in text for condition in conditions), f"규칙 condition을 다시 적었다: {text}"
+
+
+def metric_value(con, metric_id):
+    item = METRICS[metric_id]
+    if item["aggregation"] != "RATIO":
+        return con.execute(metric_sql(item)).fetchone()[0]
+    return metric_value(con, item["numerator"]) / metric_value(con, item["denominator"])
+
+
+@pytest.mark.parametrize("metric, expected", [
+    ("repeat_rate_30d", 0.663627),
+    ("repeat_rate_90d", 1.299203),
+    ("repeat_rate_180d", 1.984867),
+    ("repeat_rate_365d", 3.346447),
+    ("median_days_to_second_purchase", 74),
+])
+def test_repeat_metrics_match_notebooks(con, metric, expected):
+    value = metric_value(con, metric)
+    if metric.startswith("repeat_rate"):
+        value *= 100
+    assert value == pytest.approx(expected, abs=1e-6)

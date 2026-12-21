@@ -1,0 +1,19 @@
+id: first_order_late
+
+name: First Order Late
+
+aliases:
+  - 첫 주문 지연 여부
+  - 첫 주문 배송 지연 여부
+
+source:
+  concept: customer
+  attribute: first_order_late
+
+data_type: string
+
+labels:
+  true: 지연
+  false: 정시 도착
+
+null_label: 배송일 미기록

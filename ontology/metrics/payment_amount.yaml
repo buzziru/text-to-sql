@@ -29,3 +29,28 @@ metrics:
       - rule: valid_order
 
     excluded_concepts: []
+
+  - id: overpaid_order_count
+    name: Overpaid Order Count
+    aliases:
+      - 초과 결제 주문 수
+      - 과다 결제 주문 수
+
+    description: >
+      초과 결제 주문의 수.
+
+    aggregation: COUNT_DISTINCT
+
+    expression: >
+      COUNT(DISTINCT gold.fact_orders.order_id)
+
+    grain:
+      concept: order
+      attribute: order_id
+
+    source:
+      table: gold.fact_orders
+      column: order_id
+
+    default_filters:
+      - rule: overpaid_order

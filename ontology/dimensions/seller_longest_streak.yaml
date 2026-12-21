@@ -1,0 +1,15 @@
+id: seller_longest_streak
+
+name: Seller Longest Streak
+
+aliases:
+  - 최장 연속 판매 개월 수
+  - 연속 판매 개월 수
+
+source:
+  concept: seller
+  attribute: longest_streak_month_count
+
+data_type: number
+
+null_label: 분석 기간 판매 없음

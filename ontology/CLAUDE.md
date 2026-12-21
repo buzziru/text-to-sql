@@ -10,7 +10,7 @@
 | `concepts/` | 개념(엔티티) | `id`, `aliases`, `identity.attribute`, `attributes[].source`, `data_type` |
 | `relationships/` | 개념 사이 관계. 파일 하나에 관계 하나 | `source`, `target`, `type`(`one_to_many` 등), `mapping` |
 | `metrics/` | 지표 | `aggregation`, `expression`, `grain`, `source`, `default_filters`. 비율 지표는 `aggregation: RATIO`, `numerator`, `denominator` |
-| `dimensions/` | 차원(IR의 `dimensions`가 가리키는 값) | `source.concept`, `source.attribute`, `time_grains`, `group_with`, `null_label`, `result_notes`. 규칙의 판정을 값으로 쓰는 차원은 `source.rule`과 `labels`(`true`, `false`) |
+| `dimensions/` | 차원(IR의 `dimensions`가 가리키는 값) | `source.concept`, `source.attribute`, `time_grains`, `group_with`, `null_label`, `result_notes`. 규칙의 판정을 값으로 쓰는 차원은 `source.rule`을 쓴다. 이 차원과 `boolean` 속성을 원천으로 쓰는 차원에는 `labels`(`true`, `false`)를 둔다 |
 | `business_rules/` | 업무 규칙 | `condition`, `scope.concept`, `scope.table`, `applies_when.rule`(이 규칙을 적용하기 전에 걸러 둘 규칙). 위반을 검사하는 규칙에는 `severity` |
 | `constraints/` | 개념별 제약 | `constraints[]`, `conditions`, `applies_when.rule`, `required_relationships` |
 | `domain_knowledges/` | 도메인 사실(브라질 CEP 등) | `facts[]` |
@@ -21,7 +21,7 @@
 
 지표와 차원은 아래처럼 적는다.
 
-- `grain`은 지표의 원천 한 행이 나타내는 단위다. 결과 표의 단위는 질문이 고른 차원이 정한다. 지표는 `grain`의 개념에서 시작해 중복 없이 이어지는 차원으로 나눈다. 이어질 때 행이 늘어나는 차원(주문 단위 지표와 상품 카테고리)으로는 합계(`SUM`) 지표를 나누지 못한다. 중복 없이 세는 지표(`COUNT_DISTINCT`)와 평균은 `grain`의 한 건을 차원 값마다 한 번만 반영해 나눈다. 개수 지표에는 차원별 합이 전체보다 클 수 있다고 `result_notes`에 적는다.
+- `grain`은 지표의 원천 한 행이 나타내는 단위다. 결과 표의 단위는 질문이 고른 차원이 정한다. 지표는 `grain`의 개념에서 시작해 중복 없이 이어지는 차원으로 나눈다. 이어질 때 행이 늘어나는 차원(주문 단위 지표와 상품 카테고리)으로는 합계(`SUM`) 지표를 나누지 못한다. 중복 없이 세는 지표(`COUNT_DISTINCT`), 평균, 중앙값은 `grain`의 한 건을 차원 값마다 한 번만 반영해 나눈다. 개수 지표에는 차원별 합이 전체보다 클 수 있다고 `result_notes`에 적는다.
 - 지표의 원천 테이블은 `grain.attribute`와 이름이 같은 컬럼으로 그 개념에 조인한다.
 - 비율 지표의 `numerator`와 `denominator`에는 지표 `id`를 적는다. 분자와 분모를 각각 집계한 뒤 나누며, 둘 다 나눌 수 있는 차원으로만 나눈다.
 - 지표는 다른 언급이 없으면 배송 완료 주문만 센다.

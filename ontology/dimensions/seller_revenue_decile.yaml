@@ -1,0 +1,15 @@
+id: seller_revenue_decile
+
+name: Seller Revenue Decile
+
+aliases:
+  - 판매자 매출 십분위
+  - 판매자 매출 등급
+
+source:
+  concept: seller
+  attribute: revenue_decile
+
+data_type: number
+
+null_label: 분석 기간 판매 없음

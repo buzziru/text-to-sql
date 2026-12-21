@@ -1,0 +1,19 @@
+id: credit_card_usage
+
+name: Credit Card Usage
+
+aliases:
+  - 신용카드 사용 여부
+  - 카드 결제 여부
+
+source:
+  concept: order
+  attribute: uses_credit_card
+
+data_type: string
+
+labels:
+  true: 신용카드 사용
+  false: 신용카드 미사용
+
+null_label: 결제 기록 없음

@@ -80,3 +80,21 @@ attributes:
       table: gold.customer_rfm
       column: segment
     data_type: string
+
+  - id: first_order_late
+    name: First Order Late
+    description: >
+      고객의 첫 주문이 배송 지연(late_delivery)인지. 첫 주문의 배송일이 기록되지 않았으면 값이 없다.
+    source:
+      table: gold.dim_customers
+      column: first_order_late
+    data_type: boolean
+
+  - id: first_order_review_score
+    name: First Order Review Score
+    description: >
+      고객의 첫 주문에 남긴 리뷰 점수. 첫 주문에 리뷰가 없으면 값이 없다.
+    source:
+      table: gold.dim_customers
+      column: first_order_review_score
+    data_type: number
