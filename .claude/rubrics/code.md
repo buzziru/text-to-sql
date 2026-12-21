@@ -16,7 +16,7 @@
 
 근거: feat/ontology-review와 feat/sql-build의 평가 지적
 
-## R3. 설명이 뜻을 한 곳에만 적는다
+## R3. 설명이 `ontology/CLAUDE.md`의 설명 규칙을 지킨다
 
 바뀐 파일 전체에서 `ontology/CLAUDE.md`의 설명 규칙을 어긴 곳이 있으면 지적이다. 같은 지적은 한 라운드에 모아 낸다.
 
@@ -24,6 +24,6 @@
 
 ## R4. 바뀐 파일이 그 폴더 `CLAUDE.md`의 규약을 지킨다
 
-바뀐 파일이 있는 폴더(`ontology/`, `sql/`, `eval/`)의 `CLAUDE.md` 규약 가운데 R3이 다루는 설명 규칙 밖의 것을 어긴 곳이 있으면 지적이다.
+바뀐 파일이 있는 폴더의 `CLAUDE.md` 규약 가운데 R3이 다루는 설명 규칙 밖의 것을 어긴 곳이 있으면 지적이다.
 
 근거: feat/amount-metric-names, feat/gold-columns-seller-mart, feat/eval-set 평가에서 `new`로 낸 지적(`result_notes` 누락, 별칭 충돌, 규칙 적용 범위 불일치, 평가셋 정답 규약 위반)
