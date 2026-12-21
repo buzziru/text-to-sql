@@ -304,15 +304,13 @@ IR 스키마 초안(`src/text_to_sql/ir.py`)을 만들며 정리한 질문 목�
 한 숫자로 답하는 비율은 온톨로지의 비율 지표로 두자는 제안이다. 지표의 정의는 온톨로지 YAML을 작성하는 사용자가 정한다.
 
 ```json
-{"id": "Q20", "needs": ["metric:repeat_customer_rate"], "ir": {"metrics": [{"id": "repeat_customer_rate"}]}}
+{"id": "Q20", "needs": [], "ir": {"metrics": [{"id": "repeat_customer_rate"}]}}
 ```
 
 ### Q21 재구매 고객과 1회 구매 고객의 매출 비중은?
 
-`customer_purchase_type`은 `repeat_customer` 규칙으로 고객을 재구매와 1회 구매로 나누는 차원이다.
-
 ```json
-{"id": "Q21", "needs": ["dimension:customer_purchase_type"], "ir": {
+{"id": "Q21", "needs": [], "ir": {
   "metrics": [
     {"id": "product_revenue"},
     {"id": "product_revenue", "calc": {"type": "share"}, "name": "revenue_share"}
@@ -324,7 +322,7 @@ IR 스키마 초안(`src/text_to_sql/ir.py`)을 만들며 정리한 질문 목�
 ### Q22 재구매 고객과 1회 구매 고객의 고객당 주문 수, 고객당 평균 매출, 주문당 평균 매출은?
 
 ```json
-{"id": "Q22", "needs": ["dimension:customer_purchase_type"], "ir": {
+{"id": "Q22", "needs": [], "ir": {
   "metrics": [{"id": "orders_per_customer"}, {"id": "revenue_per_customer"}, {"id": "average_order_value"}],
   "dimensions": [{"id": "customer_purchase_type"}]
 }}
@@ -494,7 +492,7 @@ N05의 `after_month`가 경과 기간 차원이다.
 ### Q36 매출이 1만 헤알 이상인 판매자는 몇 명인가?
 
 ```json
-{"id": "Q36", "needs": ["metric:seller_count"], "ir": {
+{"id": "Q36", "needs": [], "ir": {
   "metrics": [{"id": "seller_count"}],
   "filters": [{"kind": "metric", "metric": "product_revenue", "per": "seller", "op": ">=", "value": 10000}]
 }}
@@ -590,10 +588,8 @@ N05의 `after_month`가 경과 기간 차원이다.
 
 ### Q43 RFM 세그먼트별 고객 수와 매출 비중은?
 
-`rfm_segment`는 `gold.customer_rfm.segment`를 원천으로 둔 고객 차원이다. 이 마트에는 2017년 전에 첫 구매한 고객이 없어, 그 고객은 세그먼트가 비어 있는 행으로 나온다.
-
 ```json
-{"id": "Q43", "needs": ["dimension:rfm_segment"], "ir": {
+{"id": "Q43", "needs": [], "ir": {
   "metrics": [
     {"id": "customer_count"},
     {"id": "product_revenue", "calc": {"type": "share"}, "name": "revenue_share"}
@@ -605,10 +601,8 @@ N05의 `after_month`가 경과 기간 차원이다.
 
 ### Q44 마지막 구매 후 180일 넘게 지난 재구매 고객은 몇 명인가?
 
-`recency_days`는 `gold.customer_rfm.recency_days`를 원천으로 둔 고객 차원이다. 이 마트에 없는 고객(2017년 전에 첫 구매)은 값이 비어 조건에서 빠진다.
-
 ```json
-{"id": "Q44", "needs": ["dimension:recency_days"], "ir": {
+{"id": "Q44", "needs": [], "ir": {
   "metrics": [{"id": "customer_count"}],
   "filters": [
     {"kind": "dimension", "dimension": {"id": "recency_days"}, "op": ">", "value": 180},
@@ -620,7 +614,7 @@ N05의 `after_month`가 경과 기간 차원이다.
 ### Q45 R 점수 3, F 점수 1인 고객의 고객당 평균 매출은?
 
 ```json
-{"id": "Q45", "needs": ["dimension:r_score", "dimension:f_score"], "ir": {
+{"id": "Q45", "needs": [], "ir": {
   "metrics": [{"id": "revenue_per_customer"}],
   "filters": [
     {"kind": "dimension", "dimension": {"id": "r_score"}, "op": "=", "value": 3},
@@ -665,10 +659,8 @@ N05의 `after_month`가 경과 기간 차원이다.
 
 ### Q48 주문이 100건 이상인 주(state)의 배송 지연율은?
 
-`late_delivery_rate`는 `late_delivery` 규칙에 드는 주문 수를 판정할 수 있는 주문 수로 나눈 비율 지표다.
-
 ```json
-{"id": "Q48", "needs": ["metric:late_delivery_rate", "rule:late_delivery"], "ir": {
+{"id": "Q48", "needs": [], "ir": {
   "metrics": [{"id": "late_delivery_rate"}],
   "dimensions": [{"id": "customer_state"}],
   "having": [{"metric": "order_count", "op": ">=", "value": 100}],
@@ -681,7 +673,7 @@ N05의 `after_month`가 경과 기간 차원이다.
 `first_order_late`는 고객의 첫 주문이 `late_delivery` 규칙에 드는지를 나타내는 고객 차원이다.
 
 ```json
-{"id": "Q49", "needs": ["metric:repeat_rate_180d", "dimension:first_order_late", "rule:late_delivery"], "ir": {
+{"id": "Q49", "needs": ["metric:repeat_rate_180d", "dimension:first_order_late"], "ir": {
   "metrics": [{"id": "repeat_rate_180d"}],
   "dimensions": [{"id": "first_order_late"}]
 }}
