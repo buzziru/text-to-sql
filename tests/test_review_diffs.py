@@ -30,6 +30,14 @@ def test_last_evaluated_commit_takes_highest_round(tmp_path):
     assert review_diffs.last_evaluated_commit(tmp_path) == "c"
 
 
+
+def test_pick_base_prefers_explicit_then_findings(tmp_path):
+    assert review_diffs.pick_base(None, tmp_path) is None
+    (tmp_path / "r1.json").write_text(json.dumps({"commit": "a"}), encoding="utf-8")
+    assert review_diffs.pick_base(None, tmp_path) == "a"
+    assert review_diffs.pick_base("x", tmp_path) == "x"
+
+
 @pytest.fixture
 def diff_dir(tmp_path):
     path = tmp_path / "_workspace" / "review" / "feat" / "topic" / "abc123def456"

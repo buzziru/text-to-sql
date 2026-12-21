@@ -27,16 +27,21 @@ def last_evaluated_commit(findings_dir):
     return json.loads(rounds[-1].read_text(encoding="utf-8"))["commit"]
 
 
+def pick_base(explicit, findings_dir):
+    return explicit or last_evaluated_commit(findings_dir)
+
+
 def review_dir(root, task, head):
     return root / "_workspace" / "review" / task / head[:12]
 
 
-def make(cwd="."):
+def make(cwd=".", base=None):
     root = main_root(cwd)
+    worktree = Path(git("rev-parse", "--show-toplevel", cwd=cwd))
     task = git("branch", "--show-current", cwd=cwd)
     head = git("rev-parse", "HEAD", cwd=cwd)
-    outputs = json.loads((root / ".claude" / "harness" / "config.json").read_text(encoding="utf-8"))["outputs"]
-    base = last_evaluated_commit(root / "_workspace" / "findings" / task) or git("merge-base", "origin/main", "HEAD", cwd=cwd)
+    outputs = json.loads((worktree / ".claude" / "harness" / "config.json").read_text(encoding="utf-8"))["outputs"]
+    base = pick_base(base, root / "_workspace" / "findings" / task) or git("merge-base", "origin/main", "HEAD", cwd=cwd)
     files = git("diff", "--name-only", f"{base}..{head}", cwd=cwd).splitlines()
     groups = {
         "outputs.diff": [f for f in files if is_output(f, outputs)],
@@ -75,4 +80,7 @@ def guard():
 
 
 if __name__ == "__main__":
-    {"make": make, "guard": guard}[sys.argv[1]]()
+    if sys.argv[1] == "make":
+        make(base=sys.argv[3] if sys.argv[2:3] == ["--base"] else None)
+    else:
+        guard()

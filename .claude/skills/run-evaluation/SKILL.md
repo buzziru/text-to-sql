@@ -11,7 +11,7 @@ description: PR을 열기 전에 평가 에이전트와 PR 전 검토 에이전�
 
 ## 볼 것 나누기
 
-같은 줄을 두 에이전트가 되풀이해 읽지 않게 diff를 대상별로 나눠 파일로 저장한다. 커밋한 뒤 `uv run python .claude/hooks/review_diffs.py make`가 지금 커밋의 `outputs.diff`(평가)와 `rest.diff`(검토)를 만들고 경로를 출력한다. 비교 기준은 앞 라운드 findings의 커밋이고, 처음에는 `origin/main`과 갈라진 지점이다. 평가 에이전트의 지시문에 `outputs.diff`가, 검토 에이전트의 지시문에 `rest.diff`가 없으면 hook(`.claude/settings.json`)이 호출을 막는다.
+같은 줄을 두 에이전트가 되풀이해 읽지 않게 diff를 대상별로 나눠 파일로 저장한다. 커밋한 뒤 `uv run python .claude/hooks/review_diffs.py make`가 지금 커밋의 `outputs.diff`(평가)와 `rest.diff`(검토)를 만들고 경로를 출력한다. 비교 기준은 앞 라운드 findings의 커밋이고, 처음에는 `origin/main`과 갈라진 지점이다. 평가 없이 검토만 받는 작업의 2라운드는 `make --base <1라운드 커밋>`으로 기준을 준다. `outputs`는 지금 worktree의 설정에서 읽는다. 평가 에이전트의 지시문에 `outputs.diff`가, 검토 에이전트의 지시문에 `rest.diff`가 없으면 hook(`.claude/settings.json`)이 호출을 막는다.
 
 - 평가: 산출물 diff. `CLAUDE.md`는 산출물 경로 아래에 있어도 하네스 파일이므로 검토 쪽에 넣는다.
 - 검토: 나머지 파일의 diff. 산출물 diff 경로도 함께 주고, 산출물에서 무엇을 볼지는 `pr-reviewer` 정의를 따른다.

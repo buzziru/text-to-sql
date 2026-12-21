@@ -31,3 +31,4 @@
 | 2026-12-21 | 보완 | boundary | `.claude/agents/pr-reviewer.md` | 산출물 파일에서는 범위와 전파만 보고, 규약과 루브릭 판정은 평가에 맡김 | 늘 보는 항목(정본 충돌, 다시 적은 정의)이 루브릭 R3과 같은 기준으로 산출물을 판정해 평가와 지적이 겹쳤음 | 장치 없음: 에이전트 정의 | 요청: 2026-12-21 |
 | 2026-12-21 | 보완 | domain-fact | `.claude/rules/docs.md` | 문서 체계의 정본 층에 평가셋(`eval/`)을 더함 | 평가셋의 정답 SQL과 정답 IR이 단계 완료 조건의 기준이 되어, 다른 문서가 맞추는 정본으로 둠 | tests/test_eval_set.py | 요청: 2026-12-21 |
 | 2026-12-21 | 보완 | boundary | `.claude/harness/config.json` | 산출물(`outputs`)에 `eval/`을 더함 | 평가셋의 정답 IR과 SQL이 PR 전 검토만 받고 평가 에이전트의 판정을 거치지 않았음 | .claude/harness/config.json | 요청: 2026-12-21 |
+| 2026-12-21 | 보완 | mechanical | `.claude/hooks/review_diffs.py`, `.claude/skills/run-evaluation/SKILL.md` | diff를 나눌 `outputs`를 지금 worktree의 설정에서 읽고, 평가 없이 검토만 받는 작업은 `--base`로 2라운드 기준을 줌 | PR 전 검토가 worktree에서 메인 체크아웃의 `outputs`를 읽는 점과 평가 없는 작업의 2라운드 기준이 바뀌지 않는 점을 지적함 | tests/test_review_diffs.py | 요청: 2026-12-21 |
