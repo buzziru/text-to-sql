@@ -43,7 +43,6 @@ attributes:
     name: Review Score
     aliases: 
       - 리뷰 점수
-      - 점수
     description: 고객이 주문에 대한 평가로 남긴 점수(1 ~ 5점)
     source:
       table: silver.order_reviews

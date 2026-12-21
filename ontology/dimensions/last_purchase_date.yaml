@@ -7,10 +7,13 @@ aliases:
   - 최종 구매 시점
   - 마지막 주문 시점
   - 최종 주문 시점
+  - {text: 마지막 구매일, grain: day}
+  - {text: 최종 구매일, grain: day}
+  - {text: 마지막 주문일, grain: day}
+  - {text: 마지막 구매월, grain: month}
 
 description: >
   고객마다 하나인 값이다. 주문마다 다른 구매 시점(purchase_date)과 다르다.
-  마지막 구매일은 day grain, 마지막 구매월은 month grain으로 고른 값이다.
 
 source:
   concept: customer

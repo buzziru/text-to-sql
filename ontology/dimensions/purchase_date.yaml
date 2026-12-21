@@ -4,9 +4,9 @@ name: Purchase Date
 
 aliases:
   - 구매 시점
-  - 주문일
-  - 구매 월
-  - 주문 월
+  - {text: 주문일, grain: day}
+  - {text: 구매 월, grain: month}
+  - {text: 주문 월, grain: month}
 
 description: >
   승인일이나 배송일이 아니다.

@@ -191,11 +191,43 @@ def test_constraint(item):
         assert item["applies_when"]["rule"] in RULES
 
 
+def alias_text(alias):
+    return alias["text"] if isinstance(alias, dict) else alias
+
+
+def grain_alias_problems(dimensions):
+    problems = []
+    for item in dimensions:
+        for alias in item.get("aliases", []):
+            if not isinstance(alias, dict):
+                continue
+            if set(alias) != {"text", "grain"}:
+                problems.append(f"{item['id']}: {alias} 키는 text와 grain이다")
+            elif alias["grain"] not in item.get("time_grains", []):
+                problems.append(f"{item['id']}: {alias['text']}의 grain {alias['grain']}이 time_grains에 없다")
+    return problems
+
+
+def test_grain_aliases_use_dimension_time_grains():
+    assert grain_alias_problems(DIMENSIONS.values()) == []
+
+
+def test_grain_alias_check_finds_violations():
+    timed = {"id": "t", "time_grains": ["day"], "aliases": ["시점", {"text": "일", "grain": "day"}]}
+    assert grain_alias_problems([timed]) == []
+    assert grain_alias_problems([{**timed, "aliases": [{"text": "월", "grain": "month"}]}]) == [
+        "t: 월의 grain month이 time_grains에 없다"]
+    assert grain_alias_problems([{"id": "n", "aliases": [{"text": "일", "grain": "day"}]}]) == [
+        "n: 일의 grain day이 time_grains에 없다"]
+    assert grain_alias_problems([{**timed, "aliases": [{"text": "일"}]}]) == [
+        "t: {'text': '일'} 키는 text와 grain이다"]
+
+
 def test_terms_are_unambiguous():
     glossary = yaml.safe_load((ONTOLOGY / "glossary.yaml").read_text(encoding="utf-8"))
     terms = glossary["ambiguous_terms"]
     names = [
-        alias
+        alias_text(alias)
         for item in [*METRICS.values(), *DIMENSIONS.values()]
         for alias in item["aliases"]
     ] + [term["term"] for term in terms]

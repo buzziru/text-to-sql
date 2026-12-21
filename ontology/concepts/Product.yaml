@@ -82,7 +82,6 @@ attributes:
     aliases:
       - 상품 길이
       - 상품 기장
-      - 상품 가로 길이
     description: 상품의 길이를 센티미터(cm) 단위로 측정한 값
     source:
       table: silver.products
@@ -93,7 +92,6 @@ attributes:
     name: Product Height
     aliases:
       - 상품 높이
-      - 상품 세로 길이
     description: 상품의 높이를 센티미터(cm) 단위로 측정한 값
     source:
       table: silver.products
