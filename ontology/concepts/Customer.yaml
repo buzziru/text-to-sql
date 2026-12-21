@@ -81,6 +81,45 @@ attributes:
       column: segment
     data_type: string
 
+  - id: first_purchase_at
+    name: First Purchase At
+    description: >
+      고객이 처음 주문한 시각. 배송 완료 주문 가운데 가장 이른 구매 시각이다.
+      첫 구매월 코호트와 신규 고객을 가르는 기준이다.
+    source:
+      table: gold.dim_customers
+      column: first_purchase_at
+    data_type: timestamp
+
+  - id: second_purchase_at
+    name: Second Purchase At
+    description: >
+      첫 구매와 다른 날짜에 처음 주문한 시각. 두 번째 주문이 아니라 두 번째 구매 날짜의 첫 주문이다.
+      첫 구매와 같은 날의 다른 주문은 건너뛰고, 다른 날짜에 주문하지 않은 고객은 값이 없다.
+    source:
+      table: gold.dim_customers
+      column: second_purchase_at
+    data_type: timestamp
+
+  - id: last_purchase_at
+    name: Last Purchase At
+    description: >
+      고객이 마지막으로 주문한 시각. 배송 완료 주문 가운데 가장 늦은 구매 시각이다.
+    source:
+      table: gold.dim_customers
+      column: last_purchase_at
+    data_type: timestamp
+
+  - id: purchase_date_count
+    name: Purchase Date Count
+    description: >
+      고객이 배송 완료 주문을 한 서로 다른 날짜의 수. 같은 날의 여러 주문은 하루로 센다.
+      주문 수(order_count)와 다르다.
+    source:
+      table: gold.dim_customers
+      column: purchase_date_count
+    data_type: number
+
   - id: first_order_late
     name: First Order Late
     description: >

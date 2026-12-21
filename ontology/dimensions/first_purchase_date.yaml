@@ -1,0 +1,24 @@
+id: first_purchase_date
+
+name: First Purchase Date
+
+aliases:
+  - 첫 구매일
+  - 첫 구매 월
+  - 첫 주문일
+  - 첫 주문 월
+
+description: >
+  고객마다 하나인 값이다. 주문마다 다른 구매 시점(purchase_date)과 다르다.
+
+source:
+  concept: customer
+  attribute: first_purchase_at
+
+data_type: timestamp
+
+time_grains:
+  - day
+  - month
+  - quarter
+  - year

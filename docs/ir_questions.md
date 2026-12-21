@@ -368,7 +368,7 @@ N01은 주문 수로 고객을 골라 `repeat_customer` 규칙과 기준이 다�
 `first_purchase_date`는 `gold.dim_customers.first_purchase_at`을 원천으로 둔 고객 단위 시간 차원이다. 첫 구매월은 이 차원의 month grain이므로 따로 두지 않는다.
 
 ```json
-{"id": "Q26", "needs": ["dimension:first_purchase_date", "time_grain:first_purchase_date/month"], "ir": {
+{"id": "Q26", "needs": [], "ir": {
   "metrics": [{"id": "customer_count"}],
   "dimensions": [{"id": "first_purchase_date", "grain": "month"}],
   "filters": [{"kind": "time_range", "dimension": "first_purchase_date", "start": "2017-01-01"}],
@@ -381,7 +381,7 @@ N01은 주문 수로 고객을 골라 `repeat_customer` 규칙과 기준이 다�
 N05의 `after_month`가 경과 기간 차원이다.
 
 ```json
-{"id": "Q27", "needs": ["dimension:first_purchase_date", "time_grain:first_purchase_date/month"], "ir": {
+{"id": "Q27", "needs": [], "ir": {
   "metrics": [{"id": "customer_count"}],
   "dimensions": [
     {"id": "first_purchase_date", "grain": "month", "name": "cohort_month"},
@@ -397,7 +397,7 @@ N05의 `after_month`가 경과 기간 차원이다.
 분모는 코호트 차원으로만 나눠 다시 센 고객 수, 즉 코호트 크기다.
 
 ```json
-{"id": "Q28", "needs": ["dimension:first_purchase_date", "time_grain:first_purchase_date/month"], "ir": {
+{"id": "Q28", "needs": [], "ir": {
   "metrics": [{"id": "customer_count", "calc": {"type": "share", "within": ["cohort_month"]}, "name": "retention"}],
   "dimensions": [
     {"id": "first_purchase_date", "grain": "month", "name": "cohort_month"},
@@ -413,7 +413,7 @@ N05의 `after_month`가 경과 기간 차원이다.
 `repeat_customer` 규칙을 따라 경과 일수 1부터 센다.
 
 ```json
-{"id": "Q29", "needs": ["dimension:first_purchase_date"], "ir": {
+{"id": "Q29", "needs": [], "ir": {
   "metrics": [{"id": "customer_count"}],
   "filters": [{"kind": "dimension", "dimension": {"elapsed": {"start": "first_purchase_date", "end": "purchase_date", "unit": "day"}}, "op": "between", "value": [1, 90]}]
 }}
@@ -422,7 +422,7 @@ N05의 `after_month`가 경과 기간 차원이다.
 ### Q30 고객들이 첫 구매 후 30일 동안 낸 매출은?
 
 ```json
-{"id": "Q30", "needs": ["dimension:first_purchase_date"], "ir": {
+{"id": "Q30", "needs": [], "ir": {
   "metrics": [{"id": "product_revenue"}],
   "filters": [{"kind": "dimension", "dimension": {"elapsed": {"start": "first_purchase_date", "end": "purchase_date", "unit": "day"}}, "op": "<", "value": 30}]
 }}
@@ -433,7 +433,7 @@ N05의 `after_month`가 경과 기간 차원이다.
 첫 구매월을 0개월로 센다. 6개월을 다 관측하지 못한 코호트는 결과 요약에서 알린다.
 
 ```json
-{"id": "Q31", "needs": ["dimension:first_purchase_date", "time_grain:first_purchase_date/month"], "ir": {
+{"id": "Q31", "needs": [], "ir": {
   "metrics": [{"id": "revenue_per_customer"}],
   "dimensions": [{"id": "first_purchase_date", "grain": "month"}],
   "filters": [

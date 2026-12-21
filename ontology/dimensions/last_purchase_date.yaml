@@ -1,0 +1,24 @@
+id: last_purchase_date
+
+name: Last Purchase Date
+
+aliases:
+  - 마지막 구매일
+  - 최종 구매일
+  - 마지막 주문일
+  - 최종 주문일
+
+description: >
+  고객마다 하나인 값이다. 주문마다 다른 구매 시점(purchase_date)과 다르다.
+
+source:
+  concept: customer
+  attribute: last_purchase_at
+
+data_type: timestamp
+
+time_grains:
+  - day
+  - month
+  - quarter
+  - year
