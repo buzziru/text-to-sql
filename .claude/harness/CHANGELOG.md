@@ -23,3 +23,4 @@
 | 2026-12-20 | 보완 | workflow | `.claude/rules/workflow.md`, `.claude/rules/approvals.md` | 병합된 작업의 브랜치와 worktree를 Claude가 묻지 않고 지우게 함 | 병합 뒤 로컬 브랜치가 남아 사용자가 정리를 지시했음 | 장치 없음: 문서 규칙 | 요청: 2026-12-20 |
 | 2026-12-21 | 보완 | workflow | `.claude/rules/workflow.md`, `docs/plan.md` | 온톨로지 YAML을 사용자 파일에서 빼고, 정의는 대화로 정해 Claude가 쓰고 사용자가 확인하게 함 | 기본 분석이 끝나 온톨로지 작업을 사용자와 Claude가 함께 하기로 함 | 장치 없음: 문서 규칙 | 요청: 2026-12-21 |
 | 2026-12-21 | 보완 | domain-fact | `ontology/CLAUDE.md` | 지표는 다른 언급이 없으면 배송 완료 주문만 센다고 적음 | 지표마다 `valid_order`를 붙였지만 기본값이라는 규칙이 없었음 | 장치 없음: 문서 규칙 | 요청: 2026-12-21 |
+| 2026-12-21 | 보완 | boundary | `.claude/rules/docs.md` | Claude와 에이전트는 데이터 사전을 작업 근거로 읽지 않고 갱신만 한다고 적음 | 데이터 사전은 사용자가 쿼리를 쓸 때 보는 문서인데 PR 전 검토가 판정 근거로 썼음 | 장치 없음: 문서 규칙 | 요청: 2026-12-21 |
