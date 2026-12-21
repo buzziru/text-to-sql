@@ -226,10 +226,16 @@ REFERENCE_DATES = {
 GOLD_SQL = ONTOLOGY.parent / "sql" / "gold"
 
 
-@pytest.mark.parametrize("path", sorted(GOLD_SQL.glob("*.sql")), ids=lambda p: p.stem)
-def test_gold_sql_dates_are_reference_dates(path):
-    found = set(re.findall(r"'(\d{4}-\d{2}-\d{2})'", path.read_text(encoding="utf-8")))
-    assert found <= {str(value) for value in REFERENCE_DATES.values()}
+GOLD_DATE_ALIASES = {"start_date": "analysis_start_date", "as_of_date": "as_of_date"}
+
+
+def test_gold_sql_dates_are_reference_dates():
+    sql = "\n".join(path.read_text(encoding="utf-8") for path in sorted(GOLD_SQL.glob("*.sql")))
+    named = re.findall(r"DATE '(\d{4}-\d{2}-\d{2})' AS (\w+)", sql)
+    assert len(named) == len(re.findall(r"'\d{4}-\d{2}-\d{2}'", sql)), "날짜 리터럴은 기준일 별칭으로만 쓴다"
+    assert {alias for _, alias in named} == GOLD_DATE_ALIASES.keys()
+    for value, alias in named:
+        assert value == str(REFERENCE_DATES[GOLD_DATE_ALIASES[alias]]), f"{alias}: {value}"
 
 
 def test_first_order_late_matches_late_delivery_rule(con):
