@@ -119,12 +119,16 @@ def rule_filter(rule):
     return f"{key} IN (SELECT {key} FROM {rule['scope']['table']} WHERE {resolve(rule['condition'])})"
 
 
-def metric_sql(item):
-    sql = f"SELECT {item['expression']} FROM {item['source']['table']}"
+def filtered(select, item):
+    sql = f"SELECT {select} FROM {item['source']['table']}"
     rules = [RULES[f["rule"]] for f in item["default_filters"]]
     if rules:
         sql += " WHERE " + " AND ".join(rule_filter(r) for r in rules)
     return sql
+
+
+def metric_sql(item):
+    return filtered(item["expression"], item)
 
 
 @each(BASE_METRICS)
@@ -301,3 +305,18 @@ def test_repeat_metrics_match_notebooks(con, metric, expected):
 def test_rules_and_attributes_have_descriptions():
     items = [*RULES.values()] + [a for c in CONCEPTS.values() for a in c["attributes"]]
     assert [i["id"] for i in items if not i.get("description")] == []
+
+
+def population(item, key):
+    return filtered(f"DISTINCT {key}", item)
+
+
+@each(RATIO_METRICS)
+def test_ratio_numerator_counts_within_denominator(item, con, columns):
+    numerator, denominator = METRICS[item["numerator"]], METRICS[item["denominator"]]
+    keys = as_list(denominator["grain"]["attribute"])
+    if not all((numerator["source"]["table"], key) in columns for key in keys):
+        pytest.skip("분자 원천에 분모의 grain 키가 없다")
+    key = ", ".join(keys)
+    outside = f"SELECT COUNT(*) FROM ({population(numerator, key)} EXCEPT {population(denominator, key)})"
+    assert con.execute(outside).fetchone()[0] == 0

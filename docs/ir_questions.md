@@ -7,7 +7,7 @@ IR 스키마 초안(`src/text_to_sql/ir.py`)을 만들며 정리한 질문 목�
 
 ## 1. 질문 목록과 점검 결과
 
-출처의 N01~N07은 `notebooks/customer_analysis/`의 노트북 번호이고, 거시는 `notebooks/01_Macro.ipynb`다. 난이도는 `docs/plan.md` 평가 절의 구분이다. "기존 형태"는 처음 계획한 IR 형태로 적을 수 있는지다.
+출처의 N01~N07은 `notebooks/customer_analysis/`의 노트북 번호이고, 거시는 `notebooks/01_Macro.ipynb`다. 난이도는 `eval/CLAUDE.md`의 구분이다. "기존 형태"는 처음 계획한 IR 형태로 적을 수 있는지다.
 
 | id | 질문 | 출처 | 난이도 | 기존 형태 | 더한 IR 요소 |
 | --- | --- | --- | --- | --- | --- |

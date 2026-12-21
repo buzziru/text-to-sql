@@ -1,0 +1,183 @@
+import json
+import math
+import re
+from collections import defaultdict
+from pathlib import Path
+
+import duckdb
+import pytest
+import yaml
+from test_ir import KNOWN, referenced_ids
+from test_ontology import METRICS, metric_sql
+
+from text_to_sql.config import DB_PATH
+from text_to_sql.ir import IR, Share
+
+EVAL = Path(__file__).resolve().parent.parent / "eval"
+SETS = {
+    name: [json.loads(line) for line in (EVAL / f"{name}.jsonl").read_text(encoding="utf-8").splitlines()]
+    for name in ("test", "dev")
+}
+ROWS = [row for rows in SETS.values() for row in rows]
+PAIRS = [(row["id"], i, ir, row["sql"][i]) for row in ROWS for i, ir in enumerate(row["ir"])]
+ADDITIVE = {"SUM", "COUNT"}
+ONTOLOGY = Path(__file__).resolve().parent.parent / "ontology"
+
+
+def source_tables(node):
+    if isinstance(node, dict):
+        found = {node["table"]} if isinstance(node.get("table"), str) else set()
+        return found.union(*(source_tables(v) for v in node.values()))
+    if isinstance(node, list):
+        return set().union(*(source_tables(v) for v in node))
+    return set()
+
+
+ONTOLOGY_TABLES = set().union(*(source_tables(yaml.safe_load(p.read_text(encoding="utf-8")))
+                                for p in ONTOLOGY.rglob("*.yaml")))
+
+
+@pytest.fixture(scope="module")
+def con():
+    with duckdb.connect(str(DB_PATH), read_only=True) as connection:
+        yield connection
+
+
+def match_key(ir):
+    """`docs/plan.md` 평가 절의 IR 일치가 비교하는 요소. `name`은 가리키는 차원으로 바꾼다."""
+    model = IR.model_validate(ir)
+    dims = {d.ref: d.model_dump(mode="json", exclude={"name"}, exclude_none=True) for d in model.dimensions}
+
+    def resolve(ref):
+        return dims.get(ref, ref)
+
+    metrics = []
+    for metric in model.metrics:
+        calc = metric.calc.model_dump(mode="json") if metric.calc else None
+        if calc and "within" in calc:
+            calc["within"] = [resolve(r) for r in calc["within"]]
+        if calc and "along" in calc:
+            calc["along"] = resolve(calc["along"])
+        metrics.append({"id": metric.id, "calc": calc})
+    dumped = model.model_dump(mode="json", include={"filters", "having"})
+    per = [resolve(r) for r in model.limit.per] if model.limit else []
+    parts = [metrics, list(dims.values()), dumped["filters"], dumped["having"], per]
+    return json.dumps([sorted(json.dumps(x, sort_keys=True) for x in part) for part in parts])
+
+
+def result(con, sql):
+    rel = con.sql(sql)
+    return rel.columns, rel.fetchall()
+
+
+def body(ir, rows):
+    return rows[:-1] if ir.totals else rows
+
+
+def test_ids_are_unique_and_prefixed():
+    for name, prefix in (("test", "T"), ("dev", "D")):
+        ids = [row["id"] for row in SETS[name]]
+        assert len(ids) == len(set(ids))
+        assert all(i.startswith(prefix) for i in ids)
+
+
+@pytest.mark.parametrize("row", ROWS, ids=[row["id"] for row in ROWS])
+def test_gold_matches_kind(row):
+    assert ("readings" in row) == (row["kind"] == "ambiguous")
+    assert ("reason" in row) == (row["kind"] == "reject")
+    if row["kind"] == "reject":
+        assert not row["ir"] and not row["sql"] and "ir_pending" not in row
+        return
+    assert row["sql"]
+    assert bool(row["ir"]) != bool(row.get("ir_pending"))
+    if row["ir"]:
+        assert len(row["ir"]) == len(row["sql"])
+
+
+@pytest.mark.parametrize("row", ROWS, ids=[row["id"] for row in ROWS])
+def test_needs_list_exactly_the_missing_ids(row):
+    needs = {tuple(item.split(":", 1)) for item in row["needs"]}
+    refs = set().union(*(referenced_ids(IR.model_validate(ir)) for ir in row["ir"]))
+    missing = {(kind, name) for kind, name in refs if name not in KNOWN[kind]}
+    assert missing == needs
+
+
+@pytest.mark.parametrize("row", ROWS, ids=[row["id"] for row in ROWS])
+def test_gold_sql_runs(row, con):
+    for sql in row["sql"]:
+        con.sql(sql).fetchall()
+
+
+@pytest.mark.parametrize("row", ROWS, ids=[row["id"] for row in ROWS])
+def test_gold_sql_reads_ontology_sources(row):
+    used = {t for sql in row["sql"] for t in re.findall(r"\b(?:bronze|silver|gold)\.\w+", sql)}
+    assert used <= ONTOLOGY_TABLES
+
+
+@pytest.mark.parametrize("pair", PAIRS, ids=[f"{p[0]}-{p[1]}" for p in PAIRS])
+def test_sql_columns_follow_ir(pair, con):
+    _, _, ir, sql = pair
+    model = IR.model_validate(ir)
+    columns, rows = result(con, sql)
+    assert len(columns) == len(model.dimensions) + len(model.metrics)
+    if model.dimensions:
+        keys = [row[: len(model.dimensions)] for row in body(model, rows)]
+        assert len(keys) == len(set(keys)), "차원 값 조합이 겹친다"
+
+
+@pytest.mark.parametrize("pair", PAIRS, ids=[f"{p[0]}-{p[1]}" for p in PAIRS])
+def test_partitions_add_up_to_total(pair, con):
+    _, _, ir, sql = pair
+    model = IR.model_validate(ir)
+    if not model.dimensions or model.filters or model.having or model.limit or model.totals:
+        pytest.skip("전체와 비교할 수 없는 정답")
+    _, rows = result(con, sql)
+    checked = 0
+    for i, metric in enumerate(model.metrics, start=len(model.dimensions)):
+        item = METRICS.get(metric.id)
+        if metric.calc or item is None or item["aggregation"] not in ADDITIVE | {"COUNT_DISTINCT"}:
+            continue
+        total = float(con.sql(metric_sql(item)).fetchall()[0][0])
+        parts = sum(float(row[i]) for row in rows if row[i] is not None)
+        if item["aggregation"] in ADDITIVE:
+            assert math.isclose(parts, total, rel_tol=1e-9), metric.id
+        else:
+            assert parts >= total, metric.id
+        checked += 1
+    if not checked:
+        pytest.skip("나눠 더할 수 있는 지표가 없다")
+
+
+@pytest.mark.parametrize("pair", PAIRS, ids=[f"{p[0]}-{p[1]}" for p in PAIRS])
+def test_shares_add_up_to_one(pair, con):
+    _, _, ir, sql = pair
+    model = IR.model_validate(ir)
+    shares = [(i, m.calc) for i, m in enumerate(model.metrics, start=len(model.dimensions))
+              if isinstance(m.calc, Share)]
+    if not shares or model.limit:
+        pytest.skip("비중이 없거나 일부 행만 남는 정답")
+    _, rows = result(con, sql)
+    refs = [d.ref for d in model.dimensions]
+    for i, share in shares:
+        groups = defaultdict(float)
+        for row in body(model, rows):
+            groups[tuple(row[refs.index(r)] for r in share.within)] += float(row[i])
+        assert all(math.isclose(v, 1, rel_tol=1e-9) for v in groups.values())
+
+
+def test_dev_shares_no_gold_ir_with_test():
+    test_irs = {match_key(ir) for row in SETS["test"] for ir in row["ir"]}
+    shared = [row["id"] for row in SETS["dev"] for ir in row["ir"] if match_key(ir) in test_irs]
+    assert not shared
+
+
+def test_match_key_ignores_names():
+    named = {"metrics": [{"id": "order_count"}],
+             "dimensions": [{"id": "purchase_date", "grain": "month", "name": "m"}, {"id": "product_category"}],
+             "order_by": [{"by": "order_count"}], "limit": {"n": 1, "per": ["m"]}}
+    plain = {"metrics": [{"id": "order_count"}],
+             "dimensions": [{"id": "purchase_date", "grain": "month"}, {"id": "product_category"}],
+             "order_by": [{"by": "order_count"}], "limit": {"n": 1, "per": ["purchase_date"]}}
+    assert match_key(named) == match_key(plain)
+    swapped = dict(plain, dimensions=plain["dimensions"][::-1])
+    assert match_key(swapped) == match_key(plain)
