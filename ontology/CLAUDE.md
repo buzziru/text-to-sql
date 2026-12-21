@@ -2,7 +2,7 @@
 
 - 원천은 `source.table`(`<스키마>.<테이블>`)과 `source.column`으로 적는다. 지표의 식이 컬럼을 둘 이상 쓰면 `source.column`을 목록으로 적는다. 어느 스키마를 원천으로 삼는지는 `docs/plan.md`의 데이터 절을 따른다.
 - 설명과 별칭은 한국어로 쓴다.
-- 설명(`description`)은 그 항목의 뜻을 사람과 에이전트가 읽는 말로 적는다. 한 뜻은 그 뜻을 가진 항목에만 적는다. 규칙과 제약의 설명은 조건(규칙의 `condition`, 제약의 `conditions`)이 구현하는 업무 정의이고, 어느 행이 해당하거나 위반하는지 가르는 기준(비교 단위, 경계, 허용 오차)을 함께 적는다. 기록이 없어 판정하지 않는 행의 처리는 조건과 원천에 둔다. 지표와 차원은 `default_filters`의 규칙, 분자·분모 지표, 원천 속성이 가진 뜻을 다시 적지 않는다.
+- 설명(`description`)은 그 항목의 뜻을 사람과 에이전트가 읽는 말로 적는다. 한 뜻은 그 뜻을 가진 항목에만 적는다. 규칙과 제약의 설명은 그 항목이 어느 행을 해당이나 위반으로 가리는지를 업무 정의로 적고, 그 판정 기준(비교 단위, 경계, 허용 오차)을 함께 적는다. 기록이 없어 판정하지 않는 행의 처리는 설명에 적지 않는다. 지표와 차원은 `default_filters`의 규칙, 분자·분모 지표, 원천 속성이 가진 뜻을 다시 적지 않는다.
 - `id`는 snake_case(`order_customer`)다. 관계와 규칙은 파일 이름이 아니라 이 `id`로 서로를 가리킨다.
 
 | 폴더 | 내용 | 주요 키 |
@@ -12,7 +12,7 @@
 | `metrics/` | 지표 | `aggregation`, `expression`, `grain`, `source`, `default_filters`. 비율 지표는 `aggregation: RATIO`, `numerator`, `denominator` |
 | `dimensions/` | 차원(IR의 `dimensions`가 가리키는 값) | `source.concept`, `source.attribute`, `time_grains`, `group_with`, `null_label`, `result_notes`. 규칙의 판정을 값으로 쓰는 차원은 `source.rule`을 쓴다. 이 차원과 `boolean` 속성을 원천으로 쓰는 차원에는 `labels`(`true`, `false`)를 둔다 |
 | `business_rules/` | 업무 규칙 | `condition`, `scope.concept`, `scope.table`, `applies_when.rule`(이 규칙을 적용하기 전에 걸러 둘 규칙). 위반을 검사하는 규칙에는 `severity` |
-| `constraints/` | 개념별 제약 | `constraints[]`, `conditions`, `applies_when.rule`, `required_relationships` |
+| `constraints/` | 개념별 제약 | `constraints[]`, `conditions`, `attributes`, `applies_when.rule`, `required_relationships` |
 | `domain_knowledges/` | 도메인 사실(브라질 CEP 등) | `facts[]` |
 | `glossary.yaml` | 여러 뜻으로 읽혀 별칭에 넣지 않고 되물을 말. `metric`이 없는 선택지는 아직 지표가 없는 뜻 | `ambiguous_terms[]` |
 | `ontology.yaml` | 분석에 쓰는 날짜. 다른 파일의 설명에는 날짜 대신 이 `id`를 적는다 | `reference_dates[]`의 `id`, `value` |

@@ -101,38 +101,63 @@ def test_every_question_has_an_example():
     assert listed == example_ids
 
 
+def parse_needs(needs):
+    return {tuple(item.split(":", 1)) for item in needs}
+
+
+def missing_ids(irs):
+    refs = set().union(*(referenced_ids(ir) for ir in irs))
+    return {(kind, name) for kind, name in refs if name not in KNOWN[kind]}
+
+
+def needs_mismatch(irs, needs):
+    missing, listed = missing_ids(irs), parse_needs(needs)
+    return {"needs에 없다": missing - listed, "needs에만 있다": listed - missing}
+
+
+NO_MISMATCH = {"needs에 없다": set(), "needs에만 있다": set()}
+
+
 @pytest.mark.parametrize("example", EXAMPLES, ids=[e["id"] for e in EXAMPLES])
-def test_example_follows_schema_and_ontology(example):
-    ir = IR.model_validate(example["ir"])
-    needs = {tuple(item.split(":", 1)) for item in example["needs"]}
-    missing = {
-        (kind, name)
-        for kind, name in referenced_ids(ir)
-        if name not in KNOWN[kind] and (kind, name) not in needs
-    }
-    assert not missing, f"온톨로지에도 needs에도 없는 id: {sorted(missing)}"
+def test_example_needs_list_exactly_the_missing_ids(example):
+    assert needs_mismatch([IR.model_validate(example["ir"])], example["needs"]) == NO_MISMATCH
+
+
+EVERY_PLACE = {
+    "metrics": [{"id": "m1", "calc": {"type": "change", "time_dimension": "t1",
+                                     "shift": 1, "unit": "year", "output": "previous"}}],
+    "dimensions": [{"id": "t1", "grain": "month"},
+                   {"elapsed": {"start": "t2", "end": "t3", "unit": "day"}, "name": "e"}],
+    "filters": [
+        {"kind": "time_range", "dimension": "t4", "last": {"n": 1, "unit": "month"}},
+        {"kind": "segment", "rule": "r1"},
+        {"kind": "metric", "metric": "m2", "per": "c1", "op": ">", "value": 1,
+         "filters": [{"kind": "dimension", "dimension": {"id": "d1"}, "op": "=", "value": "x"}]},
+    ],
+    "having": [{"metric": "m3", "op": ">", "value": 0}],
+}
+
+EVERY_PLACE_IDS = {
+    ("metric", "m1"), ("metric", "m2"), ("metric", "m3"),
+    ("dimension", "t1"), ("dimension", "t2"), ("dimension", "t3"),
+    ("dimension", "t4"), ("dimension", "d1"), ("rule", "r1"), ("concept", "c1"),
+    ("time_grain", "t1/month"),
+}
 
 
 def test_referenced_ids_cover_every_place():
-    ir = IR.model_validate({
-        "metrics": [{"id": "m1", "calc": {"type": "change", "time_dimension": "t1",
-                                         "shift": 1, "unit": "year", "output": "previous"}}],
-        "dimensions": [{"id": "t1", "grain": "month"},
-                       {"elapsed": {"start": "t2", "end": "t3", "unit": "day"}, "name": "e"}],
-        "filters": [
-            {"kind": "time_range", "dimension": "t4", "last": {"n": 1, "unit": "month"}},
-            {"kind": "segment", "rule": "r1"},
-            {"kind": "metric", "metric": "m2", "per": "c1", "op": ">", "value": 1,
-             "filters": [{"kind": "dimension", "dimension": {"id": "d1"}, "op": "=", "value": "x"}]},
-        ],
-        "having": [{"metric": "m3", "op": ">", "value": 0}],
-    })
-    assert referenced_ids(ir) == {
-        ("metric", "m1"), ("metric", "m2"), ("metric", "m3"),
-        ("dimension", "t1"), ("dimension", "t2"), ("dimension", "t3"),
-        ("dimension", "t4"), ("dimension", "d1"), ("rule", "r1"), ("concept", "c1"),
-        ("time_grain", "t1/month"),
-    }
+    assert referenced_ids(IR.model_validate(EVERY_PLACE)) == EVERY_PLACE_IDS
+
+
+def test_needs_mismatch_finds_both_sides():
+    every_place = [IR.model_validate(EVERY_PLACE)]
+    needs = sorted(f"{kind}:{name}" for kind, name in EVERY_PLACE_IDS)
+    assert needs_mismatch(every_place, needs) == NO_MISMATCH
+    assert needs_mismatch(every_place, [n for n in needs if n != "rule:r1"]) == {
+        "needs에 없다": {("rule", "r1")}, "needs에만 있다": set()}
+    known = [IR.model_validate({"metrics": [{"id": "order_count"}]})]
+    assert needs_mismatch(known, ["metric:order_count"]) == {
+        "needs에 없다": set(), "needs에만 있다": {("metric", "order_count")}}
 
 
 METRIC = [{"id": "order_count"}]
@@ -311,13 +336,6 @@ def test_json_schema_builds():
     """LLM 어댑터가 출력 스키마로 넘길 JSON 스키마를 만들 수 있어야 한다."""
     schema = IR.model_json_schema()
     assert {"MetricFilter", "Change", "DimensionRef"} <= schema["$defs"].keys()
-
-
-@pytest.mark.parametrize("example", EXAMPLES, ids=[e["id"] for e in EXAMPLES])
-def test_needs_lists_only_missing_ids(example):
-    needs = [tuple(item.split(":", 1)) for item in example["needs"]]
-    defined = [f"{kind}:{name}" for kind, name in needs if name in KNOWN[kind]]
-    assert not defined, f"온톨로지에 이미 있는 id가 needs에 남았다: {defined}"
 
 
 def listed_forms():

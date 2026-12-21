@@ -9,6 +9,15 @@ description: PR을 열기 전에 평가 에이전트와 PR 전 검토 에이전�
 
 부르기 전에 `.claude/rules/workflow.md`대로 범위가 닫혔는지 확인받는다. 산출물을 바꾼 작업은 평가와 PR 전 검토를 같은 커밋에서 병렬로 부른다. 산출물을 바꾸지 않은 작업은 평가 없이 PR 전 검토만 받는다. 산출물의 정의와 평가를 건너뛰는 조건은 `.claude/harness/config.json`의 `outputs`와 solo-harness `docs/formats.md` 7-3절을 따른다. 둘 다 저장소에 정해진 검사(`.claude/harness/config.json`의 `check`)를 돌린 뒤 부른다. 검사는 커밋한 뒤 세션 맥락의 스크립트 폴더에서 `record.mjs checks`로 돌린다. PR 생성 검사는 검사를 돌리지 않고 이 기록이 head와 같은 트리인지 확인하므로, 기록 뒤에 커밋하면 다시 돌린다.
 
+## 테스트 받기
+
+`outputs` 가운데 `tests/` 밖을 바꾼 작업은 구현을 커밋한 뒤, 검사와 평가 전에 `test-author`를 부른다. 테스트의 층과 원칙은 `tests/CLAUDE.md`에 있다.
+
+- 지시문: 바뀐 대상(파일, 온톨로지 항목, 함수), 그 변경이 따라야 할 정본의 위치(문서와 절, 항목 id), 이미 있는 관련 테스트의 경로. 정본을 다시 적지 않고 가리킨다.
+- 받은 테스트가 실패하면 메인이 구현과 테스트 가운데 정본과 어긋난 쪽을 고친다. 정본의 해석이 갈리면 사용자에게 묻는다.
+- "명세 없음"으로 돌아온 동작은 사용자 결정을 받아 정본에 적은 뒤 다시 부른다.
+- 받은 테스트는 구현과 다른 커밋으로 남기고, 그 뒤에 검사를 돌린다.
+
 ## 볼 것 나누기
 
 같은 줄을 두 에이전트가 되풀이해 읽지 않게 diff를 대상별로 나눠 파일로 저장한다. 커밋한 뒤 `uv run python .claude/hooks/review_diffs.py make`가 지금 커밋의 `outputs.diff`(평가)와 `rest.diff`(검토)를 만들고 경로를 출력한다. 비교 기준은 앞 라운드 findings의 커밋이고, 처음에는 `origin/main`과 갈라진 지점이다. 평가 없이 검토만 받는 작업의 2라운드는 `make --base <1라운드 커밋>`으로 기준을 준다. `outputs`는 지금 worktree의 설정에서 읽는다. 평가 에이전트의 지시문에 `outputs.diff`가, 검토 에이전트의 지시문에 `rest.diff`가 없으면 hook(`.claude/settings.json`)이 호출을 막는다.

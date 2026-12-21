@@ -1,5 +1,5 @@
 {
-  "check": ["uv run pytest -q"],
+  "check": ["uv run ruff check", "uv run pytest -q"],
   "context": "plugin",
   "outputs": [
     "src/",

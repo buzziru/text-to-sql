@@ -1,4 +1,6 @@
 import re
+import statistics
+from collections import defaultdict
 from pathlib import Path
 
 import duckdb
@@ -24,7 +26,7 @@ def load(folder, key=None):
     items = [item for doc in docs for item in (doc[key] if key else [doc])]
     ids = [item["id"] for item in items]
     assert len(ids) == len(set(ids)), f"{folder}: 중복 id"
-    return dict(zip(ids, items))
+    return dict(zip(ids, items, strict=True))
 
 
 CONCEPTS = load("concepts")
@@ -170,7 +172,10 @@ def test_dimension(item):
 def test_business_rule(item, con):
     assert item["scope"]["concept"] in CONCEPTS
     if "severity" not in item:
-        con.execute(f"SELECT COUNT(*) FROM {item['scope']['table']} WHERE {resolve(item['condition'])}")
+        matched, total = con.execute(
+            f"SELECT COUNT(*) FILTER (WHERE {resolve(item['condition'])}), COUNT(*) FROM {item['scope']['table']}"
+        ).fetchone()
+        assert 0 < matched < total, f"해당 행이 없거나 모든 행이 해당한다: {matched}/{total}"
     if "applies_when" in item:
         assert item["applies_when"]["rule"] in RULES
 
@@ -199,15 +204,6 @@ def test_terms_are_unambiguous():
     assert {o["metric"] for o in options if "metric" in o} <= METRICS.keys()
 
 
-def test_repeat_customer_condition(con):
-    repeat, total = con.execute(
-        "SELECT COUNT(*) FILTER (WHERE is_repeat), COUNT(*) FROM ("
-        f" SELECT {RULES['repeat_customer']['condition']} AS is_repeat"
-        " FROM gold.dim_customers)"
-    ).fetchone()
-    assert 0 < repeat < total
-
-
 @pytest.mark.parametrize("metric, column", [
     ("product_revenue", "product_amount"),
     ("freight_amount", "freight_amount"),
@@ -230,14 +226,16 @@ REFERENCE_DATES = {
 GOLD_SQL = ONTOLOGY.parent / "sql" / "gold"
 
 
-@pytest.mark.parametrize("file, dates", [
-    ("03_customer_rfm.sql", {"start_date": "analysis_start_date", "as_of_date": "as_of_date"}),
-    ("04_dim_sellers.sql", {"start_date": "analysis_start_date"}),
-])
-def test_gold_sql_uses_reference_dates(file, dates):
-    sql = (GOLD_SQL / file).read_text(encoding="utf-8")
-    for alias, date_id in dates.items():
-        assert f"DATE '{REFERENCE_DATES[date_id]}' AS {alias}" in sql
+GOLD_DATE_ALIASES = {"start_date": "analysis_start_date", "as_of_date": "as_of_date"}
+
+
+def test_gold_sql_dates_are_reference_dates():
+    sql = "\n".join(path.read_text(encoding="utf-8") for path in sorted(GOLD_SQL.glob("*.sql")))
+    named = re.findall(r"DATE '(\d{4}-\d{2}-\d{2})' AS (\w+)", sql)
+    assert len(named) == len(re.findall(r"'\d{4}-\d{2}-\d{2}'", sql)), "날짜 리터럴은 기준일 별칭으로만 쓴다"
+    assert {alias for _, alias in named} == GOLD_DATE_ALIASES.keys()
+    for value, alias in named:
+        assert value == str(REFERENCE_DATES[GOLD_DATE_ALIASES[alias]]), f"{alias}: {value}"
 
 
 def test_first_order_late_matches_late_delivery_rule(con):
@@ -262,7 +260,7 @@ def descriptions(node):
     if isinstance(node, dict):
         for key, value in node.items():
             if key == "description":
-                yield " ".join(str(value).split())
+                yield str(value)
             else:
                 yield from descriptions(value)
     elif isinstance(node, list):
@@ -270,15 +268,35 @@ def descriptions(node):
             yield from descriptions(value)
 
 
+CONDITIONS = [" ".join(rule["condition"].split()) for rule in RULES.values()]
+
+
+def copied_facts(doc):
+    found = []
+    for text in descriptions(doc):
+        text = " ".join(text.split())
+        found += re.findall(r"\d{4}-\d{2}-\d{2}", text)
+        found += [condition for condition in CONDITIONS if condition in text]
+    return found
+
+
 DESCRIBED_FILES = [p for p in sorted(ONTOLOGY.rglob("*.yaml")) if p.name != "ontology.yaml"]
 
 
 @pytest.mark.parametrize("path", DESCRIBED_FILES, ids=[p.stem for p in DESCRIBED_FILES])
 def test_descriptions_do_not_copy_canonical_facts(path):
-    conditions = [" ".join(rule["condition"].split()) for rule in RULES.values()]
-    for text in descriptions(yaml.safe_load(path.read_text(encoding="utf-8"))):
-        assert not re.search(r"\d{4}-\d{2}-\d{2}", text), f"날짜는 reference_dates의 id로 가리킨다: {text}"
-        assert not any(condition in text for condition in conditions), f"규칙 condition을 다시 적었다: {text}"
+    assert copied_facts(yaml.safe_load(path.read_text(encoding="utf-8"))) == []
+
+
+@pytest.mark.parametrize("description, copied", [
+    ("분석 시작일 2017-01-01 이후 처음 구매한 고객.", True),
+    (f"주문 상태 조건은 {RULES['valid_order']['condition']}이다.", True),
+    ("조건: " + RULES["observable_30d"]["condition"].replace(" AND ", "\n    AND "), True),
+    ("분석 시작일(analysis_start_date) 이후 처음 구매한 고객.", False),
+])
+def test_copied_facts_finds_dates_and_conditions(description, copied):
+    doc = {"id": "x", "attributes": [{"id": "y", "description": description}]}
+    assert bool(copied_facts(doc)) == copied
 
 
 def metric_value(con, metric_id):
@@ -288,18 +306,37 @@ def metric_value(con, metric_id):
     return metric_value(con, item["numerator"]) / metric_value(con, item["denominator"])
 
 
-@pytest.mark.parametrize("metric, expected", [
-    ("repeat_rate_30d", 0.663627),
-    ("repeat_rate_90d", 1.299203),
-    ("repeat_rate_180d", 1.984867),
-    ("repeat_rate_365d", 3.346447),
-    ("median_days_to_second_purchase", 74),
-])
-def test_repeat_metrics_match_notebooks(con, metric, expected):
-    value = metric_value(con, metric)
-    if metric.startswith("repeat_rate"):
-        value *= 100
-    assert value == pytest.approx(expected, abs=1e-6)
+@pytest.fixture(scope="module")
+def first_two_purchase_dates(con):
+    rows = con.execute(
+        "SELECT c.customer_unique_id, CAST(o.order_purchase_timestamp AS DATE)"
+        " FROM silver.orders o JOIN silver.customers c USING (customer_id)"
+        f" WHERE {RULES['valid_order']['condition']}"
+    ).fetchall()
+    dates = defaultdict(set)
+    for customer, day in rows:
+        dates[customer].add(day)
+    return [(sorted(days) + [None])[:2] for days in dates.values()]
+
+
+@pytest.mark.parametrize("days", [30, 90, 180, 365])
+def test_repeat_rate_matches_purchase_dates(con, first_two_purchase_dates, days):
+    start = REFERENCE_DATES["analysis_start_date"]
+    end = REFERENCE_DATES["observation_end_date"]
+    observable = [
+        (first, second) for first, second in first_two_purchase_dates
+        if first >= start and (end - first).days >= days
+    ]
+    repeated = sum(second is not None and (second - first).days <= days for first, second in observable)
+    item = METRICS[f"repeat_rate_{days}d"]
+    assert metric_value(con, item["numerator"]) == repeated
+    assert metric_value(con, item["denominator"]) == len(observable)
+    assert metric_value(con, item["id"]) == repeated / len(observable)
+
+
+def test_median_days_to_second_purchase_matches_purchase_dates(con, first_two_purchase_dates):
+    gaps = [(second - first).days for first, second in first_two_purchase_dates if second is not None]
+    assert metric_value(con, "median_days_to_second_purchase") == statistics.median(gaps)
 
 
 def test_rules_and_attributes_have_descriptions():

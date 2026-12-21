@@ -14,6 +14,7 @@ from __future__ import annotations
 
 from datetime import date
 from enum import StrEnum
+from itertools import pairwise
 from typing import Annotated, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -142,7 +143,7 @@ class DimensionRef(_Model):
         if self.bins is not None:
             if self.grain is not None:
                 raise ValueError("grain과 bins를 함께 쓰지 않는다")
-            if not self.bins or any(a >= b for a, b in zip(self.bins, self.bins[1:])):
+            if not self.bins or any(a >= b for a, b in pairwise(self.bins)):
                 raise ValueError("bins는 비어 있지 않은 오름차순 경계 목록이다")
         return self
 
@@ -278,8 +279,8 @@ class Change(_Model):
     """`time_dimension`의 시간을 `shift` `unit`만큼 앞당겨 같은 지표를 다시 잰 값과 비교한다.
 
     결과를 그 시간 차원으로 나눴으면 행마다 비교하고(월별 매출의 전월 대비), 나누지 않았으면
-    그 차원에 걸린 범위를 통째로 앞당긴다(올해 1~8월과 작년 1~8월). 이때 범위에는 시작과 끝이 모두 있어야 한다. 비교 기간의 값은 IR의
-    시간 범위 밖에 있어도 가져온다. 시간 차원으로 나눴으면 `unit`은 앞당긴 시점이 그 grain의
+    그 차원에 걸린 범위를 통째로 앞당긴다(올해 1~8월과 작년 1~8월). 이때 범위에는 시작과 끝이 모두 있어야
+    한다. 비교 기간의 값은 IR의 시간 범위 밖에 있어도 가져온다. 시간 차원으로 나눴으면 `unit`은 앞당긴 시점이 그 grain의
     시작 시점이 되는 단위만 쓴다(월별 결과에 day나 week는 쓰지 않는다).
     """
 
@@ -364,7 +365,7 @@ class IR(_Model):
         if duplicated:
             raise ValueError(f"참조 이름이 겹친다: {sorted(duplicated)}. name을 붙인다")
 
-        dimensions = dict(zip(dimension_refs, self.dimensions))
+        dimensions = dict(zip(dimension_refs, self.dimensions, strict=True))
         order_refs = [order.by for order in self.order_by]
         if len(order_refs) != len(set(order_refs)):
             raise ValueError("order_by에 같은 이름이 두 번 있다")
@@ -416,7 +417,9 @@ class IR(_Model):
             for f in self.filters
         )
         if not ranged:
-            raise ValueError("change.time_dimension이 dimensions에도, 시작과 끝이 있는 시간 범위에도 없어 앞당길 기간이 없다")
+            raise ValueError(
+                "change.time_dimension이 dimensions에도, 시작과 끝이 있는 시간 범위에도 없어 앞당길 기간이 없다"
+            )
 
     @classmethod
     def _check_calc(cls, calc: Calc | None, dimensions: dict[str, DimensionRef]) -> None:

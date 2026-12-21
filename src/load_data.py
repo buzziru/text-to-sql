@@ -1,6 +1,6 @@
 from pathlib import Path
-import duckdb
 
+import duckdb
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 RAW_DIR = PROJECT_ROOT / "data" / "raw"

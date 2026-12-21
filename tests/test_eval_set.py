@@ -7,11 +7,12 @@ from pathlib import Path
 import duckdb
 import pytest
 import yaml
-from test_ir import KNOWN, referenced_ids
+from test_ir import NO_MISMATCH, listed_forms, needs_mismatch
 from test_ontology import METRICS, metric_sql
 
 from text_to_sql.config import DB_PATH
 from text_to_sql.ir import IR, Share
+from text_to_sql.ir_forms import ir_forms
 
 EVAL = Path(__file__).resolve().parent.parent / "eval"
 SETS = {
@@ -96,10 +97,7 @@ def test_gold_matches_kind(row):
 
 @pytest.mark.parametrize("row", ROWS, ids=[row["id"] for row in ROWS])
 def test_needs_list_exactly_the_missing_ids(row):
-    needs = {tuple(item.split(":", 1)) for item in row["needs"]}
-    refs = set().union(*(referenced_ids(IR.model_validate(ir)) for ir in row["ir"]))
-    missing = {(kind, name) for kind, name in refs if name not in KNOWN[kind]}
-    assert missing == needs
+    assert needs_mismatch([IR.model_validate(ir) for ir in row["ir"]], row["needs"]) == NO_MISMATCH
 
 
 @pytest.mark.parametrize("row", ROWS, ids=[row["id"] for row in ROWS])
@@ -181,3 +179,11 @@ def test_match_key_ignores_names():
     assert match_key(named) == match_key(plain)
     swapped = dict(plain, dimensions=plain["dimensions"][::-1])
     assert match_key(swapped) == match_key(plain)
+
+
+@pytest.mark.parametrize("name", SETS)
+def test_each_set_covers_every_ir_form_and_kind(name):
+    rows = SETS[name]
+    forms = set().union(*(ir_forms(IR.model_validate(ir)) for row in rows for ir in row["ir"]))
+    assert set().union(*listed_forms().values()) - forms == set()
+    assert {row["kind"] for row in rows} == {"normal", "ambiguous", "reject"}
