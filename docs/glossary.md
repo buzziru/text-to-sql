@@ -9,3 +9,7 @@
 | IR 일치 | 평가 지표. LLM이 낸 IR이 정답 IR과 같은지 본다. 비교하는 요소는 `docs/plan.md`의 평가 절에 있다. | `docs/plan.md` |
 | Customer / OrderCustomer | Customer는 `customer_unique_id`로 식별하는 실제 고객이다. OrderCustomer는 주문마다 새로 발급되는 `customer_id` 단위의 고객 레코드다. Olist의 `customer_id`는 고객 식별자로 읽으면 잘못 읽힌다. 그래서 고객 단위 집계(재구매, 코호트)는 `customer_unique_id`로 한다. | `ontology/concepts/OrderCustomer.yaml` |
 | `rfm_monetary` (구매일당 상품 금액) | RFM의 금액(M) 값. 흔히 M은 고객의 총 구매 금액이지만, 이 프로젝트의 값은 그와 다르다. | `sql/gold/03_customer_rfm.sql` |
+| 다단계 분석 | 질문 하나에 답하려고 질의를 여러 번 하는 분석. 합성 질의, 탐색과 원인 추정, 새 정의 만들기로 나눈다. | `docs/plan.md` |
+| 합성 질의 | 결과는 표 하나지만 중간 집계를 다시 집계해야 답이 나오는 질문(코호트 가중 평균 리텐션, 구성비끼리의 차이). | `docs/plan.md` |
+| 탐색과 원인 추정 | 질문 한 번에 에이전트가 질의를 정하고, 결과를 읽고, 다음 질의를 고르는 분석("이 달 매출이 왜 줄었나"). 다중 턴에서는 다음 질의를 사용자가 정한다. | `docs/plan.md` |
+| 새 정의 만들기 | 대화 중에 지표, 개체 속성, 세그먼트를 새로 정하는 분석(새 기준의 RFM). 정의된 항목을 고르기만 하는 IR로는 할 수 없다. | `docs/plan.md` |

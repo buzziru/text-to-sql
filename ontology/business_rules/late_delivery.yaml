@@ -3,14 +3,14 @@ id: late_delivery
 name: Late Delivery
 
 description: >
-  고객에게 배송된 날짜가 배송 예정일보다 늦은 주문을 배송 지연으로 본다.
-  예정일 당일에 도착한 주문은 지연이 아니다.
+  고객이 배송 예정일보다 늦은 날짜에 받은 주문. 시각이 아니라 날짜로 비교하므로 예정일 당일에 받은 주문은 지연이 아니다.
 
 condition: >
   CAST(order_delivered_customer_date AS DATE) > CAST(order_estimated_delivery_date AS DATE)
 
 scope:
   concept: order
+  table: gold.fact_orders
 
 applies_when:
   rule: valid_order

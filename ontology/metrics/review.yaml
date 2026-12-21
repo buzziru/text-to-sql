@@ -1,0 +1,25 @@
+metrics:
+  - id: average_review_score
+    name: Average Review Score
+    aliases:
+      - 평균 리뷰 점수
+      - 평균 평점
+      - 평균 별점
+
+    description: >
+      주문 리뷰 점수의 평균. 리뷰가 없는 주문은 빼고 평균한다.
+
+    aggregation: AVG
+
+    expression: >
+      AVG(gold.fact_orders.review_score)
+
+    grain:
+      concept: order
+      attribute: order_id
+
+    source:
+      table: gold.fact_orders
+      column: review_score
+
+    default_filters: []

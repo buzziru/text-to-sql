@@ -6,7 +6,7 @@ metrics:
       - 구매 고객 수
 
     description: >
-      배송 완료된 주문이 있는 고객의 수. 같은 고객은 여러 번 주문해도 한 번만 센다.
+      고객 수. 한 고객이 여러 번 주문해도 한 명으로 센다.
 
     aggregation: COUNT_DISTINCT
 

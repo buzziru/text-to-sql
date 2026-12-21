@@ -15,3 +15,9 @@
 테스트나 검사가 이름과 설명대로의 위반을 넣었을 때 실패하면 통과다. 위반이 있어도 통과하는 경우가 있으면 지적이다.
 
 근거: feat/ontology-review와 feat/sql-build의 평가 지적
+
+## R3. 설명이 뜻을 한 곳에만 적는다
+
+바뀐 파일 전체에서 `ontology/CLAUDE.md`의 설명 규칙을 어긴 곳이 있으면 지적이다. 같은 지적은 한 라운드에 모아 낸다.
+
+근거: feat/amount-metric-names 평가 1, 2라운드와 PR 전 검토 1라운드의 지적, feat/gold-columns-seller-mart에서 설명을 지나치게 지운 일

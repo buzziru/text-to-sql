@@ -1,3 +1,4 @@
+import re
 from pathlib import Path
 
 import duckdb
@@ -11,6 +12,7 @@ DB_TYPES = {
     "string": ("VARCHAR",),
     "number": ("TINYINT", "INTEGER", "BIGINT", "DECIMAL", "DOUBLE"),
     "timestamp": ("TIMESTAMP",),
+    "boolean": ("BOOLEAN",),
 }
 
 
@@ -103,19 +105,25 @@ def test_relationship(item, con, columns):
     assert current == item["target"]
 
 
-RULE_SUBQUERIES = {
-    "order": "order_id IN (SELECT order_id FROM silver.orders WHERE {})",
-    "customer": "customer_unique_id IN (SELECT customer_unique_id FROM gold.fact_orders"
-                " GROUP BY customer_unique_id HAVING {})",
-}
+SCOPE_KEYS = {"order": "order_id", "customer": "customer_unique_id"}
+
+
+def resolve(condition):
+    def date(match):
+        return f"DATE '{REFERENCE_DATES[match.group(1)]}'"
+    return re.sub(r"\{(\w+)\}", date, condition)
+
+
+def rule_filter(rule):
+    key = SCOPE_KEYS[rule["scope"]["concept"]]
+    return f"{key} IN (SELECT {key} FROM {rule['scope']['table']} WHERE {resolve(rule['condition'])})"
 
 
 def metric_sql(item):
     sql = f"SELECT {item['expression']} FROM {item['source']['table']}"
     rules = [RULES[f["rule"]] for f in item["default_filters"]]
     if rules:
-        conditions = [RULE_SUBQUERIES[r["scope"]["concept"]].format(r["condition"]) for r in rules]
-        sql += " WHERE " + " AND ".join(conditions)
+        sql += " WHERE " + " AND ".join(rule_filter(r) for r in rules)
     return sql
 
 
@@ -142,16 +150,23 @@ def test_dimension(item):
     source = item["source"]
     if "rule" in source:
         assert source["rule"] in RULES
+        boolean = True
+    else:
+        attribute = next(a for a in CONCEPTS[source["concept"]]["attributes"] if a["id"] == source["attribute"])
+        boolean = attribute["data_type"] == "boolean"
+    if boolean:
         assert set(item["labels"]) == {True, False}
     else:
-        assert source["attribute"] in attributes(source["concept"])
+        assert "labels" not in item
     assert {n["metric"] for n in item.get("result_notes", [])} <= METRICS.keys()
     assert set(item.get("group_with", [])) <= DIMENSIONS.keys()
 
 
 @each(RULES)
-def test_business_rule(item):
+def test_business_rule(item, con):
     assert item["scope"]["concept"] in CONCEPTS
+    if "severity" not in item:
+        con.execute(f"SELECT COUNT(*) FROM {item['scope']['table']} WHERE {resolve(item['condition'])}")
     if "applies_when" in item:
         assert item["applies_when"]["rule"] in RULES
 
@@ -184,7 +199,7 @@ def test_repeat_customer_condition(con):
     repeat, total = con.execute(
         "SELECT COUNT(*) FILTER (WHERE is_repeat), COUNT(*) FROM ("
         f" SELECT {RULES['repeat_customer']['condition']} AS is_repeat"
-        " FROM gold.fact_orders GROUP BY customer_unique_id)"
+        " FROM gold.dim_customers)"
     ).fetchone()
     assert 0 < repeat < total
 
@@ -208,12 +223,81 @@ REFERENCE_DATES = {
 }
 
 
-def test_rfm_sql_uses_reference_dates():
-    sql = (ONTOLOGY.parent / "sql" / "gold" / "03_customer_rfm.sql").read_text(encoding="utf-8")
-    assert f"DATE '{REFERENCE_DATES['analysis_start_date']}' AS start_date" in sql
-    assert f"DATE '{REFERENCE_DATES['as_of_date']}' AS as_of_date" in sql
+GOLD_SQL = ONTOLOGY.parent / "sql" / "gold"
+
+
+@pytest.mark.parametrize("file, dates", [
+    ("03_customer_rfm.sql", {"start_date": "analysis_start_date", "as_of_date": "as_of_date"}),
+    ("04_dim_sellers.sql", {"start_date": "analysis_start_date"}),
+])
+def test_gold_sql_uses_reference_dates(file, dates):
+    sql = (GOLD_SQL / file).read_text(encoding="utf-8")
+    for alias, date_id in dates.items():
+        assert f"DATE '{REFERENCE_DATES[date_id]}' AS {alias}" in sql
+
+
+def test_first_order_late_matches_late_delivery_rule(con):
+    mismatched = con.execute(
+        "SELECT COUNT(*) FROM gold.dim_customers d JOIN ("
+        f" SELECT customer_unique_id, {RULES['late_delivery']['condition']} AS late"
+        " FROM gold.fact_orders"
+        " QUALIFY ROW_NUMBER() OVER (PARTITION BY customer_unique_id"
+        " ORDER BY order_purchase_timestamp, order_id) = 1"
+        ") f USING (customer_unique_id)"
+        " WHERE d.first_order_late IS DISTINCT FROM f.late"
+    ).fetchone()[0]
+    assert mismatched == 0
 
 
 def test_observation_end_date_is_last_purchase_date(con):
     last = con.execute("SELECT MAX(order_purchase_timestamp)::DATE FROM gold.fact_orders").fetchone()[0]
     assert REFERENCE_DATES["observation_end_date"] == last
+
+
+def descriptions(node):
+    if isinstance(node, dict):
+        for key, value in node.items():
+            if key == "description":
+                yield " ".join(str(value).split())
+            else:
+                yield from descriptions(value)
+    elif isinstance(node, list):
+        for value in node:
+            yield from descriptions(value)
+
+
+DESCRIBED_FILES = [p for p in sorted(ONTOLOGY.rglob("*.yaml")) if p.name != "ontology.yaml"]
+
+
+@pytest.mark.parametrize("path", DESCRIBED_FILES, ids=[p.stem for p in DESCRIBED_FILES])
+def test_descriptions_do_not_copy_canonical_facts(path):
+    conditions = [" ".join(rule["condition"].split()) for rule in RULES.values()]
+    for text in descriptions(yaml.safe_load(path.read_text(encoding="utf-8"))):
+        assert not re.search(r"\d{4}-\d{2}-\d{2}", text), f"날짜는 reference_dates의 id로 가리킨다: {text}"
+        assert not any(condition in text for condition in conditions), f"규칙 condition을 다시 적었다: {text}"
+
+
+def metric_value(con, metric_id):
+    item = METRICS[metric_id]
+    if item["aggregation"] != "RATIO":
+        return con.execute(metric_sql(item)).fetchone()[0]
+    return metric_value(con, item["numerator"]) / metric_value(con, item["denominator"])
+
+
+@pytest.mark.parametrize("metric, expected", [
+    ("repeat_rate_30d", 0.663627),
+    ("repeat_rate_90d", 1.299203),
+    ("repeat_rate_180d", 1.984867),
+    ("repeat_rate_365d", 3.346447),
+    ("median_days_to_second_purchase", 74),
+])
+def test_repeat_metrics_match_notebooks(con, metric, expected):
+    value = metric_value(con, metric)
+    if metric.startswith("repeat_rate"):
+        value *= 100
+    assert value == pytest.approx(expected, abs=1e-6)
+
+
+def test_rules_and_attributes_have_descriptions():
+    items = [*RULES.values()] + [a for c in CONCEPTS.values() for a in c["attributes"]]
+    assert [i["id"] for i in items if not i.get("description")] == []

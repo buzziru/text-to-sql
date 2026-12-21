@@ -1,0 +1,16 @@
+id: review_score
+
+name: Review Score
+
+aliases:
+  - 리뷰 점수
+  - 평점
+  - 별점
+
+source:
+  concept: order
+  attribute: review_score
+
+data_type: number
+
+null_label: 리뷰 없음

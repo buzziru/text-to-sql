@@ -7,7 +7,7 @@ metrics:
       - 판매액
 
     description: >
-      배송 완료된 주문의 상품 가격 합계. 배송비는 포함하지 않는다.
+      상품 가격의 합계. 배송비는 넣지 않는다.
 
     aggregation: SUM
 

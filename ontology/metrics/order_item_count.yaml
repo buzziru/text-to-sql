@@ -6,7 +6,7 @@ metrics:
       - 주문 상품 수
 
     description: >
-      배송 완료된 주문에 포함된 상품 항목의 수.
+      팔린 상품 항목의 수. 같은 상품을 두 개 사면 두 개로 센다.
 
     aggregation: COUNT
 

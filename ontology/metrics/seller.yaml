@@ -33,7 +33,7 @@ metrics:
       - 팔린 상품 종류 수
 
     description: >
-      팔린 상품의 종류 수.
+      팔린 상품의 종류 수. 같은 상품은 여러 번 팔려도 한 번 센다.
 
     aggregation: COUNT_DISTINCT
 

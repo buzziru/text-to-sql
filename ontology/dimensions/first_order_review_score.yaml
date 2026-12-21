@@ -1,0 +1,15 @@
+id: first_order_review_score
+
+name: First Order Review Score
+
+aliases:
+  - 첫 주문 리뷰 점수
+  - 첫 주문 평점
+
+source:
+  concept: customer
+  attribute: first_order_review_score
+
+data_type: number
+
+null_label: 리뷰 없음

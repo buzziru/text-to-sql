@@ -7,9 +7,6 @@ aliases:
   - 품목
   - 상품 분류
 
-description: >
-  상품이 속한 카테고리의 영문명.
-
 source:
   concept: product_category
   attribute: product_category_name_english

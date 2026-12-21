@@ -7,7 +7,7 @@ metrics:
       - 늦게 도착한 주문 수
 
     description: >
-      늦게 배송된 주문의 수.
+      지연 주문의 수.
 
     aggregation: COUNT_DISTINCT
 
@@ -57,7 +57,7 @@ metrics:
       - 평균 배송 지연 일수
 
     description: >
-      지연된 주문이 배송 예정일보다 며칠 늦게 도착했는지의 평균.
+      지연 주문이 배송 예정일보다 며칠 늦게 왔는지의 평균.
 
     aggregation: AVG
 

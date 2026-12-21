@@ -6,7 +6,7 @@ metrics:
       - 총 배송비
 
     description: >
-      배송 완료된 주문에 부과된 배송비 합계.
+      배송비의 합계.
 
     aggregation: SUM
 

@@ -7,7 +7,7 @@ aliases:
   - 고객 도시
 
 description: >
-  주문 배송지의 도시. 이름이 같은 도시가 여러 주에 있다.
+  이름이 같은 도시가 여러 주에 있다.
 
 source:
   concept: order_customer

@@ -16,7 +16,7 @@ metrics:
       - 주문당 평균 주문 금액
       - 주문당 평균 구매 금액
       - 주문당 평균 지출
-    description: 주문 한 건의 평균 주문 금액(상품 가격과 배송비의 합).
+    description: 주문 한 건의 평균 주문 금액.
     aggregation: RATIO
     numerator: order_total_amount
     denominator: order_count
@@ -34,7 +34,7 @@ metrics:
     name: Items Per Order
     aliases:
       - 주문당 상품 수
-    description: 주문 한 건에 포함된 평균 상품 항목 수.
+    description: 주문 한 건에 담긴 평균 상품 항목 수.
     aggregation: RATIO
     numerator: order_item_count
     denominator: order_count
@@ -54,7 +54,7 @@ metrics:
       - 고객당 평균 주문 금액
       - 고객당 평균 구매 금액
       - 고객당 평균 지출
-    description: 고객 한 명의 평균 주문 금액(상품 가격과 배송비의 합).
+    description: 고객 한 명의 평균 주문 금액.
     aggregation: RATIO
     numerator: order_total_amount
     denominator: customer_count
@@ -92,7 +92,7 @@ metrics:
     aliases:
       - 배송 지연율
       - 지연율
-    description: 지연된 주문의 비율.
+    description: 배송 시각이 기록된 주문 가운데 지연 주문의 비율.
     aggregation: RATIO
     numerator: late_order_count
     denominator: delivery_recorded_order_count
@@ -106,3 +106,44 @@ metrics:
     aggregation: RATIO
     numerator: repeat_customer_count
     denominator: customer_count
+
+  - id: repeat_rate_30d
+    name: Repeat Rate 30 Days
+    aliases:
+      - 30일 내 재구매율
+      - 30일 재구매율
+    description: 첫 구매 후 30일을 관측할 수 있는 고객 가운데 30일 안에 재구매한 고객의 비율.
+    aggregation: RATIO
+    numerator: repeat_customer_count_30d
+    denominator: observable_customer_count_30d
+
+  - id: repeat_rate_90d
+    name: Repeat Rate 90 Days
+    aliases:
+      - 90일 내 재구매율
+      - 90일 재구매율
+    description: 첫 구매 후 90일을 관측할 수 있는 고객 가운데 90일 안에 재구매한 고객의 비율.
+    aggregation: RATIO
+    numerator: repeat_customer_count_90d
+    denominator: observable_customer_count_90d
+
+  - id: repeat_rate_180d
+    name: Repeat Rate 180 Days
+    aliases:
+      - 180일 내 재구매율
+      - 180일 재구매율
+    description: 첫 구매 후 180일을 관측할 수 있는 고객 가운데 180일 안에 재구매한 고객의 비율.
+    aggregation: RATIO
+    numerator: repeat_customer_count_180d
+    denominator: observable_customer_count_180d
+
+  - id: repeat_rate_365d
+    name: Repeat Rate 365 Days
+    aliases:
+      - 365일 내 재구매율
+      - 365일 재구매율
+      - 1년 내 재구매율
+    description: 첫 구매 후 365일을 관측할 수 있는 고객 가운데 365일 안에 재구매한 고객의 비율.
+    aggregation: RATIO
+    numerator: repeat_customer_count_365d
+    denominator: observable_customer_count_365d

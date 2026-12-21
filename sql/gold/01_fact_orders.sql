@@ -31,7 +31,32 @@ WITH order_amounts AS (
         o.order_purchase_timestamp,
         o.order_delivered_customer_date,
         o.order_estimated_delivery_date
+),
+
+reviews AS (
+    SELECT
+        order_id,
+        AVG(review_score) AS review_score
+    FROM silver.order_reviews
+    GROUP BY order_id
+),
+
+payments AS (
+    SELECT
+        order_id,
+        BOOL_OR(payment_type = 'credit_card') AS uses_credit_card
+    FROM silver.order_payments
+    GROUP BY order_id
 )
 
-SELECT *
-FROM order_amounts;
+SELECT
+    a.*,
+    r.review_score,
+    p.uses_credit_card
+FROM order_amounts a
+
+LEFT JOIN reviews r
+    ON a.order_id = r.order_id
+
+LEFT JOIN payments p
+    ON a.order_id = p.order_id;
