@@ -5,7 +5,7 @@ constraints:
     type: amount_consistency
 
     description: >
-      주문별 결제 금액은 상품 가격과 배송비의 합과 같아야 한다.
+      주문별 결제 금액은 상품 가격과 배송비의 합과 0.01 이내로 같아야 한다.
 
     applies_when:
       rule: valid_order
