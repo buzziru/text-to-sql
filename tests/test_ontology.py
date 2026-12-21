@@ -225,6 +225,7 @@ def test_grain_alias_check_finds_violations():
     assert grain_alias_problems([{**timed, "aliases": [{"text": "일", "grain": "day", "name": "d"}]}]) == [
         "t: {'text': '일', 'grain': 'day', 'name': 'd'} 키는 text와 grain이다"]
 
+
 def test_terms_are_unambiguous():
     glossary = yaml.safe_load((ONTOLOGY / "glossary.yaml").read_text(encoding="utf-8"))
     terms = glossary["ambiguous_terms"]
@@ -420,13 +421,20 @@ def test_customer_purchase_attributes_match_silver_orders(con, purchase_timestam
     ]
     (table,) = {s["table"] for s in sources}
     columns = ", ".join(s["column"] for s in sources)
+    """first_purchase_at은 배송 완료 주문 가운데 가장 이른 구매 시각이므로(Customer.yaml),
+    배송 완료 주문이 있는 고객만 행이 있고 그런 고객은 모두 행이 있다."""
     rows = con.execute(f"SELECT customer_unique_id, {columns} FROM {table}").fetchall()
+    customers = {customer for customer, *_ in rows}
+    assert len(customers) == len(rows), f"{table}에 고객 행이 중복된다"
+    missing = purchase_timestamps.keys() - customers
+    extra = customers - purchase_timestamps.keys()
+    assert (len(missing), len(extra)) == (0, 0), (
+        f"배송 완료 주문이 있는데 행이 없는 고객 {len(missing)}명,"
+        f" 배송 완료 주문이 없는데 행이 있는 고객 {len(extra)}명"
+    )
     mismatched = []
     for customer, *values in rows:
-        timestamps = purchase_timestamps.get(customer)
-        if timestamps is None:
-            continue
-        expected = expected_purchase_attributes(timestamps)
+        expected = expected_purchase_attributes(purchase_timestamps[customer])
         actual = dict(zip(PURCHASE_ATTRIBUTES, values, strict=True))
         if actual != expected:
             mismatched.append((customer, actual, expected))
