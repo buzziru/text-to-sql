@@ -217,10 +217,30 @@ REFERENCE_DATES = {
 }
 
 
-def test_rfm_sql_uses_reference_dates():
-    sql = (ONTOLOGY.parent / "sql" / "gold" / "03_customer_rfm.sql").read_text(encoding="utf-8")
-    assert f"DATE '{REFERENCE_DATES['analysis_start_date']}' AS start_date" in sql
-    assert f"DATE '{REFERENCE_DATES['as_of_date']}' AS as_of_date" in sql
+GOLD_SQL = ONTOLOGY.parent / "sql" / "gold"
+
+
+@pytest.mark.parametrize("file, dates", [
+    ("03_customer_rfm.sql", {"start_date": "analysis_start_date", "as_of_date": "as_of_date"}),
+    ("04_dim_sellers.sql", {"start_date": "analysis_start_date"}),
+])
+def test_gold_sql_uses_reference_dates(file, dates):
+    sql = (GOLD_SQL / file).read_text(encoding="utf-8")
+    for alias, date_id in dates.items():
+        assert f"DATE '{REFERENCE_DATES[date_id]}' AS {alias}" in sql
+
+
+def test_first_order_late_matches_late_delivery_rule(con):
+    mismatched = con.execute(
+        "SELECT COUNT(*) FROM gold.dim_customers d JOIN ("
+        f" SELECT customer_unique_id, {RULES['late_delivery']['condition']} AS late"
+        " FROM gold.fact_orders"
+        " QUALIFY ROW_NUMBER() OVER (PARTITION BY customer_unique_id"
+        " ORDER BY order_purchase_timestamp, order_id) = 1"
+        ") f USING (customer_unique_id)"
+        " WHERE d.first_order_late IS DISTINCT FROM f.late"
+    ).fetchone()[0]
+    assert mismatched == 0
 
 
 def test_observation_end_date_is_last_purchase_date(con):

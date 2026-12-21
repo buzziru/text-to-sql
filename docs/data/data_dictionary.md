@@ -20,6 +20,7 @@
 | [`gold.fact_orders`](#goldfact_orders) | 배송 완료 주문 | `order_id` | `order_id` → orders |
 | [`gold.dim_customers`](#golddim_customers) | 배송 완료 주문이 있는 고객 | `customer_unique_id` | `customer_unique_id` → fact_orders |
 | [`gold.customer_rfm`](#goldcustomer_rfm) | 2017년 이후 첫 구매한 고객의 RFM 점수와 세그먼트 | `customer_unique_id` | `customer_unique_id` → dim_customers |
+| [`gold.dim_sellers`](#golddim_sellers) | 2017년 이후 배송 완료 주문에서 판 판매자 | `seller_id` | `seller_id` → sellers |
 
 쿼리할 때 틀리기 쉬운 점:
 
@@ -199,6 +200,8 @@ NULL은 비교할 값이 없다는 뜻이다. 시각 비교는 한쪽 시각이 
 | `product_amount` | DECIMAL(38,2) | | 상품 가격의 합 |
 | `freight_amount` | DECIMAL(38,2) | | 배송비의 합 |
 | `order_total_amount` | DECIMAL(38,2) | | 상품 가격과 배송비의 합. 결제 금액과 다를 수 있다 |
+| `review_score` | DOUBLE | 있음 | 리뷰 점수. 리뷰가 둘 이상이면 평균이라 정수가 아닐 수 있다 |
+| `uses_credit_card` | BOOLEAN | 있음 | 신용카드로 결제한 적이 있는지. 결제 기록이 없으면 NULL |
 
 ### gold.dim_customers
 
@@ -214,6 +217,9 @@ NULL은 비교할 값이 없다는 뜻이다. 시각 비교는 한쪽 시각이 
 | `order_count` | BIGINT | | 주문 수 |
 | `product_amount_sum` | DECIMAL(38,2) | | `product_amount`의 합 |
 | `order_total_amount_sum` | DECIMAL(38,2) | | `order_total_amount`의 합 |
+| `second_purchase_at` | TIMESTAMP | 있음 | 첫 주문 날짜 다음 날 이후의 첫 주문 시각. 재구매하지 않았으면 NULL |
+| `first_order_late` | BOOLEAN | 있음 | 첫 주문이 배송 예정일보다 늦게 왔는지. 첫 주문일에 주문이 여럿이면 가장 이른 주문 |
+| `first_order_review_score` | DOUBLE | 있음 | 첫 주문의 리뷰 점수 |
 
 ### gold.customer_rfm
 
@@ -238,3 +244,14 @@ NULL은 비교할 값이 없다는 뜻이다. 시각 비교는 한쪽 시각이 
 | `핵심` | 2, 3 | 2 | 2, 3 |
 | `소액 재구매` | 2, 3 | 2 | 1 |
 | `이탈` | 1 | 전체 | 전체 |
+
+### gold.dim_sellers
+
+2017-01-01 이후 배송 완료 주문에서 상품을 판 판매자만 있다.
+
+| 컬럼 | 타입 | NULL | 의미 |
+| --- | --- | --- | --- |
+| `seller_id` | VARCHAR | | 판매자 식별자 |
+| `product_amount` | DECIMAL(38,2) | | 판 상품 가격의 합 |
+| `revenue_decile` | BIGINT | | 매출 십분위. 1이 매출 상위 10% |
+| `longest_streak_month_count` | BIGINT | | 판매 실적이 끊기지 않고 이어진 가장 긴 개월 수 |
