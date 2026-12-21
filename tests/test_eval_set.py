@@ -7,7 +7,7 @@ from pathlib import Path
 import duckdb
 import pytest
 import yaml
-from test_ir import missing_ids, parse_needs
+from test_ir import NO_MISMATCH, needs_mismatch
 from test_ontology import METRICS, metric_sql
 
 from text_to_sql.config import DB_PATH
@@ -96,7 +96,7 @@ def test_gold_matches_kind(row):
 
 @pytest.mark.parametrize("row", ROWS, ids=[row["id"] for row in ROWS])
 def test_needs_list_exactly_the_missing_ids(row):
-    assert missing_ids([IR.model_validate(ir) for ir in row["ir"]]) == parse_needs(row["needs"])
+    assert needs_mismatch([IR.model_validate(ir) for ir in row["ir"]], row["needs"]) == NO_MISMATCH
 
 
 @pytest.mark.parametrize("row", ROWS, ids=[row["id"] for row in ROWS])

@@ -62,50 +62,66 @@ def test_database_matches_sql(con):
         assert differences == 0, f"{table}: build를 다시 실행해야 한다"
 
 
-@pytest.mark.parametrize(
-    ("file", "old", "new", "check"),
-    [
-        (
-            "09_customers.sql",
-            "ALTER TABLE silver.customers ADD PRIMARY KEY (customer_id);",
-            "",
-            "primary_key",
-        ),
-        (
-            "08_city_corrections.sql",
-            "'sao paulo'",
-            "'são paulo'",
-            "unapplied_city_correction",
-        ),
-        (
-            "01_orders.sql",
-            "FROM bronze.orders",
-            "FROM bronze.orders"
-            " WHERE order_id <> (SELECT MIN(order_id) FROM bronze.order_items)",
-            "foreign_key",
-        ),
-        ("02_order_items.sql", "CAST(price", "CAST(-price", "negative_amount"),
-        (
-            "07_category_translation.sql",
-            "'portateis_cozinha_e_preparadores_de_alimentos'",
-            "'portateis_cozinha'",
-            "missing_category_translation",
-        ),
-        (
-            "07_category_translation.sql",
-            "'portateis_cozinha_e_preparadores_de_alimentos'",
-            "'perfumaria'",
-            "duplicate_category_translation",
-        ),
-        (
-            "01_orders.sql",
-            "SELECT *",
-            "SELECT * REPLACE ("
-            "order_approved_at - INTERVAL 1 YEAR AS order_approved_at)",
-            "purchase_after_approval",
-        ),
-    ],
-)
+def first(column, table):
+    return f"IF({column} = (SELECT MIN({column}) FROM bronze.{table}), 'missing', {column}) AS {column}"
+
+
+VIOLATIONS = [
+    (
+        "09_customers.sql",
+        "FROM bronze.customers c",
+        "FROM (FROM bronze.customers"
+        " WHERE customer_id <> (SELECT MIN(customer_id) FROM bronze.orders"
+        " WHERE order_status <> 'delivered')) c",
+        "foreign_key",
+    ),
+    ("02_order_items.sql", "    order_id,", f"    {first('order_id', 'order_items')},", "foreign_key"),
+    ("02_order_items.sql", "    product_id,", f"    {first('product_id', 'order_items')},", "foreign_key"),
+    ("02_order_items.sql", "    seller_id,", f"    {first('seller_id', 'order_items')},", "foreign_key"),
+    ("03_order_payments.sql", "    order_id,", f"    {first('order_id', 'order_payments')},", "foreign_key"),
+    ("04_order_reviews.sql", "    order_id,", f"    {first('order_id', 'order_reviews')},", "foreign_key"),
+    ("02_order_items.sql", "CAST(price", "CAST(-price", "negative_amount"),
+    ("02_order_items.sql", "CAST(freight_value", "CAST(-freight_value", "negative_amount"),
+    ("03_order_payments.sql", "CAST(payment_value", "CAST(-payment_value", "negative_amount"),
+    (
+        "09_customers.sql",
+        "ALTER TABLE silver.customers ADD PRIMARY KEY (customer_id);",
+        "",
+        "primary_key",
+    ),
+    (
+        "08_city_corrections.sql",
+        "'sao paulo'",
+        "'são paulo'",
+        "unapplied_city_correction",
+    ),
+    (
+        "07_category_translation.sql",
+        "'portateis_cozinha_e_preparadores_de_alimentos'",
+        "'portateis_cozinha'",
+        "missing_category_translation",
+    ),
+    (
+        "07_category_translation.sql",
+        "'portateis_cozinha_e_preparadores_de_alimentos'",
+        "'perfumaria'",
+        "duplicate_category_translation",
+    ),
+    (
+        "01_orders.sql",
+        "SELECT *",
+        "SELECT * REPLACE ("
+        "order_approved_at - INTERVAL 1 YEAR AS order_approved_at)",
+        "purchase_after_approval",
+    ),
+]
+
+
+def test_every_check_has_a_violation():
+    assert {check for *_, check in VIOLATIONS} == {p.stem for p in (SQL_DIR / "checks").glob("*.sql")}
+
+
+@pytest.mark.parametrize(("file", "old", "new", "check"), VIOLATIONS)
 def test_failed_check_rolls_back(con, sql_dir, file, old, new, check):
     con.execute("CREATE TABLE silver.orders AS SELECT 1 AS previous")
     replace(sql_dir / "silver" / file, old, new)
