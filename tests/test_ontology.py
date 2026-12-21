@@ -227,15 +227,41 @@ GOLD_SQL = ONTOLOGY.parent / "sql" / "gold"
 
 
 GOLD_DATE_ALIASES = {"start_date": "analysis_start_date", "as_of_date": "as_of_date"}
+GOLD_FILE_DATE_ALIASES = {
+    "03_customer_rfm.sql": {"start_date", "as_of_date"},
+    "04_dim_sellers.sql": {"start_date"},
+}
+
+
+def gold_date_problems(files):
+    problems = []
+    for name, sql in files.items():
+        named = re.findall(r"DATE '(\d{4}-\d{2}-\d{2})' AS (\w+)", sql)
+        if len(named) != len(re.findall(r"'\d{4}-\d{2}-\d{2}'", sql)):
+            problems.append(f"{name}: 날짜 리터럴은 기준일 별칭으로만 쓴다")
+        if {alias for _, alias in named} != GOLD_FILE_DATE_ALIASES.get(name, set()):
+            problems.append(f"{name}: 기준일 별칭이 기대와 다르다")
+        for value, alias in named:
+            if value != str(REFERENCE_DATES[GOLD_DATE_ALIASES[alias]]):
+                problems.append(f"{name}: {alias}={value}")
+    return problems
 
 
 def test_gold_sql_dates_are_reference_dates():
-    sql = "\n".join(path.read_text(encoding="utf-8") for path in sorted(GOLD_SQL.glob("*.sql")))
-    named = re.findall(r"DATE '(\d{4}-\d{2}-\d{2})' AS (\w+)", sql)
-    assert len(named) == len(re.findall(r"'\d{4}-\d{2}-\d{2}'", sql)), "날짜 리터럴은 기준일 별칭으로만 쓴다"
-    assert {alias for _, alias in named} == GOLD_DATE_ALIASES.keys()
-    for value, alias in named:
-        assert value == str(REFERENCE_DATES[GOLD_DATE_ALIASES[alias]]), f"{alias}: {value}"
+    files = {path.name: path.read_text(encoding="utf-8") for path in sorted(GOLD_SQL.glob("*.sql"))}
+    assert gold_date_problems(files) == []
+
+
+def test_gold_date_check_finds_violations_per_file():
+    start = f"DATE '{REFERENCE_DATES['analysis_start_date']}' AS start_date"
+    as_of = f"DATE '{REFERENCE_DATES['as_of_date']}' AS as_of_date"
+    assert gold_date_problems({"03_customer_rfm.sql": f"{start}, {as_of}", "04_dim_sellers.sql": start}) == []
+    assert gold_date_problems({"03_customer_rfm.sql": f"{start}, {as_of}", "04_dim_sellers.sql": "SELECT 1"}) == [
+        "04_dim_sellers.sql: 기준일 별칭이 기대와 다르다"]
+    assert gold_date_problems({"04_dim_sellers.sql": "DATE '2000-01-01' AS start_date"}) == [
+        "04_dim_sellers.sql: start_date=2000-01-01"]
+    assert gold_date_problems({"01_fact_orders.sql": "WHERE d > '2017-01-01'"}) == [
+        "01_fact_orders.sql: 날짜 리터럴은 기준일 별칭으로만 쓴다"]
 
 
 def test_first_order_late_matches_late_delivery_rule(con):
