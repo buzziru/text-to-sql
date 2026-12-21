@@ -45,7 +45,7 @@ def test_gold_matches_kind(row):
     if row["difficulty"] == COMPOSITE:
         assert not row["ir"]
     else:
-        assert row["ir"]
+        assert len(row["ir"]) == len(row["sql"])
 
 
 @pytest.mark.parametrize("row", ROWS, ids=[row["id"] for row in ROWS])
