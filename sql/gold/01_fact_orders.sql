@@ -7,7 +7,8 @@ WITH order_amounts AS (
         c.customer_state,
         c.customer_city,
         o.order_purchase_timestamp,
-
+        o.order_delivered_customer_date,
+        o.order_estimated_delivery_date,
         SUM(oi.price) AS product_amount,
         SUM(oi.freight_value) AS freight_amount,
         SUM(oi.price) + SUM(oi.freight_value) AS order_total_amount
@@ -27,7 +28,9 @@ WITH order_amounts AS (
         c.customer_unique_id,
         c.customer_state,
         c.customer_city,
-        o.order_purchase_timestamp
+        o.order_purchase_timestamp,
+        o.order_delivered_customer_date,
+        o.order_estimated_delivery_date
 )
 
 SELECT *
