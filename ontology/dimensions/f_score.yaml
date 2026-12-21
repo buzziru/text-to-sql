@@ -1,0 +1,19 @@
+id: f_score
+
+name: F Score
+
+aliases:
+  - F 점수
+  - 빈도 점수
+
+description: >
+  RFM의 빈도 점수(1에서 2까지).
+  2017-01-01 이후에 첫 주문한 고객만 값이 있다.
+
+source:
+  concept: customer
+  attribute: f_score
+
+data_type: number
+
+null_label: RFM 대상 아님

@@ -1,0 +1,20 @@
+id: rfm_monetary
+
+name: RFM Monetary
+
+aliases:
+  - 구매일당 상품 금액
+  - 하루 구매 금액
+  - RFM M 값
+
+description: >
+  고객이 주문한 날 하루에 쓴 평균 상품 금액. 배송비를 넣지 않고 주문한 날짜 수로 나눈다.
+  2017-01-01 이후에 첫 주문한 고객만 값이 있다.
+
+source:
+  concept: customer
+  attribute: rfm_monetary
+
+data_type: number
+
+null_label: RFM 대상 아님

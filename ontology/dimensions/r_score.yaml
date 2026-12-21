@@ -1,0 +1,19 @@
+id: r_score
+
+name: R Score
+
+aliases:
+  - R 점수
+  - 최근성 점수
+
+description: >
+  RFM의 최근성 점수(1에서 3까지).
+  2017-01-01 이후에 첫 주문한 고객만 값이 있다.
+
+source:
+  concept: customer
+  attribute: r_score
+
+data_type: number
+
+null_label: RFM 대상 아님
