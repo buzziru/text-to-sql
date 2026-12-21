@@ -1,10 +1,12 @@
 import json
 import math
+import re
 from collections import defaultdict
 from pathlib import Path
 
 import duckdb
 import pytest
+import yaml
 from test_ir import KNOWN, referenced_ids
 from test_ontology import METRICS, metric_sql
 
@@ -19,6 +21,20 @@ SETS = {
 ROWS = [row for rows in SETS.values() for row in rows]
 PAIRS = [(row["id"], i, ir, row["sql"][i]) for row in ROWS for i, ir in enumerate(row["ir"])]
 ADDITIVE = {"SUM", "COUNT"}
+ONTOLOGY = Path(__file__).resolve().parent.parent / "ontology"
+
+
+def source_tables(node):
+    if isinstance(node, dict):
+        found = {node["table"]} if isinstance(node.get("table"), str) else set()
+        return found.union(*(source_tables(v) for v in node.values()))
+    if isinstance(node, list):
+        return set().union(*(source_tables(v) for v in node))
+    return set()
+
+
+ONTOLOGY_TABLES = set().union(*(source_tables(yaml.safe_load(p.read_text(encoding="utf-8")))
+                                for p in ONTOLOGY.rglob("*.yaml")))
 
 
 @pytest.fixture(scope="module")
@@ -90,6 +106,12 @@ def test_needs_list_exactly_the_missing_ids(row):
 def test_gold_sql_runs(row, con):
     for sql in row["sql"]:
         con.sql(sql).fetchall()
+
+
+@pytest.mark.parametrize("row", ROWS, ids=[row["id"] for row in ROWS])
+def test_gold_sql_reads_ontology_sources(row):
+    used = {t for sql in row["sql"] for t in re.findall(r"\b(?:bronze|silver|gold)\.\w+", sql)}
+    assert used <= ONTOLOGY_TABLES
 
 
 @pytest.mark.parametrize("pair", PAIRS, ids=[f"{p[0]}-{p[1]}" for p in PAIRS])
