@@ -3,7 +3,7 @@ id: overpaid_order
 name: Overpaid Order
 
 description: >
-  고객이 결제한 금액(payment_amount)이 주문 금액(order_total_amount)보다 큰 주문.
+  고객이 결제한 금액(payment_amount)이 주문 금액(order_total_amount)보다 0.01헤알 넘게 큰 주문. 그 이하의 차이는 반올림 차이로 본다. 결제나 주문 상품 기록이 없는 주문은 판정하지 않는다.
 
 condition: >
   payment_amount_exceeds_order

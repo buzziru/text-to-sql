@@ -11,6 +11,3 @@ condition: >
 scope:
   concept: customer
   table: gold.dim_customers
-
-applies_when:
-  rule: valid_order
