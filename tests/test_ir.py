@@ -15,6 +15,7 @@ from text_to_sql.ir import (
     SegmentFilter,
     TimeRangeFilter,
 )
+from text_to_sql.ir_forms import BASIC, ir_forms
 
 ROOT = Path(__file__).resolve().parent.parent
 QUESTIONS = ROOT / "docs" / "ir_questions.md"
@@ -317,3 +318,22 @@ def test_needs_lists_only_missing_ids(example):
     needs = [tuple(item.split(":", 1)) for item in example["needs"]]
     defined = [f"{kind}:{name}" for kind, name in needs if name in KNOWN[kind]]
     assert not defined, f"온톨로지에 이미 있는 id가 needs에 남았다: {defined}"
+
+
+def listed_forms():
+    section = QUESTIONS.read_text(encoding="utf-8").split("## 2.")[1].split("## 3.")[0]
+    listed = {}
+    for form, questions in re.findall(r"^\| ([^|]+?) \| (Q[^|]+?) \|", section, flags=re.MULTILINE):
+        for part in questions.split(", "):
+            first, _, last = part.partition("~")
+            start = int(first[1:])
+            for n in range(start, int(last[1:] if last else start) + 1):
+                listed.setdefault(f"Q{n:02d}", set()).add(form)
+    return listed
+
+
+def test_ir_forms_match_section_2():
+    listed = listed_forms()
+    for example in EXAMPLES:
+        forms = ir_forms(IR.model_validate(example["ir"])) - {BASIC}
+        assert forms == listed.get(example["id"], set()), example["id"]
