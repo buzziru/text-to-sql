@@ -2,6 +2,7 @@
 
 - 원천은 `source.table`(`<스키마>.<테이블>`)과 `source.column`으로 적는다. 지표의 식이 컬럼을 둘 이상 쓰면 `source.column`을 목록으로 적는다. 어느 스키마를 원천으로 삼는지는 `docs/plan.md`의 데이터 절을 따른다.
 - 설명과 별칭은 한국어로 쓴다.
+- 설명(`description`)에는 구조 필드(`condition`, `applies_when`, `default_filters`, `expression`, `numerator`, `denominator`, `labels`)와 원천 SQL이 정한 사실을 다시 적지 않는다. 그것만으로 드러나지 않는 점(잘못 읽기 쉬운 점, 흔한 뜻과 다른 점)만 쓴다. 쓸 것이 없으면 설명을 두지 않는다.
 - `id`는 snake_case(`order_customer`)다. 관계와 규칙은 파일 이름이 아니라 이 `id`로 서로를 가리킨다.
 
 | 폴더 | 내용 | 주요 키 |

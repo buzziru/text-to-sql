@@ -5,9 +5,6 @@ metrics:
       - 판매 상품 수
       - 주문 상품 수
 
-    description: >
-      배송 완료된 주문에 포함된 상품 항목의 수.
-
     aggregation: COUNT
 
     expression: >

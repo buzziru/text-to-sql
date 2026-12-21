@@ -2,10 +2,6 @@ id: late_delivery
 
 name: Late Delivery
 
-description: >
-  고객에게 배송된 날짜가 배송 예정일보다 늦은 주문을 배송 지연으로 본다.
-  예정일 당일에 도착한 주문은 지연이 아니다.
-
 condition: >
   CAST(order_delivered_customer_date AS DATE) > CAST(order_estimated_delivery_date AS DATE)
 

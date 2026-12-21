@@ -24,3 +24,4 @@
 | 2026-12-21 | 보완 | workflow | `.claude/rules/workflow.md`, `docs/plan.md` | 온톨로지 YAML을 사용자 파일에서 빼고, 정의는 대화로 정해 Claude가 쓰고 사용자가 확인하게 함 | 기본 분석이 끝나 온톨로지 작업을 사용자와 Claude가 함께 하기로 함 | 장치 없음: 문서 규칙 | 요청: 2026-12-21 |
 | 2026-12-21 | 보완 | domain-fact | `ontology/CLAUDE.md` | 지표는 다른 언급이 없으면 배송 완료 주문만 센다고 적음 | 지표마다 `valid_order`를 붙였지만 기본값이라는 규칙이 없었음 | 장치 없음: 문서 규칙 | 요청: 2026-12-21 |
 | 2026-12-21 | 보완 | boundary | `.claude/rules/docs.md` | Claude와 에이전트는 데이터 사전을 작업 근거로 읽지 않고 갱신만 한다고 적음 | 데이터 사전은 사용자가 쿼리를 쓸 때 보는 문서인데 PR 전 검토가 판정 근거로 썼음 | 장치 없음: 문서 규칙 | 요청: 2026-12-21 |
+| 2026-12-21 | 보완 | quality | `ontology/CLAUDE.md`, `.claude/rubrics/code.md`, `tests/test_ontology.py` | 설명에 구조 필드와 원천 SQL이 정한 사실을 다시 적지 않는 규칙, 루브릭 R3, 날짜·규칙 조건 사본을 잡는 테스트를 더함 | #8 평가와 검토가 라운드마다 다른 파일에서 같은 사본 지적을 냈음 | tests/test_ontology.py | 요청: 2026-12-21 |

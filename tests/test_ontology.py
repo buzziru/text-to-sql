@@ -1,3 +1,4 @@
+import re
 from pathlib import Path
 
 import duckdb
@@ -217,3 +218,26 @@ def test_rfm_sql_uses_reference_dates():
 def test_observation_end_date_is_last_purchase_date(con):
     last = con.execute("SELECT MAX(order_purchase_timestamp)::DATE FROM gold.fact_orders").fetchone()[0]
     assert REFERENCE_DATES["observation_end_date"] == last
+
+
+def descriptions(node):
+    if isinstance(node, dict):
+        for key, value in node.items():
+            if key == "description":
+                yield " ".join(str(value).split())
+            else:
+                yield from descriptions(value)
+    elif isinstance(node, list):
+        for value in node:
+            yield from descriptions(value)
+
+
+DESCRIBED_FILES = [p for p in sorted(ONTOLOGY.rglob("*.yaml")) if p.name != "ontology.yaml"]
+
+
+@pytest.mark.parametrize("path", DESCRIBED_FILES, ids=[p.stem for p in DESCRIBED_FILES])
+def test_descriptions_do_not_copy_canonical_facts(path):
+    conditions = [" ".join(rule["condition"].split()) for rule in RULES.values()]
+    for text in descriptions(yaml.safe_load(path.read_text(encoding="utf-8"))):
+        assert not re.search(r"\d{4}-\d{2}-\d{2}", text), f"날짜는 reference_dates의 id로 가리킨다: {text}"
+        assert not any(condition in text for condition in conditions), f"규칙 condition을 다시 적었다: {text}"

@@ -3,8 +3,7 @@ id: delivery_date_recorded
 name: Delivery Date Recorded
 
 description: >
-  고객에게 배송된 시각이 기록된 주문. 배송 지연을 판정할 수 있는 주문이다.
-  배송 완료인데 배송 시각이 비어 있는 주문은 지연 여부를 판정하지 않는다.
+  배송 지연을 판정할 수 있는 주문이다.
 
 condition: >
   order_delivered_customer_date IS NOT NULL
