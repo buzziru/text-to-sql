@@ -3,13 +3,14 @@ id: last_purchase_date
 name: Last Purchase Date
 
 aliases:
-  - 마지막 구매일
-  - 최종 구매일
-  - 마지막 주문일
-  - 최종 주문일
+  - 마지막 구매 시점
+  - 최종 구매 시점
+  - 마지막 주문 시점
+  - 최종 주문 시점
 
 description: >
   고객마다 하나인 값이다. 주문마다 다른 구매 시점(purchase_date)과 다르다.
+  마지막 구매일은 day grain, 마지막 구매월은 month grain으로 고른 값이다.
 
 source:
   concept: customer

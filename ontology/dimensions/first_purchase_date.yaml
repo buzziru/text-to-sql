@@ -3,13 +3,13 @@ id: first_purchase_date
 name: First Purchase Date
 
 aliases:
-  - 첫 구매일
-  - 첫 구매 월
-  - 첫 주문일
-  - 첫 주문 월
+  - 첫 구매 시점
+  - 첫 주문 시점
 
 description: >
   고객마다 하나인 값이다. 주문마다 다른 구매 시점(purchase_date)과 다르다.
+  첫 구매일은 day grain, 첫 구매월은 month grain으로 고른 값이다. month grain은 첫 구매 시각을 그 달 1일로 자르므로,
+  첫 구매일과 첫 구매월은 같은 차원에서 grain만 다른 서로 다른 값이다.
 
 source:
   concept: customer
