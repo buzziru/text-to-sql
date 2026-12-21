@@ -1,0 +1,18 @@
+id: late_delivery_status
+
+name: Late Delivery Status
+
+aliases:
+  - 배송 지연 여부
+  - 지연 여부
+
+source:
+  rule: late_delivery
+
+data_type: string
+
+labels:
+  true: 지연
+  false: 정시 도착
+
+null_label: 배송일 미기록

@@ -1,0 +1,16 @@
+id: rfm_monetary
+
+name: RFM Monetary
+
+aliases:
+  - 구매일당 상품 금액
+  - 하루 구매 금액
+  - RFM M 값
+
+source:
+  concept: customer
+  attribute: rfm_monetary
+
+data_type: number
+
+null_label: RFM 대상 아님

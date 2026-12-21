@@ -1,0 +1,17 @@
+id: customer_purchase_type
+
+name: Customer Purchase Type
+
+aliases:
+  - 재구매 여부
+  - 구매 유형
+  - 재구매 고객과 1회 구매 고객
+
+source:
+  rule: repeat_customer
+
+data_type: string
+
+labels:
+  true: 재구매 고객
+  false: 1회 구매 고객

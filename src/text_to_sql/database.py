@@ -2,8 +2,8 @@ import duckdb
 from text_to_sql.config import DB_PATH
 
 
-def conn_db(db_path=DB_PATH):
-    return duckdb.connect(str(db_path))
+def conn_db(db_path=DB_PATH, read_only=True):
+    return duckdb.connect(str(db_path), read_only=read_only)
 
 
 def execute(con, sql: str):

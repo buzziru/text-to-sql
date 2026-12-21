@@ -103,11 +103,19 @@ def test_relationship(item, con, columns):
     assert current == item["target"]
 
 
+RULE_SUBQUERIES = {
+    "order": "order_id IN (SELECT order_id FROM silver.orders WHERE {})",
+    "customer": "customer_unique_id IN (SELECT customer_unique_id FROM gold.fact_orders"
+                " GROUP BY customer_unique_id HAVING {})",
+}
+
+
 def metric_sql(item):
     sql = f"SELECT {item['expression']} FROM {item['source']['table']}"
-    if item["default_filters"]:
-        conditions = [RULES[f["rule"]]["condition"] for f in item["default_filters"]]
-        sql += " JOIN silver.orders USING (order_id) WHERE " + " AND ".join(conditions)
+    rules = [RULES[f["rule"]] for f in item["default_filters"]]
+    if rules:
+        conditions = [RULE_SUBQUERIES[r["scope"]["concept"]].format(r["condition"]) for r in rules]
+        sql += " WHERE " + " AND ".join(conditions)
     return sql
 
 
@@ -132,7 +140,11 @@ def test_ratio_metric(item):
 @each(DIMENSIONS)
 def test_dimension(item):
     source = item["source"]
-    assert source["attribute"] in attributes(source["concept"])
+    if "rule" in source:
+        assert source["rule"] in RULES
+        assert set(item["labels"]) == {True, False}
+    else:
+        assert source["attribute"] in attributes(source["concept"])
     assert {n["metric"] for n in item.get("result_notes", [])} <= METRICS.keys()
     assert set(item.get("group_with", [])) <= DIMENSIONS.keys()
 
@@ -140,6 +152,8 @@ def test_dimension(item):
 @each(RULES)
 def test_business_rule(item):
     assert item["scope"]["concept"] in CONCEPTS
+    if "applies_when" in item:
+        assert item["applies_when"]["rule"] in RULES
 
 
 @each(CONSTRAINTS)
@@ -178,7 +192,7 @@ def test_repeat_customer_condition(con):
 @pytest.mark.parametrize("metric, column", [
     ("product_revenue", "product_amount"),
     ("freight_amount", "freight_amount"),
-    ("customer_spend", "order_total_amount"),
+    ("order_total_amount", "order_total_amount"),
 ])
 def test_item_amounts_match_fact_orders(con, metric, column):
     item_level, order_level = con.execute(
@@ -186,3 +200,20 @@ def test_item_amounts_match_fact_orders(con, metric, column):
         f" (SELECT SUM({column}) FROM gold.fact_orders)"
     ).fetchone()
     assert item_level == order_level
+
+
+REFERENCE_DATES = {
+    item["id"]: item["value"]
+    for item in yaml.safe_load((ONTOLOGY / "ontology.yaml").read_text(encoding="utf-8"))["reference_dates"]
+}
+
+
+def test_rfm_sql_uses_reference_dates():
+    sql = (ONTOLOGY.parent / "sql" / "gold" / "03_customer_rfm.sql").read_text(encoding="utf-8")
+    assert f"DATE '{REFERENCE_DATES['analysis_start_date']}' AS start_date" in sql
+    assert f"DATE '{REFERENCE_DATES['as_of_date']}' AS as_of_date" in sql
+
+
+def test_observation_end_date_is_last_purchase_date(con):
+    last = con.execute("SELECT MAX(order_purchase_timestamp)::DATE FROM gold.fact_orders").fetchone()[0]
+    assert REFERENCE_DATES["observation_end_date"] == last

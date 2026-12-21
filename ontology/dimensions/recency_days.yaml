@@ -1,0 +1,16 @@
+id: recency_days
+
+name: Recency Days
+
+aliases:
+  - 마지막 구매 후 경과일
+  - 최근 구매 후 일수
+  - 마지막 구매 뒤 일수
+
+source:
+  concept: customer
+  attribute: recency_days
+
+data_type: number
+
+null_label: RFM 대상 아님

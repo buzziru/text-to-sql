@@ -9,12 +9,12 @@
 | `concepts/` | 개념(엔티티) | `id`, `aliases`, `identity.attribute`, `attributes[].source`, `data_type` |
 | `relationships/` | 개념 사이 관계. 파일 하나에 관계 하나 | `source`, `target`, `type`(`one_to_many` 등), `mapping` |
 | `metrics/` | 지표 | `aggregation`, `expression`, `grain`, `source`, `default_filters`. 비율 지표는 `aggregation: RATIO`, `numerator`, `denominator` |
-| `dimensions/` | 차원(IR의 `dimensions`가 가리키는 값) | `source.concept`, `source.attribute`, `time_grains`, `group_with`, `null_label`, `result_notes` |
-| `business_rules/` | 업무 규칙 | `condition`, `scope.concept`. 위반을 검사하는 규칙에는 `severity` |
+| `dimensions/` | 차원(IR의 `dimensions`가 가리키는 값) | `source.concept`, `source.attribute`, `time_grains`, `group_with`, `null_label`, `result_notes`. 규칙의 판정을 값으로 쓰는 차원은 `source.rule`과 `labels`(`true`, `false`) |
+| `business_rules/` | 업무 규칙 | `condition`, `scope.concept`, `applies_when.rule`(이 규칙을 적용하기 전에 걸러 둘 규칙). 위반을 검사하는 규칙에는 `severity` |
 | `constraints/` | 개념별 제약 | `constraints[]`, `conditions`, `applies_when.rule`, `required_relationships` |
 | `domain_knowledges/` | 도메인 사실(브라질 CEP 등) | `facts[]` |
 | `glossary.yaml` | 여러 뜻으로 읽혀 별칭에 넣지 않고 되물을 말. `metric`이 없는 선택지는 아직 지표가 없는 뜻 | `ambiguous_terms[]` |
-| `ontology.yaml` | 아직 비어 있음 | |
+| `ontology.yaml` | 분석에 쓰는 날짜. 다른 파일의 설명에는 날짜 대신 이 `id`를 적는다 | `reference_dates[]`의 `id`, `value` |
 
 관계의 `mapping`은 두 형태다. 직접 조인은 `mapping.source`와 `mapping.target`에 테이블과 컬럼을 적는다. 다른 관계를 거치는 조인은 `mapping.via`에 관계 `id` 목록을 적는다.
 
@@ -23,6 +23,7 @@
 - `grain`은 지표의 원천 한 행이 나타내는 단위다. 결과 표의 단위는 질문이 고른 차원이 정한다. 지표는 `grain`의 개념에서 시작해 중복 없이 이어지는 차원으로 나눈다. 이어질 때 행이 늘어나는 차원(주문 단위 지표와 상품 카테고리)으로는 합계(`SUM`) 지표를 나누지 못한다. 중복 없이 세는 지표(`COUNT_DISTINCT`)와 평균은 `grain`의 한 건을 차원 값마다 한 번만 반영해 나눈다. 개수 지표에는 차원별 합이 전체보다 클 수 있다고 `result_notes`에 적는다.
 - 지표의 원천 테이블은 `grain.attribute`와 이름이 같은 컬럼으로 그 개념에 조인한다.
 - 비율 지표의 `numerator`와 `denominator`에는 지표 `id`를 적는다. 분자와 분모를 각각 집계한 뒤 나누며, 둘 다 나눌 수 있는 차원으로만 나눈다.
+- 지표는 다른 언급이 없으면 배송 완료 주문만 센다.
 - `default_filters`에는 조건을 다시 쓰지 않고 업무 규칙의 `id`를 `rule`로 적는다. 원천 테이블이 이미 그 조건으로 걸러져 있으면 비워 둔다.
 - `default_filters`나 고객 분류에 쓰는 규칙의 `condition`은 원천 컬럼 이름으로 쓴 SQL 조건이다.
 - `group_with`에는 늘 함께 나눠야 하는 차원의 `id`를 적는다. 이 차원은 컴파일러가 붙이고, IR에는 질문이 말한 차원만 적는다.

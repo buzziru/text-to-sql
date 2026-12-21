@@ -310,3 +310,10 @@ def test_json_schema_builds():
     """LLM 어댑터가 출력 스키마로 넘길 JSON 스키마를 만들 수 있어야 한다."""
     schema = IR.model_json_schema()
     assert {"MetricFilter", "Change", "DimensionRef"} <= schema["$defs"].keys()
+
+
+@pytest.mark.parametrize("example", EXAMPLES, ids=[e["id"] for e in EXAMPLES])
+def test_needs_lists_only_missing_ids(example):
+    needs = [tuple(item.split(":", 1)) for item in example["needs"]]
+    defined = [f"{kind}:{name}" for kind, name in needs if name in KNOWN[kind]]
+    assert not defined, f"온톨로지에 이미 있는 id가 needs에 남았다: {defined}"

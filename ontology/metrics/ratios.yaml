@@ -10,13 +10,15 @@ metrics:
     numerator: product_revenue
     denominator: order_count
 
-  - id: average_order_spend
-    name: Average Order Spend
+  - id: order_total_per_order
+    name: Order Total Per Order
     aliases:
+      - 주문당 평균 주문 금액
+      - 주문당 평균 구매 금액
       - 주문당 평균 지출
-    description: 주문 한 건의 평균 고객 지출.
+    description: 주문 한 건의 평균 주문 금액(상품 가격과 배송비의 합).
     aggregation: RATIO
-    numerator: customer_spend
+    numerator: order_total_amount
     denominator: order_count
 
   - id: freight_per_order
@@ -46,13 +48,15 @@ metrics:
     numerator: product_revenue
     denominator: customer_count
 
-  - id: spend_per_customer
-    name: Spend Per Customer
+  - id: order_total_per_customer
+    name: Order Total Per Customer
     aliases:
+      - 고객당 평균 주문 금액
+      - 고객당 평균 구매 금액
       - 고객당 평균 지출
-    description: 고객 한 명의 평균 지출.
+    description: 고객 한 명의 평균 주문 금액(상품 가격과 배송비의 합).
     aggregation: RATIO
-    numerator: customer_spend
+    numerator: order_total_amount
     denominator: customer_count
 
   - id: freight_per_customer
@@ -82,3 +86,23 @@ metrics:
     aggregation: RATIO
     numerator: freight_amount
     denominator: product_revenue
+
+  - id: late_delivery_rate
+    name: Late Delivery Rate
+    aliases:
+      - 배송 지연율
+      - 지연율
+    description: 지연된 주문의 비율.
+    aggregation: RATIO
+    numerator: late_order_count
+    denominator: delivery_recorded_order_count
+
+  - id: repeat_customer_rate
+    name: Repeat Customer Rate
+    aliases:
+      - 재구매율
+      - 재구매 고객 비율
+    description: 고객 가운데 재구매 고객의 비율.
+    aggregation: RATIO
+    numerator: repeat_customer_count
+    denominator: customer_count

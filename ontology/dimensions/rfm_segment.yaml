@@ -1,0 +1,16 @@
+id: rfm_segment
+
+name: RFM Segment
+
+aliases:
+  - RFM 세그먼트
+  - 고객 세그먼트
+  - 고객 등급
+
+source:
+  concept: customer
+  attribute: rfm_segment
+
+data_type: string
+
+null_label: RFM 대상 아님

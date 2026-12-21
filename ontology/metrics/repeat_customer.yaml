@@ -1,0 +1,25 @@
+metrics:
+  - id: repeat_customer_count
+    name: Repeat Customer Count
+    aliases:
+      - 재구매 고객 수
+      - 재구매자 수
+
+    description: >
+      재구매 고객의 수.
+
+    aggregation: COUNT_DISTINCT
+
+    expression: >
+      COUNT(DISTINCT gold.fact_orders.customer_unique_id)
+
+    grain:
+      concept: order
+      attribute: order_id
+
+    source:
+      table: gold.fact_orders
+      column: customer_unique_id
+
+    default_filters:
+      - rule: repeat_customer

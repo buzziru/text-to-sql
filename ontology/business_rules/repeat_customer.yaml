@@ -5,10 +5,12 @@ name: Repeat Customer
 description: >
   서로 다른 날짜에 두 번 이상 주문한 고객을 재구매 고객으로 본다.
   같은 날에만 여러 번 주문한 고객은 1회 구매 고객으로 본다.
-  valid_order를 충족하는 주문만 센다.
 
 condition: >
   COUNT(DISTINCT CAST(order_purchase_timestamp AS DATE)) >= 2
 
 scope:
   concept: customer
+
+applies_when:
+  rule: valid_order

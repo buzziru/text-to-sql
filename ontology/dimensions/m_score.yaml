@@ -1,0 +1,15 @@
+id: m_score
+
+name: M Score
+
+aliases:
+  - M 점수
+  - 금액 점수
+
+source:
+  concept: customer
+  attribute: m_score
+
+data_type: number
+
+null_label: RFM 대상 아님

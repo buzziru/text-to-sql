@@ -1,0 +1,15 @@
+id: f_score
+
+name: F Score
+
+aliases:
+  - F 점수
+  - 빈도 점수
+
+source:
+  concept: customer
+  attribute: f_score
+
+data_type: number
+
+null_label: RFM 대상 아님

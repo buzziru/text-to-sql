@@ -1,0 +1,80 @@
+metrics:
+  - id: late_order_count
+    name: Late Order Count
+    aliases:
+      - 지연 주문 수
+      - 배송 지연 건수
+      - 늦게 도착한 주문 수
+
+    description: >
+      늦게 배송된 주문의 수.
+
+    aggregation: COUNT_DISTINCT
+
+    expression: >
+      COUNT(DISTINCT gold.fact_orders.order_id)
+
+    grain:
+      concept: order
+      attribute: order_id
+
+    source:
+      table: gold.fact_orders
+      column: order_id
+
+    default_filters:
+      - rule: late_delivery
+
+  - id: delivery_recorded_order_count
+    name: Delivery Recorded Order Count
+    aliases:
+      - 배송일 기록 주문 수
+      - 지연 판정 주문 수
+
+    description: >
+      배송 시각이 기록된 주문의 수.
+
+    aggregation: COUNT_DISTINCT
+
+    expression: >
+      COUNT(DISTINCT gold.fact_orders.order_id)
+
+    grain:
+      concept: order
+      attribute: order_id
+
+    source:
+      table: gold.fact_orders
+      column: order_id
+
+    default_filters:
+      - rule: delivery_date_recorded
+
+  - id: average_delay_days
+    name: Average Delay Days
+    aliases:
+      - 평균 지연 일수
+      - 평균 배송 지연 일수
+
+    description: >
+      지연된 주문이 배송 예정일보다 며칠 늦게 도착했는지의 평균.
+
+    aggregation: AVG
+
+    expression: >
+      AVG(DATE_DIFF('day',
+        CAST(gold.fact_orders.order_estimated_delivery_date AS DATE),
+        CAST(gold.fact_orders.order_delivered_customer_date AS DATE)))
+
+    grain:
+      concept: order
+      attribute: order_id
+
+    source:
+      table: gold.fact_orders
+      column:
+        - order_estimated_delivery_date
+        - order_delivered_customer_date
+
+    default_filters:
+      - rule: late_delivery

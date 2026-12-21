@@ -1,0 +1,15 @@
+id: r_score
+
+name: R Score
+
+aliases:
+  - R 점수
+  - 최근성 점수
+
+source:
+  concept: customer
+  attribute: r_score
+
+data_type: number
+
+null_label: RFM 대상 아님

@@ -1,16 +1,21 @@
 metrics:
-  - id: customer_spend
-    name: Customer Spend
+  - id: order_total_amount
+    name: Order Total Amount
     aliases:
-      - 고객 지출
+      - 주문 금액
+      - 주문 총액
+      - 구매 금액
       - 총 구매 금액
+      - 고객 지출
+      - 지출
+      - 쓴 돈
       - 배송비 포함 금액
 
     description: >
       배송 완료된 주문의 상품 가격과 배송비를 더한 금액.
       고객이 상품 가격과 배송비를 모두 낸 것으로 보고, 실제 결제액과의 차이는 반영하지 않는다.
       결제 기록이 없는 주문도 포함한다.
-      실제 결제액은 order_payment_values로 본다.
+      실제 결제액은 payment_amount로 본다.
 
     aggregation: SUM
 
