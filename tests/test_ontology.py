@@ -170,7 +170,10 @@ def test_dimension(item):
 def test_business_rule(item, con):
     assert item["scope"]["concept"] in CONCEPTS
     if "severity" not in item:
-        con.execute(f"SELECT COUNT(*) FROM {item['scope']['table']} WHERE {resolve(item['condition'])}")
+        matched, total = con.execute(
+            f"SELECT COUNT(*) FILTER (WHERE {resolve(item['condition'])}), COUNT(*) FROM {item['scope']['table']}"
+        ).fetchone()
+        assert 0 < matched < total, f"해당 행이 없거나 모든 행이 해당한다: {matched}/{total}"
     if "applies_when" in item:
         assert item["applies_when"]["rule"] in RULES
 
@@ -199,15 +202,6 @@ def test_terms_are_unambiguous():
     assert {o["metric"] for o in options if "metric" in o} <= METRICS.keys()
 
 
-def test_repeat_customer_condition(con):
-    repeat, total = con.execute(
-        "SELECT COUNT(*) FILTER (WHERE is_repeat), COUNT(*) FROM ("
-        f" SELECT {RULES['repeat_customer']['condition']} AS is_repeat"
-        " FROM gold.dim_customers)"
-    ).fetchone()
-    assert 0 < repeat < total
-
-
 @pytest.mark.parametrize("metric, column", [
     ("product_revenue", "product_amount"),
     ("freight_amount", "freight_amount"),
@@ -230,14 +224,10 @@ REFERENCE_DATES = {
 GOLD_SQL = ONTOLOGY.parent / "sql" / "gold"
 
 
-@pytest.mark.parametrize("file, dates", [
-    ("03_customer_rfm.sql", {"start_date": "analysis_start_date", "as_of_date": "as_of_date"}),
-    ("04_dim_sellers.sql", {"start_date": "analysis_start_date"}),
-])
-def test_gold_sql_uses_reference_dates(file, dates):
-    sql = (GOLD_SQL / file).read_text(encoding="utf-8")
-    for alias, date_id in dates.items():
-        assert f"DATE '{REFERENCE_DATES[date_id]}' AS {alias}" in sql
+@pytest.mark.parametrize("path", sorted(GOLD_SQL.glob("*.sql")), ids=lambda p: p.stem)
+def test_gold_sql_dates_are_reference_dates(path):
+    found = set(re.findall(r"'(\d{4}-\d{2}-\d{2})'", path.read_text(encoding="utf-8")))
+    assert found <= {str(value) for value in REFERENCE_DATES.values()}
 
 
 def test_first_order_late_matches_late_delivery_rule(con):

@@ -101,16 +101,18 @@ def test_every_question_has_an_example():
     assert listed == example_ids
 
 
+def parse_needs(needs):
+    return {tuple(item.split(":", 1)) for item in needs}
+
+
+def missing_ids(irs):
+    refs = set().union(*(referenced_ids(ir) for ir in irs))
+    return {(kind, name) for kind, name in refs if name not in KNOWN[kind]}
+
+
 @pytest.mark.parametrize("example", EXAMPLES, ids=[e["id"] for e in EXAMPLES])
-def test_example_follows_schema_and_ontology(example):
-    ir = IR.model_validate(example["ir"])
-    needs = {tuple(item.split(":", 1)) for item in example["needs"]}
-    missing = {
-        (kind, name)
-        for kind, name in referenced_ids(ir)
-        if name not in KNOWN[kind] and (kind, name) not in needs
-    }
-    assert not missing, f"온톨로지에도 needs에도 없는 id: {sorted(missing)}"
+def test_example_needs_list_exactly_the_missing_ids(example):
+    assert missing_ids([IR.model_validate(example["ir"])]) == parse_needs(example["needs"])
 
 
 def test_referenced_ids_cover_every_place():
@@ -311,13 +313,6 @@ def test_json_schema_builds():
     """LLM 어댑터가 출력 스키마로 넘길 JSON 스키마를 만들 수 있어야 한다."""
     schema = IR.model_json_schema()
     assert {"MetricFilter", "Change", "DimensionRef"} <= schema["$defs"].keys()
-
-
-@pytest.mark.parametrize("example", EXAMPLES, ids=[e["id"] for e in EXAMPLES])
-def test_needs_lists_only_missing_ids(example):
-    needs = [tuple(item.split(":", 1)) for item in example["needs"]]
-    defined = [f"{kind}:{name}" for kind, name in needs if name in KNOWN[kind]]
-    assert not defined, f"온톨로지에 이미 있는 id가 needs에 남았다: {defined}"
 
 
 def listed_forms():
