@@ -26,3 +26,4 @@
 | 2026-12-21 | 보완 | boundary | `.claude/rules/docs.md` | Claude와 에이전트는 데이터 사전을 작업 근거로 읽지 않고 갱신만 한다고 적음 | 데이터 사전은 사용자가 쿼리를 쓸 때 보는 문서인데 PR 전 검토가 판정 근거로 썼음 | 장치 없음: 문서 규칙 | 요청: 2026-12-21 |
 | 2026-12-21 | 보완 | quality | `ontology/CLAUDE.md`, `.claude/rubrics/code.md`, `tests/test_ontology.py` | 설명에 구조 필드와 원천 SQL이 정한 사실을 다시 적지 않는 규칙, 루브릭 R3, 날짜·규칙 조건 사본을 잡는 테스트를 더함 | #8 평가와 검토가 라운드마다 다른 파일에서 같은 사본 지적을 냈음 | tests/test_ontology.py | 요청: 2026-12-21 |
 | 2026-12-21 | 수정 | quality | `ontology/CLAUDE.md`, `.claude/rubrics/code.md`, `docs/plan.md` | 설명 규칙을 "뜻은 그 뜻을 가진 항목에만 적는다"로 바꾸고, 규칙과 기본 지표의 설명을 되살림. 에이전트에게는 가리키는 항목의 설명을 함께 보인다고 계획에 적음 | 구조 필드 사본 금지를 설명 전체 삭제로 적용해 규칙과 지표의 뜻이 사라졌음 | tests/test_ontology.py | 요청: 2026-12-21 |
+| 2026-12-21 | 수정 | quality | `.claude/rubrics/code.md`, `tests/test_ontology.py` | R3을 설명 규칙의 목록 사본 대신 `ontology/CLAUDE.md`를 가리키게 줄이고, 규칙과 속성에 설명이 있는지는 테스트로 검사함 | PR 전 검토가 R3이 정본 규칙을 범위를 바꿔 다시 적었다고 지적함 | tests/test_ontology.py | 요청: 2026-12-21 |

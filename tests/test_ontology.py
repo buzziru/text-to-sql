@@ -296,3 +296,8 @@ def test_repeat_metrics_match_notebooks(con, metric, expected):
     if metric.startswith("repeat_rate"):
         value *= 100
     assert value == pytest.approx(expected, abs=1e-6)
+
+
+def test_rules_and_attributes_have_descriptions():
+    items = [*RULES.values()] + [a for c in CONCEPTS.values() for a in c["attributes"]]
+    assert [i["id"] for i in items if not i.get("description")] == []
