@@ -9,6 +9,8 @@
 # Python cache and build
 __pycache__/
 *.egg-info
+.pytest_cache/
+.ruff_cache/
 
 # Jupyter cache
 .ipynb_checkpoints/

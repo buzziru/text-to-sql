@@ -3,7 +3,6 @@ id: customer_city
 name: Customer City
 
 aliases:
-  - 도시
   - 고객 도시
 
 description: >

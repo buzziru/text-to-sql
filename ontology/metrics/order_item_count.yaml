@@ -2,7 +2,8 @@ metrics:
   - id: order_item_count
     name: Order Item Count
     aliases:
-      - 판매 상품 수
+      - 판매 수량
+      - 팔린 상품 개수
       - 주문 상품 수
 
     description: >

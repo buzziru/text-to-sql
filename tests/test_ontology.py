@@ -1,6 +1,7 @@
 import re
 import statistics
 from collections import defaultdict
+from datetime import datetime
 from pathlib import Path
 
 import duckdb
@@ -191,11 +192,45 @@ def test_constraint(item):
         assert item["applies_when"]["rule"] in RULES
 
 
+def alias_text(alias):
+    return alias["text"] if isinstance(alias, dict) else alias
+
+
+def grain_alias_problems(dimensions):
+    problems = []
+    for item in dimensions:
+        for alias in item.get("aliases", []):
+            if not isinstance(alias, dict):
+                continue
+            if set(alias) != {"text", "grain"}:
+                problems.append(f"{item['id']}: {alias} 키는 text와 grain이다")
+            elif alias["grain"] not in item.get("time_grains", []):
+                problems.append(f"{item['id']}: {alias['text']}의 grain {alias['grain']}이 time_grains에 없다")
+    return problems
+
+
+def test_grain_aliases_use_dimension_time_grains():
+    assert grain_alias_problems(DIMENSIONS.values()) == []
+
+
+def test_grain_alias_check_finds_violations():
+    timed = {"id": "t", "time_grains": ["day"], "aliases": ["시점", {"text": "일", "grain": "day"}]}
+    assert grain_alias_problems([timed]) == []
+    assert grain_alias_problems([{**timed, "aliases": [{"text": "월", "grain": "month"}]}]) == [
+        "t: 월의 grain month이 time_grains에 없다"]
+    assert grain_alias_problems([{"id": "n", "aliases": [{"text": "일", "grain": "day"}]}]) == [
+        "n: 일의 grain day이 time_grains에 없다"]
+    assert grain_alias_problems([{**timed, "aliases": [{"text": "일"}]}]) == [
+        "t: {'text': '일'} 키는 text와 grain이다"]
+    assert grain_alias_problems([{**timed, "aliases": [{"text": "일", "grain": "day", "name": "d"}]}]) == [
+        "t: {'text': '일', 'grain': 'day', 'name': 'd'} 키는 text와 grain이다"]
+
+
 def test_terms_are_unambiguous():
     glossary = yaml.safe_load((ONTOLOGY / "glossary.yaml").read_text(encoding="utf-8"))
     terms = glossary["ambiguous_terms"]
     names = [
-        alias
+        alias_text(alias)
         for item in [*METRICS.values(), *DIMENSIONS.values()]
         for alias in item["aliases"]
     ] + [term["term"] for term in terms]
@@ -227,15 +262,41 @@ GOLD_SQL = ONTOLOGY.parent / "sql" / "gold"
 
 
 GOLD_DATE_ALIASES = {"start_date": "analysis_start_date", "as_of_date": "as_of_date"}
+GOLD_FILE_DATE_ALIASES = {
+    "03_customer_rfm.sql": {"start_date", "as_of_date"},
+    "04_dim_sellers.sql": {"start_date"},
+}
+
+
+def gold_date_problems(files):
+    problems = []
+    for name, sql in files.items():
+        named = re.findall(r"DATE '(\d{4}-\d{2}-\d{2})' AS (\w+)", sql)
+        if len(named) != len(re.findall(r"'\d{4}-\d{2}-\d{2}'", sql)):
+            problems.append(f"{name}: 날짜 리터럴은 기준일 별칭으로만 쓴다")
+        if {alias for _, alias in named} != GOLD_FILE_DATE_ALIASES.get(name, set()):
+            problems.append(f"{name}: 기준일 별칭이 기대와 다르다")
+        for value, alias in named:
+            if value != str(REFERENCE_DATES[GOLD_DATE_ALIASES[alias]]):
+                problems.append(f"{name}: {alias}={value}")
+    return problems
 
 
 def test_gold_sql_dates_are_reference_dates():
-    sql = "\n".join(path.read_text(encoding="utf-8") for path in sorted(GOLD_SQL.glob("*.sql")))
-    named = re.findall(r"DATE '(\d{4}-\d{2}-\d{2})' AS (\w+)", sql)
-    assert len(named) == len(re.findall(r"'\d{4}-\d{2}-\d{2}'", sql)), "날짜 리터럴은 기준일 별칭으로만 쓴다"
-    assert {alias for _, alias in named} == GOLD_DATE_ALIASES.keys()
-    for value, alias in named:
-        assert value == str(REFERENCE_DATES[GOLD_DATE_ALIASES[alias]]), f"{alias}: {value}"
+    files = {path.name: path.read_text(encoding="utf-8") for path in sorted(GOLD_SQL.glob("*.sql"))}
+    assert gold_date_problems(files) == []
+
+
+def test_gold_date_check_finds_violations_per_file():
+    start = f"DATE '{REFERENCE_DATES['analysis_start_date']}' AS start_date"
+    as_of = f"DATE '{REFERENCE_DATES['as_of_date']}' AS as_of_date"
+    assert gold_date_problems({"03_customer_rfm.sql": f"{start}, {as_of}", "04_dim_sellers.sql": start}) == []
+    assert gold_date_problems({"03_customer_rfm.sql": f"{start}, {as_of}", "04_dim_sellers.sql": "SELECT 1"}) == [
+        "04_dim_sellers.sql: 기준일 별칭이 기대와 다르다"]
+    assert gold_date_problems({"04_dim_sellers.sql": "DATE '2000-01-01' AS start_date"}) == [
+        "04_dim_sellers.sql: start_date=2000-01-01"]
+    assert gold_date_problems({"01_fact_orders.sql": "WHERE d > '2017-01-01'"}) == [
+        "01_fact_orders.sql: 날짜 리터럴은 기준일 별칭으로만 쓴다"]
 
 
 def test_first_order_late_matches_late_delivery_rule(con):
@@ -307,16 +368,111 @@ def metric_value(con, metric_id):
 
 
 @pytest.fixture(scope="module")
-def first_two_purchase_dates(con):
+def purchase_timestamps(con):
     rows = con.execute(
-        "SELECT c.customer_unique_id, CAST(o.order_purchase_timestamp AS DATE)"
+        "SELECT c.customer_unique_id, o.order_purchase_timestamp"
         " FROM silver.orders o JOIN silver.customers c USING (customer_id)"
         f" WHERE {RULES['valid_order']['condition']}"
     ).fetchall()
-    dates = defaultdict(set)
-    for customer, day in rows:
-        dates[customer].add(day)
-    return [(sorted(days) + [None])[:2] for days in dates.values()]
+    timestamps = defaultdict(list)
+    for customer, timestamp in rows:
+        timestamps[customer].append(timestamp)
+    return timestamps
+
+
+def purchase_dates(timestamps):
+    return sorted({t.date() for t in timestamps})
+
+
+@pytest.fixture(scope="module")
+def first_two_purchase_dates(purchase_timestamps):
+    return [(purchase_dates(ts) + [None])[:2] for ts in purchase_timestamps.values()]
+
+
+def expected_purchase_attributes(timestamps):
+    days = purchase_dates(timestamps)
+    later = [t for t in timestamps if t.date() != days[0]]
+    return {
+        "first_purchase_at": min(timestamps),
+        "second_purchase_at": min(later, default=None),
+        "last_purchase_at": max(timestamps),
+        "purchase_date_count": len(days),
+    }
+
+
+PURCHASE_ATTRIBUTES = ["first_purchase_at", "second_purchase_at", "last_purchase_at", "purchase_date_count"]
+
+
+def test_purchase_attributes_follow_descriptions():
+    day1, day2 = datetime(2018, 1, 1), datetime(2018, 1, 5)
+    timestamps = [day1.replace(hour=15), day1.replace(hour=9), day2.replace(hour=20), day2.replace(hour=8)]
+    assert expected_purchase_attributes(timestamps) == {
+        "first_purchase_at": day1.replace(hour=9),
+        "second_purchase_at": day2.replace(hour=8),
+        "last_purchase_at": day2.replace(hour=20),
+        "purchase_date_count": 2,
+    }
+    assert expected_purchase_attributes([day1.replace(hour=9), day1.replace(hour=15)])["second_purchase_at"] is None
+
+
+def test_customer_purchase_attributes_match_silver_orders(con, purchase_timestamps):
+    sources = [
+        next(a for a in CONCEPTS["customer"]["attributes"] if a["id"] == i)["source"] for i in PURCHASE_ATTRIBUTES
+    ]
+    (table,) = {s["table"] for s in sources}
+    columns = ", ".join(s["column"] for s in sources)
+    rows = con.execute(f"SELECT customer_unique_id, {columns} FROM {table}").fetchall()
+    customers = {customer for customer, *_ in rows}
+    assert len(customers) == len(rows), f"{table}에 고객 행이 중복된다"
+    missing = purchase_timestamps.keys() - customers
+    extra = customers - purchase_timestamps.keys()
+    assert (len(missing), len(extra)) == (0, 0), (
+        f"배송 완료 주문이 있는데 행이 없는 고객 {len(missing)}명,"
+        f" 배송 완료 주문이 없는데 행이 있는 고객 {len(extra)}명"
+    )
+    mismatched = []
+    for customer, *values in rows:
+        expected = expected_purchase_attributes(purchase_timestamps[customer])
+        actual = dict(zip(PURCHASE_ATTRIBUTES, values, strict=True))
+        if actual != expected:
+            mismatched.append((customer, actual, expected))
+    assert mismatched[:5] == [], f"{len(mismatched)}명이 다르다"
+
+
+CUSTOMER_RULE_EXPECTATIONS = {
+    "repeat_customer": lambda first, second, date_count: date_count >= 2,
+    **{
+        f"repeat_within_{n}d": lambda first, second, date_count, n=n: second is not None and (second - first).days <= n
+        for n in (30, 90, 180, 365)
+    },
+}
+
+
+@pytest.mark.parametrize("rule_id", CUSTOMER_RULE_EXPECTATIONS)
+def test_customer_rule_matches_purchase_dates(con, purchase_timestamps, rule_id):
+    rule = RULES[rule_id]
+    matched = {
+        customer for (customer,) in con.execute(
+            f"SELECT customer_unique_id FROM {rule['scope']['table']} WHERE {resolve(rule['condition'])}"
+        ).fetchall()
+    }
+    expect = CUSTOMER_RULE_EXPECTATIONS[rule_id]
+    expected = set()
+    for customer, timestamps in purchase_timestamps.items():
+        days = purchase_dates(timestamps)
+        if expect(days[0], (days + [None])[1], len(days)):
+            expected.add(customer)
+    assert (len(matched - expected), len(expected - matched)) == (0, 0)
+
+
+def test_first_purchase_month_is_month_grain_of_first_purchase_date(con):
+    source = DIMENSIONS["first_purchase_date"]["source"]
+    column = next(a for a in CONCEPTS[source["concept"]]["attributes"] if a["id"] == source["attribute"])["source"]
+    mismatched = con.execute(
+        f"SELECT COUNT(*) FROM {column['table']}"
+        f" WHERE first_purchase_month IS DISTINCT FROM CAST(DATE_TRUNC('month', {column['column']}) AS DATE)"
+    ).fetchone()[0]
+    assert mismatched == 0
 
 
 @pytest.mark.parametrize("days", [30, 90, 180, 365])

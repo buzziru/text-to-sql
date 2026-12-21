@@ -92,6 +92,26 @@ Console 크레딧은 4단계를, 나머지는 5단계를 시작할 때 확인한
   - 잠드는 조건이 CPU Basic의 48시간과 같은지
 - **Console 크레딧**: Billing 화면에서 잔액과 만료일을 확인한다.
 
+### 3단계에서 정할 것
+
+로더, 검증기, 컴파일러를 만들 때 정한다. 정하면 반영한 정본을 가리키게 바꾸거나 지운다.
+
+- 테스트(2026-12-21 기존 테스트 리뷰에서 사용자 승인으로 미룸):
+  - `tests/test_ontology.py`의 온톨로지 형식 assert(중복 id, labels와 boolean, 설명 필수, identity, 참조 id, via 사슬, 별칭 유일성)를 로더 모델로 옮기고, 테스트에는 DB 대조와 모델이 잘못된 YAML을 거부하는 케이스만 남긴다. 온톨로지를 읽는 헬퍼 세 벌(`test_ontology.load`, `test_ir.ontology_ids`, `test_eval_set.source_tables`)과 테스트 모듈끼리의 import도 로더로 모은다.
+  - 테스트 안의 `metric_sql`, `filtered`를 지우고 컴파일러를 쓸지, 컴파일러와 공유하지 않는 독립 경로로 남길지 정한다.
+  - 평가셋의 차원별 합과 비중 합 검산은 필터가 없는 일부 쌍에서만 돈다. 필터가 걸린 정답을 비교하려면 필터를 SQL로 옮겨야 하므로 컴파일러로 넓힌다.
+- `customer_has_order_customer`는 고유하지 않은 `customer_unique_id`로 `silver.customers`를 자기 조인해 행이 늘어난다. Customer의 원천을 `gold.dim_customers`로 바꿀지 정한다.
+- `customer_writes_reviews`의 `type: indirect`를 다른 관계처럼 `one_to_many`로 적을지 정한다.
+- 일부 속성의 `aliases`가 목록이 아니라 문자열이다.
+- `geolocation` 개념이 없는데 `Brazil_CEP.yaml`이 가리킨다. 우편번호가 고유하지 않아 쓰임을 정한 뒤 넣는다.
+- 구성비(전체 합계 중 각 지역이나 기간의 몫)를 IR에서 어떻게 표현할지 정한다. 노트북 03에서 썼지만 분자·분모 형식으로는 적을 수 없다.
+- `ontology/glossary.yaml`의 `ambiguous_terms`가 질문에 나오면 되묻는 동작을 IR과 응답에 어떻게 넣을지 정한다.
+- `ontology/constraints/`의 `severity`가 질의 때의 안내 수준인지, 위반 때 빌드를 막을지까지 뜻하는지 정한다. 분류 규칙(`valid_order`, `repeat_customer`, `late_delivery`)에는 `severity`를 쓰지 않는다. 등급 기준은 검증기를 만들 때 정하기를 권했고 사용자가 확정하지는 않았다. `temporal.yaml`은 주문·승인 순서 위반을 `warning`으로 두는데 `sql/checks/purchase_after_approval.sql`은 빌드를 막는다.
+- `silver.customers`의 도시명을 정규화할지 정한다. 원본 표기 일부가 정규화하면 달라진다.
+- 개념 속성의 별칭을 질문 해석에 쓸지 정한다. 쓰면 지표·차원 별칭과 겹친다("배송비", "결제 금액", "결제액", "상품 분류" 등). #8 평가 F3에서 나왔다.
+- "최근 N주"(`last`의 `week`)를 주 경계에 맞출지 정한다. 기준일이 토요일이라 8주를 거꾸로 세면 첫 주가 이틀만 든다. 평가셋 T23의 정답은 기준일부터 거꾸로 센 56일이다.
+- "최근 N개월"을 `as_of_date`로 셀 때 기준일이 든 달을 넣는지 정한다. 기준일이 든 달은 비어 있어 최근 3개월이 그 앞 석 달이 됐다. #8 PR 전 검토 2라운드에서 나왔다.
+
 ## Power BI 단계
 
 시작할 때 다시 인터뷰한다. 지금 정한 것은 아래 두 가지다. Power BI는 사용자도 처음이라 학습을 함께 한다.
