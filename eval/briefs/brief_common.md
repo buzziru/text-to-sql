@@ -52,6 +52,6 @@
 
 ## E. 반환 형식
 
-뜻마다 JSON 한 줄(JSON Lines). 키: id, sentences(문장 목록), form(C의 꼴 이름), difficulty(난이도 이름), topic(주제), kind(normal, ambiguous, reject 가운데 하나), note(묻는 것 한 줄, 모호하면 무엇이 갈리는지).
+뜻마다 JSON 한 줄(JSON Lines). 키: id, sentences(문장 목록), question_form(C의 꼴 이름), difficulty(난이도 이름), topic(주제), kind(normal, ambiguous, reject 가운데 하나), note(묻는 것 한 줄, 모호하면 무엇이 갈리는지).
 
-{"id": "T01", "sentences": ["..."], "form": "기간 비교", "difficulty": "시간 조건", "topic": "매출 추이", "kind": "normal", "note": "..."}
+{"id": "T01", "sentences": ["..."], "question_form": "기간 비교", "difficulty": "시간 조건", "topic": "매출 추이", "kind": "normal", "note": "..."}
