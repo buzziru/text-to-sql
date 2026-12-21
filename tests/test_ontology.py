@@ -421,8 +421,6 @@ def test_customer_purchase_attributes_match_silver_orders(con, purchase_timestam
     ]
     (table,) = {s["table"] for s in sources}
     columns = ", ".join(s["column"] for s in sources)
-    """first_purchase_at은 배송 완료 주문 가운데 가장 이른 구매 시각이므로(Customer.yaml),
-    배송 완료 주문이 있는 고객만 행이 있고 그런 고객은 모두 행이 있다."""
     rows = con.execute(f"SELECT customer_unique_id, {columns} FROM {table}").fetchall()
     customers = {customer for customer, *_ in rows}
     assert len(customers) == len(rows), f"{table}에 고객 행이 중복된다"
