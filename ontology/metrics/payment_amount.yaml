@@ -8,7 +8,7 @@ metrics:
       - 실결제액
 
     description: >
-      배송비가 포함된 금액이다. 주문 금액(order_total_amount)과 다를 수 있다.
+      고객이 실제로 결제한 금액의 합계. 배송비가 들어 있고 주문 금액(order_total_amount)과 다를 수 있다.
 
     aggregation: SUM
 

@@ -5,6 +5,9 @@ metrics:
       - 판매 상품 수
       - 주문 상품 수
 
+    description: >
+      팔린 상품 항목의 수. 같은 상품을 두 개 사면 두 개로 센다.
+
     aggregation: COUNT
 
     expression: >

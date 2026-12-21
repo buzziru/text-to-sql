@@ -2,6 +2,9 @@ id: payment_installment_eligibility
 
 name: Payment Installment Eligibility
 
+description: >
+  할부(2회 이상)는 신용카드 결제에서만 쓸 수 있다.
+
 condition: >
   payment_installments > 1
   implies payment_type = 'credit_card'

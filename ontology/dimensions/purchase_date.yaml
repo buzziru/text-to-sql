@@ -9,7 +9,7 @@ aliases:
   - 주문 월
 
 description: >
-  고객이 주문을 생성한 시점. 승인일이나 배송일이 아니다.
+  승인일이나 배송일이 아니다.
 
 source:
   concept: order

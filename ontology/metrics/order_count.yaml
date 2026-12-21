@@ -5,6 +5,9 @@ metrics:
       - 주문 수
       - 주문 건수
 
+    description: >
+      주문 건수.
+
     aggregation: COUNT_DISTINCT
 
     expression: >

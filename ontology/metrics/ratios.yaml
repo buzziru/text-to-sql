@@ -5,6 +5,7 @@ metrics:
       - 주문당 평균 매출
       - 객단가
       - AOV
+    description: 주문 한 건의 평균 상품 매출.
     aggregation: RATIO
     numerator: product_revenue
     denominator: order_count
@@ -15,6 +16,7 @@ metrics:
       - 주문당 평균 주문 금액
       - 주문당 평균 구매 금액
       - 주문당 평균 지출
+    description: 주문 한 건의 평균 주문 금액.
     aggregation: RATIO
     numerator: order_total_amount
     denominator: order_count
@@ -23,6 +25,7 @@ metrics:
     name: Freight Per Order
     aliases:
       - 주문당 평균 배송비
+    description: 주문 한 건의 평균 배송비.
     aggregation: RATIO
     numerator: freight_amount
     denominator: order_count
@@ -31,6 +34,7 @@ metrics:
     name: Items Per Order
     aliases:
       - 주문당 상품 수
+    description: 주문 한 건에 담긴 평균 상품 항목 수.
     aggregation: RATIO
     numerator: order_item_count
     denominator: order_count
@@ -39,6 +43,7 @@ metrics:
     name: Revenue Per Customer
     aliases:
       - 고객당 평균 매출
+    description: 고객 한 명의 평균 상품 매출.
     aggregation: RATIO
     numerator: product_revenue
     denominator: customer_count
@@ -49,6 +54,7 @@ metrics:
       - 고객당 평균 주문 금액
       - 고객당 평균 구매 금액
       - 고객당 평균 지출
+    description: 고객 한 명의 평균 주문 금액.
     aggregation: RATIO
     numerator: order_total_amount
     denominator: customer_count
@@ -57,6 +63,7 @@ metrics:
     name: Freight Per Customer
     aliases:
       - 고객당 평균 배송비
+    description: 고객 한 명의 평균 배송비.
     aggregation: RATIO
     numerator: freight_amount
     denominator: customer_count
@@ -65,6 +72,7 @@ metrics:
     name: Orders Per Customer
     aliases:
       - 고객당 주문 수
+    description: 고객 한 명의 평균 주문 수.
     aggregation: RATIO
     numerator: order_count
     denominator: customer_count
@@ -74,6 +82,7 @@ metrics:
     aliases:
       - 배송비율
       - 상품가 대비 배송비 비율
+    description: 상품 매출에 대한 배송비의 비율.
     aggregation: RATIO
     numerator: freight_amount
     denominator: product_revenue
@@ -83,6 +92,7 @@ metrics:
     aliases:
       - 배송 지연율
       - 지연율
+    description: 배송 시각이 기록된 주문 가운데 지연 주문의 비율.
     aggregation: RATIO
     numerator: late_order_count
     denominator: delivery_recorded_order_count
@@ -92,6 +102,7 @@ metrics:
     aliases:
       - 재구매율
       - 재구매 고객 비율
+    description: 고객 가운데 재구매 고객의 비율.
     aggregation: RATIO
     numerator: repeat_customer_count
     denominator: customer_count

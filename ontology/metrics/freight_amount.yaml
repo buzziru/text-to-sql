@@ -5,6 +5,9 @@ metrics:
       - 배송비
       - 총 배송비
 
+    description: >
+      배송비의 합계.
+
     aggregation: SUM
 
     expression: >

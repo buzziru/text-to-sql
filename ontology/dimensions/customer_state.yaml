@@ -7,9 +7,6 @@ aliases:
   - 고객 주
   - 고객 지역
 
-description: >
-  주문 배송지의 브라질 주(State).
-
 source:
   concept: order_customer
   attribute: customer_state
