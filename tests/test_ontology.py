@@ -200,3 +200,20 @@ def test_item_amounts_match_fact_orders(con, metric, column):
         f" (SELECT SUM({column}) FROM gold.fact_orders)"
     ).fetchone()
     assert item_level == order_level
+
+
+REFERENCE_DATES = {
+    item["id"]: item["value"]
+    for item in yaml.safe_load((ONTOLOGY / "ontology.yaml").read_text(encoding="utf-8"))["reference_dates"]
+}
+
+
+def test_rfm_sql_uses_reference_dates():
+    sql = (ONTOLOGY.parent / "sql" / "gold" / "03_customer_rfm.sql").read_text(encoding="utf-8")
+    assert f"DATE '{REFERENCE_DATES['analysis_start_date']}' AS start_date" in sql
+    assert f"DATE '{REFERENCE_DATES['as_of_date']}' AS as_of_date" in sql
+
+
+def test_observation_end_date_is_last_purchase_date(con):
+    last = con.execute("SELECT MAX(order_purchase_timestamp)::DATE FROM gold.fact_orders").fetchone()[0]
+    assert REFERENCE_DATES["observation_end_date"] == last

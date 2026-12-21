@@ -9,7 +9,7 @@ aliases:
 
 description: >
   R, F, M 점수 조합으로 나눈 고객 묶음.
-  2017-01-01 이후에 첫 주문한 고객만 값이 있다.
+  analysis_start_date 이후에 첫 주문한 고객만 값이 있다.
 
 source:
   concept: customer

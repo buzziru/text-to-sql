@@ -8,8 +8,8 @@ aliases:
   - 마지막 구매 뒤 일수
 
 description: >
-  고객의 마지막 주문일부터 기준일 2018-09-01까지의 일수.
-  2017-01-01 이후에 첫 주문한 고객만 값이 있다.
+  고객의 마지막 주문일부터 기준일(as_of_date)까지의 일수.
+  analysis_start_date 이후에 첫 주문한 고객만 값이 있다.
 
 source:
   concept: customer

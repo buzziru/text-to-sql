@@ -14,7 +14,7 @@
 | `constraints/` | 개념별 제약 | `constraints[]`, `conditions`, `applies_when.rule`, `required_relationships` |
 | `domain_knowledges/` | 도메인 사실(브라질 CEP 등) | `facts[]` |
 | `glossary.yaml` | 여러 뜻으로 읽혀 별칭에 넣지 않고 되물을 말. `metric`이 없는 선택지는 아직 지표가 없는 뜻 | `ambiguous_terms[]` |
-| `ontology.yaml` | 아직 비어 있음 | |
+| `ontology.yaml` | 분석에 쓰는 날짜. 다른 파일의 설명에는 날짜 대신 이 `id`를 적는다 | `reference_dates[]`의 `id`, `value` |
 
 관계의 `mapping`은 두 형태다. 직접 조인은 `mapping.source`와 `mapping.target`에 테이블과 컬럼을 적는다. 다른 관계를 거치는 조인은 `mapping.via`에 관계 `id` 목록을 적는다.
 

@@ -29,8 +29,8 @@ attributes:
   - id: recency_days
     name: Recency Days
     description: >
-      마지막 주문일부터 기준일 2018-09-01까지의 일수.
-      2017-01-01 이후에 첫 주문한 고객만 값이 있다.
+      마지막 주문일부터 기준일(as_of_date)까지의 일수.
+      analysis_start_date 이후에 첫 주문한 고객만 값이 있다.
     source:
       table: gold.customer_rfm
       column: recency_days
@@ -41,7 +41,7 @@ attributes:
     description: >
       고객의 상품 금액 합계를 주문한 날짜 수로 나눈 값. 주문한 날 하루에 쓴 평균 상품 금액이다.
       배송비를 넣지 않고 주문 수가 아니라 날짜 수로 나누므로 주문 금액이나 고객당 평균 매출과 다르다.
-      2017-01-01 이후에 첫 주문한 고객만 값이 있다.
+      analysis_start_date 이후에 첫 주문한 고객만 값이 있다.
     source:
       table: gold.customer_rfm
       column: monetary
