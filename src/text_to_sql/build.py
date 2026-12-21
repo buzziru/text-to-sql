@@ -28,5 +28,5 @@ def run_file(con, path):
 
 
 if __name__ == "__main__":
-    with conn_db() as connection:
+    with conn_db(read_only=False) as connection:
         build(connection)
