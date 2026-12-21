@@ -1,6 +1,7 @@
 import re
 import statistics
 from collections import defaultdict
+from datetime import datetime
 from pathlib import Path
 
 import duckdb
@@ -221,7 +222,8 @@ def test_grain_alias_check_finds_violations():
         "n: 일의 grain day이 time_grains에 없다"]
     assert grain_alias_problems([{**timed, "aliases": [{"text": "일"}]}]) == [
         "t: {'text': '일'} 키는 text와 grain이다"]
-
+    assert grain_alias_problems([{**timed, "aliases": [{"text": "일", "grain": "day", "name": "d"}]}]) == [
+        "t: {'text': '일', 'grain': 'day', 'name': 'd'} 키는 text와 grain이다"]
 
 def test_terms_are_unambiguous():
     glossary = yaml.safe_load((ONTOLOGY / "glossary.yaml").read_text(encoding="utf-8"))
@@ -365,16 +367,106 @@ def metric_value(con, metric_id):
 
 
 @pytest.fixture(scope="module")
-def first_two_purchase_dates(con):
+def purchase_timestamps(con):
     rows = con.execute(
-        "SELECT c.customer_unique_id, CAST(o.order_purchase_timestamp AS DATE)"
+        "SELECT c.customer_unique_id, o.order_purchase_timestamp"
         " FROM silver.orders o JOIN silver.customers c USING (customer_id)"
         f" WHERE {RULES['valid_order']['condition']}"
     ).fetchall()
-    dates = defaultdict(set)
-    for customer, day in rows:
-        dates[customer].add(day)
-    return [(sorted(days) + [None])[:2] for days in dates.values()]
+    timestamps = defaultdict(list)
+    for customer, timestamp in rows:
+        timestamps[customer].append(timestamp)
+    return timestamps
+
+
+def purchase_dates(timestamps):
+    return sorted({t.date() for t in timestamps})
+
+
+@pytest.fixture(scope="module")
+def first_two_purchase_dates(purchase_timestamps):
+    return [(purchase_dates(ts) + [None])[:2] for ts in purchase_timestamps.values()]
+
+
+def expected_purchase_attributes(timestamps):
+    days = purchase_dates(timestamps)
+    later = [t for t in timestamps if t.date() != days[0]]
+    return {
+        "first_purchase_at": min(timestamps),
+        "second_purchase_at": min(later, default=None),
+        "last_purchase_at": max(timestamps),
+        "purchase_date_count": len(days),
+    }
+
+
+PURCHASE_ATTRIBUTES = ["first_purchase_at", "second_purchase_at", "last_purchase_at", "purchase_date_count"]
+
+
+def test_purchase_attributes_follow_descriptions():
+    day1, day2 = datetime(2018, 1, 1), datetime(2018, 1, 5)
+    timestamps = [day1.replace(hour=15), day1.replace(hour=9), day2.replace(hour=20), day2.replace(hour=8)]
+    assert expected_purchase_attributes(timestamps) == {
+        "first_purchase_at": day1.replace(hour=9),
+        "second_purchase_at": day2.replace(hour=8),
+        "last_purchase_at": day2.replace(hour=20),
+        "purchase_date_count": 2,
+    }
+    assert expected_purchase_attributes([day1.replace(hour=9), day1.replace(hour=15)])["second_purchase_at"] is None
+
+
+def test_customer_purchase_attributes_match_silver_orders(con, purchase_timestamps):
+    sources = [
+        next(a for a in CONCEPTS["customer"]["attributes"] if a["id"] == i)["source"] for i in PURCHASE_ATTRIBUTES
+    ]
+    (table,) = {s["table"] for s in sources}
+    columns = ", ".join(s["column"] for s in sources)
+    rows = con.execute(f"SELECT customer_unique_id, {columns} FROM {table}").fetchall()
+    mismatched = []
+    for customer, *values in rows:
+        timestamps = purchase_timestamps.get(customer)
+        if timestamps is None:
+            continue
+        expected = expected_purchase_attributes(timestamps)
+        actual = dict(zip(PURCHASE_ATTRIBUTES, values, strict=True))
+        if actual != expected:
+            mismatched.append((customer, actual, expected))
+    assert mismatched[:5] == [], f"{len(mismatched)}명이 다르다"
+
+
+CUSTOMER_RULE_EXPECTATIONS = {
+    "repeat_customer": lambda first, second, date_count: date_count >= 2,
+    **{
+        f"repeat_within_{n}d": lambda first, second, date_count, n=n: second is not None and (second - first).days <= n
+        for n in (30, 90, 180, 365)
+    },
+}
+
+
+@pytest.mark.parametrize("rule_id", CUSTOMER_RULE_EXPECTATIONS)
+def test_customer_rule_matches_purchase_dates(con, purchase_timestamps, rule_id):
+    rule = RULES[rule_id]
+    matched = {
+        customer for (customer,) in con.execute(
+            f"SELECT customer_unique_id FROM {rule['scope']['table']} WHERE {resolve(rule['condition'])}"
+        ).fetchall()
+    }
+    expect = CUSTOMER_RULE_EXPECTATIONS[rule_id]
+    expected = set()
+    for customer, timestamps in purchase_timestamps.items():
+        days = purchase_dates(timestamps)
+        if expect(days[0], (days + [None])[1], len(days)):
+            expected.add(customer)
+    assert (len(matched - expected), len(expected - matched)) == (0, 0)
+
+
+def test_first_purchase_month_is_month_grain_of_first_purchase_date(con):
+    source = DIMENSIONS["first_purchase_date"]["source"]
+    column = next(a for a in CONCEPTS[source["concept"]]["attributes"] if a["id"] == source["attribute"])["source"]
+    mismatched = con.execute(
+        f"SELECT COUNT(*) FROM {column['table']}"
+        f" WHERE first_purchase_month IS DISTINCT FROM CAST(DATE_TRUNC('month', {column['column']}) AS DATE)"
+    ).fetchone()[0]
+    assert mismatched == 0
 
 
 @pytest.mark.parametrize("days", [30, 90, 180, 365])
