@@ -45,7 +45,8 @@ def match_key(ir):
         metrics.append({"id": metric.id, "calc": calc})
     dumped = model.model_dump(mode="json", include={"filters", "having"})
     per = [resolve(r) for r in model.limit.per] if model.limit else []
-    return json.dumps([metrics, list(dims.values()), dumped, per], sort_keys=True)
+    parts = [metrics, list(dims.values()), dumped["filters"], dumped["having"], per]
+    return json.dumps([sorted(json.dumps(x, sort_keys=True) for x in part) for part in parts])
 
 
 def result(con, sql):
@@ -72,7 +73,7 @@ def test_gold_matches_kind(row):
         assert not row["ir"] and not row["sql"] and "ir_pending" not in row
         return
     assert row["sql"]
-    assert bool(row["ir"]) != ("ir_pending" in row)
+    assert bool(row["ir"]) != bool(row.get("ir_pending"))
     if row["ir"]:
         assert len(row["ir"]) == len(row["sql"])
 
@@ -156,3 +157,5 @@ def test_match_key_ignores_names():
              "dimensions": [{"id": "purchase_date", "grain": "month"}, {"id": "product_category"}],
              "order_by": [{"by": "order_count"}], "limit": {"n": 1, "per": ["purchase_date"]}}
     assert match_key(named) == match_key(plain)
+    swapped = dict(plain, dimensions=plain["dimensions"][::-1])
+    assert match_key(swapped) == match_key(plain)

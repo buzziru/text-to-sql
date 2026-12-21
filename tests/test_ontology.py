@@ -119,12 +119,16 @@ def rule_filter(rule):
     return f"{key} IN (SELECT {key} FROM {rule['scope']['table']} WHERE {resolve(rule['condition'])})"
 
 
-def metric_sql(item):
-    sql = f"SELECT {item['expression']} FROM {item['source']['table']}"
+def filtered(select, item):
+    sql = f"SELECT {select} FROM {item['source']['table']}"
     rules = [RULES[f["rule"]] for f in item["default_filters"]]
     if rules:
         sql += " WHERE " + " AND ".join(rule_filter(r) for r in rules)
     return sql
+
+
+def metric_sql(item):
+    return filtered(item["expression"], item)
 
 
 @each(BASE_METRICS)
@@ -304,11 +308,7 @@ def test_rules_and_attributes_have_descriptions():
 
 
 def population(item, key):
-    sql = f"SELECT DISTINCT {key} FROM {item['source']['table']}"
-    rules = [RULES[f["rule"]] for f in item["default_filters"]]
-    if rules:
-        sql += " WHERE " + " AND ".join(rule_filter(r) for r in rules)
-    return sql
+    return filtered(f"DISTINCT {key}", item)
 
 
 @each(RATIO_METRICS)

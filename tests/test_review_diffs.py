@@ -30,7 +30,6 @@ def test_last_evaluated_commit_takes_highest_round(tmp_path):
     assert review_diffs.last_evaluated_commit(tmp_path) == "c"
 
 
-
 def test_pick_base_prefers_explicit_then_findings(tmp_path):
     assert review_diffs.pick_base(None, tmp_path) is None
     (tmp_path / "r1.json").write_text(json.dumps({"commit": "a"}), encoding="utf-8")
