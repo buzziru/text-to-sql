@@ -6,3 +6,10 @@ ambiguous_terms:
         metric: freight_to_product_ratio
       - label: 주문 금액(상품가 + 배송비) 중 배송비
       - label: 전체 배송비 중 해당 지역이나 기간의 몫
+  - term: 판매 상품 수
+    question: 같은 상품을 여러 개 판 것을 개수만큼 셀까요, 한 번만 셀까요?
+    options:
+      - label: 판매 수량(같은 상품도 개수만큼)
+        metric: order_item_count
+      - label: 판매 상품 종류 수(같은 상품은 한 번)
+        metric: sold_product_count
