@@ -96,3 +96,13 @@ metrics:
     aggregation: RATIO
     numerator: late_order_count
     denominator: delivery_recorded_order_count
+
+  - id: repeat_customer_rate
+    name: Repeat Customer Rate
+    aliases:
+      - 재구매율
+      - 재구매 고객 비율
+    description: 고객 가운데 재구매 고객의 비율.
+    aggregation: RATIO
+    numerator: repeat_customer_count
+    denominator: customer_count

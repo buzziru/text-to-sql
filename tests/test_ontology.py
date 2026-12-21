@@ -103,12 +103,19 @@ def test_relationship(item, con, columns):
     assert current == item["target"]
 
 
+RULE_SUBQUERIES = {
+    "order": "order_id IN (SELECT order_id FROM silver.orders WHERE {})",
+    "customer": "customer_unique_id IN (SELECT customer_unique_id FROM gold.fact_orders"
+                " GROUP BY customer_unique_id HAVING {})",
+}
+
+
 def metric_sql(item):
     sql = f"SELECT {item['expression']} FROM {item['source']['table']}"
-    if item["default_filters"]:
-        conditions = [RULES[f["rule"]]["condition"] for f in item["default_filters"]]
-        sql += (" WHERE order_id IN (SELECT order_id FROM silver.orders WHERE "
-                + " AND ".join(conditions) + ")")
+    rules = [RULES[f["rule"]] for f in item["default_filters"]]
+    if rules:
+        conditions = [RULE_SUBQUERIES[r["scope"]["concept"]].format(r["condition"]) for r in rules]
+        sql += " WHERE " + " AND ".join(conditions)
     return sql
 
 
