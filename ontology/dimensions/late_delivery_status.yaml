@@ -1,0 +1,21 @@
+id: late_delivery_status
+
+name: Late Delivery Status
+
+aliases:
+  - 배송 지연 여부
+  - 지연 여부
+
+description: >
+  주문이 late_delivery 규칙에 드는지. 배송 시각이 비어 있는 주문은 판정하지 않는다.
+
+source:
+  rule: late_delivery
+
+data_type: string
+
+labels:
+  true: 지연
+  false: 정시 도착
+
+null_label: 배송일 미기록
