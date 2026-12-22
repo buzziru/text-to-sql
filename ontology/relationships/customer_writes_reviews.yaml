@@ -6,7 +6,7 @@ name: Writes Reviews
 source: customer
 target: review
 
-type: indirect
+type: one_to_many
 
 description: >
   고객은 자신이 생성한 주문에 리뷰를 작성한다.

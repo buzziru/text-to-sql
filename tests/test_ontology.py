@@ -105,11 +105,27 @@ def test_relationship(item, con, columns):
             assert_unique(con, mapping[end]["table"], mapping[end]["column"])
         return
     current = item["source"]
-    for step in mapping["via"]:
-        relationship = RELATIONSHIPS[step["relationship"]]
+    steps = [RELATIONSHIPS[step["relationship"]] for step in mapping["via"]]
+    for relationship in steps:
         assert relationship["source"] == current
         current = relationship["target"]
     assert current == item["target"]
+    assert item["type"] == chained_type([relationship["type"] for relationship in steps])
+
+
+def chained_type(types):
+    sides = [relationship_type.split("_to_") for relationship_type in types]
+    return "_to_".join("many" if "many" in [side[end] for side in sides] else "one" for end in (0, 1))
+
+
+@pytest.mark.parametrize("types, expected", [
+    (["one_to_many", "one_to_one"], "one_to_many"),
+    (["many_to_one", "one_to_one"], "many_to_one"),
+    (["one_to_one", "one_to_one"], "one_to_one"),
+    (["many_to_one", "one_to_many"], "many_to_many"),
+])
+def test_chained_type(types, expected):
+    assert chained_type(types) == expected
 
 
 SCOPE_KEYS = {"order": "order_id", "customer": "customer_unique_id"}
