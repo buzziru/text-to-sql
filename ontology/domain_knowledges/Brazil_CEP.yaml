@@ -27,9 +27,6 @@ applies_to:
   - concept: seller
     attribute: seller_zip_code_prefix
 
-  - concept: geolocation
-    attribute: geolocation_zip_code_prefix
-
 related_terms:
   - cep
   - postal_code

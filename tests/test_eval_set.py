@@ -6,13 +6,13 @@ from pathlib import Path
 
 import duckdb
 import pytest
-import yaml
 from test_ir import NO_MISMATCH, listed_forms, needs_mismatch
 from test_ontology import METRICS, metric_sql
 
 from text_to_sql.config import DB_PATH
 from text_to_sql.ir import IR, Share
 from text_to_sql.ir_forms import ir_forms
+from text_to_sql.ontology import load_ontology
 
 EVAL = Path(__file__).resolve().parent.parent / "eval"
 SETS = {
@@ -22,7 +22,6 @@ SETS = {
 ROWS = [row for rows in SETS.values() for row in rows]
 PAIRS = [(row["id"], i, ir, row["sql"][i]) for row in ROWS for i, ir in enumerate(row["ir"])]
 ADDITIVE = {"SUM", "COUNT"}
-ONTOLOGY = Path(__file__).resolve().parent.parent / "ontology"
 
 
 def source_tables(node):
@@ -34,8 +33,7 @@ def source_tables(node):
     return set()
 
 
-ONTOLOGY_TABLES = set().union(*(source_tables(yaml.safe_load(p.read_text(encoding="utf-8")))
-                                for p in ONTOLOGY.rglob("*.yaml")))
+ONTOLOGY_TABLES = source_tables(vars(load_ontology()))
 
 
 @pytest.fixture(scope="module")

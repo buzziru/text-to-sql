@@ -1,0 +1,235 @@
+import copy
+import shutil
+from collections.abc import Callable, Iterator
+from pathlib import Path
+from typing import Any, NamedTuple
+
+import pytest
+from pydantic import TypeAdapter
+
+from text_to_sql.config import ONTOLOGY_DIR, PROJECT_ROOT
+from text_to_sql.ontology import SECTIONS, chained_type, load_ontology, reference_problems
+
+type Item = dict[str, Any]
+type KeyPath = tuple[str | int | bool, ...]
+type Change = Callable[[Item, Any], None]
+
+
+class Violation(NamedTuple):
+    section: str
+    id: str
+    change: Item
+    message: str
+
+
+class BrokenFile(NamedTuple):
+    path: str
+    text: Callable[[Path], str]
+    message: str
+
+
+ONTOLOGY = load_ontology()
+CHECKS = PROJECT_ROOT / "sql" / "checks"
+ITEMS = [(name, id_, item) for name in SECTIONS for id_, item in vars(ONTOLOGY)[name].items()]
+each_item = pytest.mark.parametrize("name, item", [(n, i) for n, _, i in ITEMS], ids=[f"{n}-{k}" for n, k, _ in ITEMS])
+
+
+def key_paths(node: Any, path: KeyPath = ()) -> Iterator[KeyPath]:
+    if isinstance(node, dict):
+        for key, value in node.items():
+            yield (*path, key)
+            yield from key_paths(value, (*path, key))
+    elif isinstance(node, list):
+        for index, value in enumerate(node):
+            yield from key_paths(value, (*path, index))
+
+
+def changed(item: Item, path: KeyPath, change: Change) -> Item:
+    item = copy.deepcopy(item)
+    node = item
+    for step in path[:-1]:
+        node = node[step]
+    change(node, path[-1])
+    return item
+
+
+def misspell(node: Item, key: str) -> None:
+    node[f"{key}_x"] = node.pop(key)
+
+
+def empty(node: Item, key: str) -> None:
+    node[key] = None
+
+
+def remove(node: Item, key: str) -> None:
+    del node[key]
+
+
+def blank(node: Item, key: str) -> None:
+    if isinstance(node[key], str):
+        node[key] = ""
+    else:
+        node[key] = None
+
+
+def accepted_paths(section: str, item: Item, change: Change) -> list[KeyPath]:
+    adapter = TypeAdapter(SECTIONS[section].model)
+    accepted = []
+    for path in key_paths(item):
+        try:
+            adapter.validate_python(changed(item, path, change))
+            accepted.append(path)
+        except ValueError:
+            pass
+    return accepted
+
+
+@each_item
+@pytest.mark.parametrize("change", [misspell, empty, blank])
+def test_every_misspelled_or_empty_key_is_rejected(name: str, item: Item, change: Change) -> None:
+    assert accepted_paths(name, item, change) == []
+
+
+def test_only_optional_keys_can_be_removed() -> None:
+    removable: dict[str, set[str]] = {}
+    for name, _, item in ITEMS:
+        paths = accepted_paths(name, item, remove)
+        removable.setdefault(name, set()).update(".".join(k for k in path if isinstance(k, str)) for path in paths)
+    assert removable == OPTIONAL
+
+
+FREE_TEXT = {
+    "id", "name", "description", "aliases", "data_type", "text", "null_label", "labels", "unknown_when",
+    "category", "related_terms", "term", "question", "label",
+}
+CHECKED_ELSEWHERE = {
+    "table", "column", "condition", "value", "operator", "type", "aggregation", "operation", "time_grains", "grain",
+    "null_policy", "severity", "value_domain",
+}
+OPTIONAL: dict[str, set[str]] = {
+    "concepts": {"attributes.aliases", "attributes.value_domain"},
+    "relationships": set(),
+    "metrics": set(),
+    "dimensions": {"description", "group_with", "labels", "null_label", "result_notes"},
+    "rules": {"applies_when", "unknown_when"},
+    "constraints": {
+        "applies_when", "attributes", "conditions", "conditions.tolerance", "conditions.when", "null_policy",
+        "required_relationships",
+    },
+    "domain_knowledges": {"applies_to", "related_terms"},
+    "ambiguous_terms": {"options.metric"},
+    "reference_dates": set(),
+}
+REFERENCED = [name for name in SECTIONS if name != "reference_dates"]
+
+
+def reference_paths(item: Item) -> Iterator[KeyPath]:
+    for path in key_paths(item):
+        node = item
+        for step in path:
+            node = node[step]
+        if not FREE_TEXT | CHECKED_ELSEWHERE >= {path[-1]} and not set(path) & {"value_domain", "labels"}:
+            if isinstance(node, str):
+                yield path
+            elif isinstance(node, list) and node and isinstance(node[0], str):
+                yield (*path, 0)
+
+
+def test_every_broken_reference_is_reported() -> None:
+    missed, total = [], 0
+    for name in REFERENCED:
+        for id_, item in vars(ONTOLOGY)[name].items():
+            for path in reference_paths(item):
+                total += 1
+                broken = copy.copy(vars(ONTOLOGY)[name])
+                broken[id_] = changed(item, path, lambda node, key: node.__setitem__(key, "missing"))
+                if not list(reference_problems(type(ONTOLOGY)(**{**vars(ONTOLOGY), name: broken}), CHECKS)):
+                    missed.append((name, id_, path))
+    assert missed == []
+    assert total > 100
+
+
+def with_item(violation: Violation) -> Item:
+    return {**vars(ONTOLOGY)[violation.section][violation.id], **violation.change}
+
+
+@pytest.mark.parametrize("case", [
+    Violation("relationships", "customer_writes_reviews", {"type": "one_to_one"}, "type이 via의"),
+    Violation("relationships", "customer_writes_reviews", {"target": "payment"}, "이어지지 않는다"),
+    Violation("dimensions", "customer_state", {"labels": {True: "a", False: "b"}}, "labels는"),
+    Violation("dimensions", "late_delivery_status", {"labels": {True: "a"}}, "labels는"),
+    Violation("dimensions", "customer_state", {"aliases": ["매출", "매출"]}, "별칭 매출"),
+    Violation("metrics", "product_revenue", {"aliases": ["가", "가"]}, "별칭 가"),
+    Violation("metrics", "product_revenue", {"aliases": ["배송비 비중"]}, "별칭 배송비 비중"),
+    Violation("dimensions", "purchase_date", {"aliases": ["가", {"text": "가", "grain": "day"}]}, "별칭 가"),
+    Violation("metrics", "freight_to_product_ratio", {"numerator": "freight_to_product_ratio"}, "없는 이름"),
+    Violation("rules", "observable_30d", {"condition": "a >= {missing_date}"}, "없는 이름 missing_date"),
+    Violation("concepts", "seller", {"attributes": ONTOLOGY.concepts["seller"]["attributes"] * 2}, "속성 id가 겹친다"),
+])
+def test_inconsistent_definition_is_reported(case: Violation) -> None:
+    items = {**vars(ONTOLOGY)[case.section], case.id: with_item(case)}
+    problems = list(reference_problems(type(ONTOLOGY)(**{**vars(ONTOLOGY), case.section: items}), CHECKS))
+    assert any(case.message in problem for problem in problems)
+
+
+@pytest.mark.parametrize("case", [
+    Violation("constraints", "order_basic", {"severity": "error"}, "check는 error에만"),
+    Violation("constraints", "order_basic", {"check": "purchase_after_approval"}, "check는 error에만"),
+    Violation("constraints", "order_basic", {"severity": "info"}, "severity"),
+    Violation("constraints", "order_basic", {"conditions": [{"left": "a", "operator": "="}]}, "하나만 적는다"),
+    Violation(
+        "constraints", "order_basic", {"conditions": [{"left": "a", "operator": "=", "right": "b", "value": 1}]},
+        "하나만 적는다",
+    ),
+    Violation(
+        "metrics", "product_revenue", {"source": {"table": "t", "column": "a", "operation": "add"}}, "operation은",
+    ),
+    Violation("metrics", "product_revenue", {"source": {"table": "t", "column": ["a", "b"]}}, "operation은"),
+    Violation(
+        "dimensions", "purchase_date", {"aliases": [{"text": "a", "grain": "hour"}], "time_grains": ["day"]}, "hour",
+    ),
+    Violation("dimensions", "customer_state", {"labels": {}}, "labels"),
+])
+def test_invalid_combination_is_rejected(case: Violation) -> None:
+    with pytest.raises(ValueError, match=case.message):
+        TypeAdapter(SECTIONS[case.section].model).validate_python(with_item(case))
+
+
+@pytest.mark.parametrize("types, expected", [
+    (["one_to_many", "one_to_one"], "one_to_many"),
+    (["many_to_one", "one_to_one"], "many_to_one"),
+    (["one_to_one", "one_to_one"], "one_to_one"),
+    (["many_to_one", "one_to_many"], "many_to_many"),
+])
+def test_chained_type(types: list[str], expected: str) -> None:
+    assert chained_type(types) == expected
+
+
+@pytest.fixture
+def root(tmp_path: Path) -> Path:
+    shutil.copytree(ONTOLOGY_DIR, tmp_path / "ontology")
+    shutil.copytree(CHECKS, tmp_path / "sql" / "checks")
+    return tmp_path / "ontology"
+
+
+def test_copy_loads(root: Path) -> None:
+    assert load_ontology(root) == ONTOLOGY
+
+
+def replaced(path: str, old: str, new: str, message: str) -> BrokenFile:
+    return BrokenFile(path, lambda root: (root / path).read_text("utf-8").replace(old, new, 1), message)
+
+
+@pytest.mark.parametrize("case", [
+    BrokenFile("dimensions/copy.yaml", lambda root: (root / "dimensions/r_score.yaml").read_text("utf-8"), "중복 id"),
+    BrokenFile("metrics/review.yaml", lambda root: "metric: []", "맨 위 키"),
+    BrokenFile("notes/a.yaml", lambda root: "id: a", "읽는 곳이 없는 파일"),
+    replaced("constraints/order.yaml", "rule: valid_order", "rule: missing", "없는 이름 missing"),
+    replaced("dimensions/customer_state.yaml", "name:", "nmae:", "nmae"),
+])
+def test_load_fails_on_broken_files(root: Path, case: BrokenFile) -> None:
+    text = case.text(root)
+    (root / case.path).parent.mkdir(exist_ok=True)
+    (root / case.path).write_text(text, encoding="utf-8")
+    with pytest.raises(ValueError, match=case.message):
+        load_ontology(root)

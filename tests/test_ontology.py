@@ -9,6 +9,7 @@ import pytest
 import yaml
 
 from text_to_sql.config import DB_PATH
+from text_to_sql.ontology import load_ontology
 
 ONTOLOGY = Path(__file__).resolve().parent.parent / "ontology"
 DB_TYPES = {
@@ -19,33 +20,18 @@ DB_TYPES = {
 }
 
 
-def load(folder, key=None):
-    docs = [
-        yaml.safe_load(path.read_text(encoding="utf-8"))
-        for path in sorted((ONTOLOGY / folder).glob("*.yaml"))
-    ]
-    items = [item for doc in docs for item in (doc[key] if key else [doc])]
-    ids = [item["id"] for item in items]
-    assert len(ids) == len(set(ids)), f"{folder}: 중복 id"
-    return dict(zip(ids, items, strict=True))
-
-
-CONCEPTS = load("concepts")
-RELATIONSHIPS = load("relationships")
-METRICS = load("metrics", "metrics")
-DIMENSIONS = load("dimensions")
-RULES = load("business_rules")
-CONSTRAINTS = load("constraints", "constraints")
+LOADED = load_ontology()
+CONCEPTS = LOADED.concepts
+RELATIONSHIPS = LOADED.relationships
+METRICS = LOADED.metrics
+DIMENSIONS = LOADED.dimensions
+RULES = LOADED.rules
 BASE_METRICS = {k: m for k, m in METRICS.items() if m["aggregation"] != "RATIO"}
 RATIO_METRICS = {k: m for k, m in METRICS.items() if m["aggregation"] == "RATIO"}
 
 
 def each(items):
     return pytest.mark.parametrize("item", items.values(), ids=items.keys())
-
-
-def attributes(concept):
-    return {a["id"] for a in CONCEPTS[concept]["attributes"]}
 
 
 def as_list(value):
@@ -78,7 +64,6 @@ def assert_unique(con, table, key):
 @each(CONCEPTS)
 def test_concept(item, con, columns):
     identity = as_list(item["identity"]["attribute"])
-    assert set(identity) <= attributes(item["id"])
     for attribute in item["attributes"]:
         source = attribute["source"]
         db_type = columns[source["table"], source["column"]]
@@ -89,43 +74,18 @@ def test_concept(item, con, columns):
         assert_unique(con, table, key)
 
 
-@each(RELATIONSHIPS)
+@each({k: r for k, r in RELATIONSHIPS.items() if "via" not in r["mapping"]})
 def test_relationship(item, con, columns):
-    assert {item["source"], item["target"]} <= CONCEPTS.keys()
     mapping = item["mapping"]
-    if "via" not in mapping:
-        for end in ("source", "target"):
-            assert (mapping[end]["table"], mapping[end]["column"]) in columns
-        one_sides = {
-            "one_to_many": ["source"],
-            "many_to_one": ["target"],
-            "one_to_one": ["source", "target"],
-        }[item["type"]]
-        for end in one_sides:
-            assert_unique(con, mapping[end]["table"], mapping[end]["column"])
-        return
-    current = item["source"]
-    steps = [RELATIONSHIPS[step["relationship"]] for step in mapping["via"]]
-    for relationship in steps:
-        assert relationship["source"] == current
-        current = relationship["target"]
-    assert current == item["target"]
-    assert item["type"] == chained_type([relationship["type"] for relationship in steps])
-
-
-def chained_type(types):
-    sides = [relationship_type.split("_to_") for relationship_type in types]
-    return "_to_".join("many" if "many" in [side[end] for side in sides] else "one" for end in (0, 1))
-
-
-@pytest.mark.parametrize("types, expected", [
-    (["one_to_many", "one_to_one"], "one_to_many"),
-    (["many_to_one", "one_to_one"], "many_to_one"),
-    (["one_to_one", "one_to_one"], "one_to_one"),
-    (["many_to_one", "one_to_many"], "many_to_many"),
-])
-def test_chained_type(types, expected):
-    assert chained_type(types) == expected
+    for end in ("source", "target"):
+        assert (mapping[end]["table"], mapping[end]["column"]) in columns
+    one_sides = {
+        "one_to_many": ["source"],
+        "many_to_one": ["target"],
+        "one_to_one": ["source", "target"],
+    }[item["type"]]
+    for end in one_sides:
+        assert_unique(con, mapping[end]["table"], mapping[end]["column"])
 
 
 SCOPE_KEYS = {"order": "order_id", "customer": "customer_unique_id"}
@@ -169,39 +129,13 @@ def test_base_metric(item, con, columns):
     source = item["source"]
     for column in as_list(source["column"]):
         assert (source["table"], column) in columns
-    assert len(as_list(source["column"])) == (2 if "operation" in source else 1)
-    grain = item["grain"]
-    assert set(as_list(grain["attribute"])) <= attributes(grain["concept"])
-    assert_unique(con, source["table"], grain["attribute"])
+    assert_unique(con, source["table"], item["grain"]["attribute"])
 
     assert con.execute(metric_sql(item)).fetchone()[0] > 0
 
 
-@each(RATIO_METRICS)
-def test_ratio_metric(item):
-    assert {item["numerator"], item["denominator"]} <= BASE_METRICS.keys()
-
-
-@each(DIMENSIONS)
-def test_dimension(item):
-    source = item["source"]
-    if "rule" in source:
-        assert source["rule"] in RULES
-        boolean = True
-    else:
-        attribute = next(a for a in CONCEPTS[source["concept"]]["attributes"] if a["id"] == source["attribute"])
-        boolean = attribute["data_type"] == "boolean"
-    if boolean:
-        assert set(item["labels"]) == {True, False}
-    else:
-        assert "labels" not in item
-    assert {n["metric"] for n in item.get("result_notes", [])} <= METRICS.keys()
-    assert set(item.get("group_with", [])) <= DIMENSIONS.keys()
-
-
 @each(RULES)
 def test_business_rule(item, con):
-    assert item["scope"]["concept"] in CONCEPTS
     matched, total = con.execute(
         f"SELECT COUNT(*) FILTER (WHERE {resolve(item['condition'])}), COUNT(*) FROM {item['scope']['table']}"
     ).fetchone()
@@ -210,8 +144,6 @@ def test_business_rule(item, con):
         f"SELECT COUNT(*) FROM {item['scope']['table']} WHERE ({resolve(item['condition'])}) IS NULL"
     ).fetchone()[0]
     assert (unknown > 0) == ("unknown_when" in item), f"판정이 NULL인 행: {unknown}"
-    if "applies_when" in item:
-        assert item["applies_when"]["rule"] in RULES
 
 
 @each(RULES)
@@ -222,113 +154,6 @@ def test_business_rule_check_finds_wrong_unknown_when(item, con):
         wrong = {**item, "unknown_when": "판정할 수 없음"}
     with pytest.raises(AssertionError, match="판정이 NULL인 행"):
         test_business_rule(wrong, con)
-
-
-@each(CONSTRAINTS)
-def test_constraint(item):
-    names = attributes(item["concept"]) | METRICS.keys()
-    assert set(item.get("attributes", [])) <= names
-    assert set(item.get("required_relationships", [])) <= RELATIONSHIPS.keys()
-    for condition in item.get("conditions", []):
-        assert condition_problem(condition, names) is None
-    if "applies_when" in item:
-        assert item["applies_when"]["rule"] in RULES
-    assert severity_problem(item) is None
-
-
-def condition_problem(condition, names):
-    if "when" in condition:
-        problem = condition_problem(condition["when"], names)
-        if problem:
-            return f"when: {problem}"
-    keys = condition.keys() - {"when", "tolerance"}
-    if keys not in ({"left", "operator", "right"}, {"left", "operator", "value"}):
-        return f"키는 left, operator와 right나 value 하나다: {sorted(keys)}"
-    missing = {condition[key] for key in ("left", "right") if key in condition} - names
-    return f"없는 이름: {sorted(missing)}" if missing else None
-
-
-@pytest.mark.parametrize("condition, valid", [
-    ({"left": "a", "operator": "<=", "right": "b"}, True),
-    ({"left": "a", "operator": "=", "value": 1, "when": {"left": "b", "operator": ">", "value": 1}}, True),
-    ({"left": "a", "operator": "<="}, False),
-    ({"operator": "<=", "right": "b"}, False),
-    ({"left": "a", "operator": "=", "right": "b", "value": 1}, False),
-    ({"left": "a", "operator": "<=", "rihgt": "b"}, False),
-    ({"left": "a", "operator": "<=", "right": "x"}, False),
-    ({"left": "a", "operator": "=", "value": 1, "when": {"left": "x", "operator": ">", "value": 1}}, False),
-])
-def test_condition_check_finds_violations(condition, valid):
-    assert (condition_problem(condition, {"a", "b"}) is None) is valid
-
-
-def severity_problem(item):
-    if item["severity"] not in ("error", "warning"):
-        return "severity는 error나 warning이다"
-    if ("check" in item) != (item["severity"] == "error"):
-        return "check는 error에만 적고, error에는 꼭 적는다"
-    if "check" in item and not (ONTOLOGY.parent / "sql" / "checks" / f"{item['check']}.sql").exists():
-        return "check가 가리키는 sql/checks 파일이 없다"
-    return None
-
-
-@pytest.mark.parametrize("item, valid", [
-    ({"severity": "error", "check": "purchase_after_approval"}, True),
-    ({"severity": "warning"}, True),
-    ({"severity": "info"}, False),
-    ({"severity": "error"}, False),
-    ({"severity": "error", "check": "missing"}, False),
-    ({"severity": "warning", "check": "purchase_after_approval"}, False),
-])
-def test_severity_check_finds_violations(item, valid):
-    assert (severity_problem(item) is None) is valid
-
-
-def alias_text(alias):
-    return alias["text"] if isinstance(alias, dict) else alias
-
-
-def grain_alias_problems(dimensions):
-    problems = []
-    for item in dimensions:
-        for alias in item.get("aliases", []):
-            if not isinstance(alias, dict):
-                continue
-            if set(alias) != {"text", "grain"}:
-                problems.append(f"{item['id']}: {alias} 키는 text와 grain이다")
-            elif alias["grain"] not in item.get("time_grains", []):
-                problems.append(f"{item['id']}: {alias['text']}의 grain {alias['grain']}이 time_grains에 없다")
-    return problems
-
-
-def test_grain_aliases_use_dimension_time_grains():
-    assert grain_alias_problems(DIMENSIONS.values()) == []
-
-
-def test_grain_alias_check_finds_violations():
-    timed = {"id": "t", "time_grains": ["day"], "aliases": ["시점", {"text": "일", "grain": "day"}]}
-    assert grain_alias_problems([timed]) == []
-    assert grain_alias_problems([{**timed, "aliases": [{"text": "월", "grain": "month"}]}]) == [
-        "t: 월의 grain month이 time_grains에 없다"]
-    assert grain_alias_problems([{"id": "n", "aliases": [{"text": "일", "grain": "day"}]}]) == [
-        "n: 일의 grain day이 time_grains에 없다"]
-    assert grain_alias_problems([{**timed, "aliases": [{"text": "일"}]}]) == [
-        "t: {'text': '일'} 키는 text와 grain이다"]
-    assert grain_alias_problems([{**timed, "aliases": [{"text": "일", "grain": "day", "name": "d"}]}]) == [
-        "t: {'text': '일', 'grain': 'day', 'name': 'd'} 키는 text와 grain이다"]
-
-
-def test_terms_are_unambiguous():
-    glossary = yaml.safe_load((ONTOLOGY / "glossary.yaml").read_text(encoding="utf-8"))
-    terms = glossary["ambiguous_terms"]
-    names = [
-        alias_text(alias)
-        for item in [*METRICS.values(), *DIMENSIONS.values()]
-        for alias in item["aliases"]
-    ] + [term["term"] for term in terms]
-    assert len(names) == len(set(names))
-    options = [option for term in terms for option in term["options"]]
-    assert {o["metric"] for o in options if "metric" in o} <= METRICS.keys()
 
 
 @pytest.mark.parametrize("metric, column", [
@@ -344,12 +169,7 @@ def test_item_amounts_match_fact_orders(con, metric, column):
     assert item_level == order_level
 
 
-REFERENCE_DATES = {
-    item["id"]: item["value"]
-    for item in yaml.safe_load((ONTOLOGY / "ontology.yaml").read_text(encoding="utf-8"))["reference_dates"]
-}
-
-
+REFERENCE_DATES = {id_: item["value"] for id_, item in LOADED.reference_dates.items()}
 GOLD_SQL = ONTOLOGY.parent / "sql" / "gold"
 
 
@@ -603,11 +423,6 @@ def test_average_delay_days_matches_silver_order_dates(con):
         if status == "delivered" and delivered is not None
     ]
     assert metric_value(con, "average_delay_days") == pytest.approx(statistics.mean(d for d in delays if d > 0))
-
-
-def test_rules_and_attributes_have_descriptions():
-    items = [*RULES.values()] + [a for c in CONCEPTS.values() for a in c["attributes"]]
-    assert [i["id"] for i in items if not i.get("description")] == []
 
 
 def population(item, key):
