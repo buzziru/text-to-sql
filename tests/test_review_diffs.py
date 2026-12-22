@@ -1,5 +1,6 @@
 import json
 from pathlib import Path
+from typing import NamedTuple
 
 import pytest
 
@@ -8,15 +9,20 @@ import review_diffs
 OUTPUTS = ["src/", "tests/", "sql/", "ontology/"]
 
 
-@pytest.mark.parametrize("path, expected", [
-    ("ontology/metrics/order_count.yaml", True),
-    ("sql/gold/04_dim_sellers.sql", True),
-    ("ontology/CLAUDE.md", False),
-    ("docs/plan.md", False),
-    (".claude/rubrics/code.md", False),
+class OutputPath(NamedTuple):
+    path: str
+    expected: bool
+
+
+@pytest.mark.parametrize("case", [
+    OutputPath("ontology/metrics/order_count.yaml", True),
+    OutputPath("sql/gold/04_dim_sellers.sql", True),
+    OutputPath("ontology/CLAUDE.md", False),
+    OutputPath("docs/plan.md", False),
+    OutputPath(".claude/rubrics/code.md", False),
 ])
-def test_is_output(path: str, expected: bool) -> None:
-    assert review_diffs.is_output(path, OUTPUTS) is expected
+def test_is_output(case: OutputPath) -> None:
+    assert review_diffs.is_output(case.path, OUTPUTS) is case.expected
 
 
 def test_last_evaluated_commit_takes_highest_round(tmp_path: Path) -> None:
@@ -41,15 +47,21 @@ def diff_dir(tmp_path: Path) -> Path:
     return path
 
 
-@pytest.mark.parametrize("agent, prompt, blocked", [
-    ("code-evaluator", "diff: C:\\repo\\_workspace\\review\\feat\\topic\\abc123def456\\outputs.diff", False),
-    ("code-evaluator", "diff: _workspace/review/feat/topic/abc123def456/rest.diff", True),
-    ("code-evaluator", "diff: _workspace/review/feat/topic/000000000000/outputs.diff", True),
-    ("pr-reviewer", "diff: _workspace/review/feat/topic/abc123def456/rest.diff", True),
-    ("Explore", "아무 지시", False),
+class AgentCall(NamedTuple):
+    agent: str
+    prompt: str
+    blocked: bool
+
+
+@pytest.mark.parametrize("case", [
+    AgentCall("code-evaluator", "diff: C:\\repo\\_workspace\\review\\feat\\topic\\abc123def456\\outputs.diff", False),
+    AgentCall("code-evaluator", "diff: _workspace/review/feat/topic/abc123def456/rest.diff", True),
+    AgentCall("code-evaluator", "diff: _workspace/review/feat/topic/000000000000/outputs.diff", True),
+    AgentCall("pr-reviewer", "diff: _workspace/review/feat/topic/abc123def456/rest.diff", True),
+    AgentCall("Explore", "아무 지시", False),
 ])
-def test_violation(diff_dir: Path, agent: str, prompt: str, blocked: bool) -> None:
-    assert (review_diffs.violation(agent, prompt, diff_dir) is not None) is blocked
+def test_violation(diff_dir: Path, case: AgentCall) -> None:
+    assert (review_diffs.violation(case.agent, case.prompt, diff_dir) is not None) is case.blocked
 
 
 def test_violation_passes_reviewer_with_rest_diff(diff_dir: Path) -> None:

@@ -142,7 +142,7 @@ def test_null_label_check_finds_missing_label(row_count: RowCount, dimension: st
     assert unlabeled_null_dimensions(ontology, row_count).keys() == {dimension}
 
 
-def literal(value: object) -> str:
+def literal(value: Scalar) -> str:
     return "'" + str(value).replace("'", "''") + "'"
 
 
@@ -163,6 +163,7 @@ def condition_sql(item: Filter, aliases: dict[Node, str], ontology: Ontology) ->
     label = ontology.dimensions[item.dimension.id].get("null_label")
     if label is not None:
         value = f"COALESCE({value}, {literal(label)})"
+    assert item.value is not None
     values = item.value if isinstance(item.value, list) else [item.value]
     return f"({value} IN ({', '.join(literal(v) for v in values)}))"
 

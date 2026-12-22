@@ -1,7 +1,7 @@
 import json
 import re
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 import pytest
 from pydantic import ValidationError
@@ -289,24 +289,30 @@ def test_invalid_ir_is_rejected(ir: Item) -> None:
         IR.model_validate(ir)
 
 
-@pytest.mark.parametrize("grain, unit, allowed", [
-    ("day", "month", True),
-    ("week", "week", True),
-    ("week", "month", False),
-    ("month", "year", True),
-    ("month", "day", False),
-    ("quarter", "quarter", True),
-    ("quarter", "month", False),
-    ("year", "quarter", False),
+class GrainUnit(NamedTuple):
+    grain: str
+    unit: str
+    allowed: bool
+
+
+@pytest.mark.parametrize("case", [
+    GrainUnit("day", "month", True),
+    GrainUnit("week", "week", True),
+    GrainUnit("week", "month", False),
+    GrainUnit("month", "year", True),
+    GrainUnit("month", "day", False),
+    GrainUnit("quarter", "quarter", True),
+    GrainUnit("quarter", "month", False),
+    GrainUnit("year", "quarter", False),
 ])
-def test_change_unit_matches_grain(grain: str, unit: str, allowed: bool) -> None:
+def test_change_unit_matches_grain(case: GrainUnit) -> None:
     ir = {
         "metrics": [{"id": "order_count", "calc": {
-            "type": "change", "time_dimension": "purchase_date", "shift": 1, "unit": unit,
+            "type": "change", "time_dimension": "purchase_date", "shift": 1, "unit": case.unit,
             "output": "previous"}}],
-        "dimensions": [{"id": "purchase_date", "grain": grain}],
+        "dimensions": [{"id": "purchase_date", "grain": case.grain}],
     }
-    if allowed:
+    if case.allowed:
         IR.model_validate(ir)
     else:
         with pytest.raises(ValidationError):

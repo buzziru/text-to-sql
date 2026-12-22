@@ -1,6 +1,7 @@
 from collections.abc import Iterable
 from dataclasses import replace
 from datetime import date
+from typing import NamedTuple
 
 import pytest
 
@@ -47,12 +48,19 @@ def relationships(joins: list[Join]) -> list[str]:
     return [join.relationship for join in joins if join.relationship]
 
 
-@pytest.mark.parametrize("metric, dimension, fan_outs", [
-    ("payment_amount", "product_category", (ITEM,)),
-    ("payment_amount", "seller_revenue_decile", (ITEM,)),
+class FanOut(NamedTuple):
+    metric: str
+    dimension: str
+    fan_outs: tuple[str, ...]
+
+
+@pytest.mark.parametrize("case", [
+    FanOut("payment_amount", "product_category", (ITEM,)),
+    FanOut("payment_amount", "seller_revenue_decile", (ITEM,)),
 ])
-def test_additive_metric_is_rejected_on_fan_out(metric: str, dimension: str, fan_outs: tuple[str, ...]) -> None:
-    assert plan_joins(metric, dims(dimension), [], ONTOLOGY) == Rejection(metric, {dimension: fan_outs})
+def test_additive_metric_is_rejected_on_fan_out(case: FanOut) -> None:
+    expected = Rejection(case.metric, {case.dimension: case.fan_outs})
+    assert plan_joins(case.metric, dims(case.dimension), [], ONTOLOGY) == expected
 
 
 def test_count_is_rejected_like_sum() -> None:
@@ -61,16 +69,22 @@ def test_count_is_rejected_like_sum() -> None:
     assert isinstance(plan_joins("payment_count", dims("product_category"), [], ontology), Rejection)
 
 
-@pytest.mark.parametrize("metric, dimension, key", [
-    ("product_revenue", "product_category", None),
-    ("payment_amount", "customer_state", None),
-    ("customer_count", "rfm_segment", None),
-    ("order_count", "product_category", ("order_id",)),
-    ("average_review_score", "product_category", ("order_id",)),
-    ("median_days_to_second_purchase", "purchase_date", ("customer_unique_id",)),
+class DistinctKey(NamedTuple):
+    metric: str
+    dimension: str
+    key: tuple[str, ...] | None
+
+
+@pytest.mark.parametrize("case", [
+    DistinctKey("product_revenue", "product_category", None),
+    DistinctKey("payment_amount", "customer_state", None),
+    DistinctKey("customer_count", "rfm_segment", None),
+    DistinctKey("order_count", "product_category", ("order_id",)),
+    DistinctKey("average_review_score", "product_category", ("order_id",)),
+    DistinctKey("median_days_to_second_purchase", "purchase_date", ("customer_unique_id",)),
 ])
-def test_distinct_key_only_on_fan_out(metric: str, dimension: str, key: tuple[str, ...] | None) -> None:
-    assert plan(metric, [dimension]).distinct_key == key
+def test_distinct_key_only_on_fan_out(case: DistinctKey) -> None:
+    assert plan(case.metric, [case.dimension]).distinct_key == case.key
 
 
 def test_fan_out_filter_uses_exists() -> None:
@@ -107,20 +121,26 @@ def test_filters_on_same_fan_out_share_one_exists() -> None:
     assert relationships(group.joins).count(ITEM) == 1
 
 
-@pytest.mark.parametrize("metric, negative, positive", [
-    ("order_count", category(Op.NE, "x"), category(Op.EQ, "x")),
-    ("order_count", category(Op.NOT_IN, ["x", "y"]), category(Op.IN, ["x", "y"])),
-    (
+class NegativeFilter(NamedTuple):
+    metric: str
+    negative: Filter
+    positive: Filter
+
+
+@pytest.mark.parametrize("case", [
+    NegativeFilter("order_count", category(Op.NE, "x"), category(Op.EQ, "x")),
+    NegativeFilter("order_count", category(Op.NOT_IN, ["x", "y"]), category(Op.IN, ["x", "y"])),
+    NegativeFilter(
         "median_days_to_second_purchase",
         SegmentFilter(kind="segment", rule="late_delivery", negate=True),
         SegmentFilter(kind="segment", rule="late_delivery"),
     ),
 ])
-def test_lone_negative_filter_on_fan_out_means_no_matching_row(metric: str, negative: Filter, positive: Filter) -> None:
-    (group,) = plan(metric, filters=[negative]).exists_filters
+def test_lone_negative_filter_on_fan_out_means_no_matching_row(case: NegativeFilter) -> None:
+    (group,) = plan(case.metric, filters=[case.negative]).exists_filters
     assert group.negated
-    assert group.filters[0] == positive
-    (group,) = plan(metric, filters=[positive]).exists_filters
+    assert group.filters[0] == case.positive
+    (group,) = plan(case.metric, filters=[case.positive]).exists_filters
     assert not group.negated
 
 

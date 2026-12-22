@@ -1,5 +1,6 @@
 from dataclasses import dataclass
 from pathlib import Path
+from typing import NamedTuple
 
 import pytest
 
@@ -40,25 +41,29 @@ def send(repo: Repo, name: str, tool: str | None = None, **tool_input: str) -> l
     return hook.check({"hook_event_name": name, "tool_name": tool, "tool_input": tool_input, "cwd": repo.cwd})
 
 
-@pytest.mark.parametrize("path, message, blocked", [
-    ("src/a.py", "feat: a" + CLAUDE, True),
-    ("src/a.py", "feat: a\n\n테스트: 없음()" + CLAUDE, True),
-    ("src/a.py", "feat: a\n\n테스트: 맡김" + CLAUDE, True),
-    ("src/a.py", "feat: a\n\n테스트: 없음(이름만 바꿈)" + CLAUDE, False),
-    ("src/a.py", "사용자 커밋", False),
-    ("sql/gold/a.sql", "feat: a" + CLAUDE, True),
-    ("ontology/metrics/a.yaml", "feat: a" + CLAUDE, True),
-    ("docs/a.md", "docs: a" + CLAUDE, False),
-    ("eval/dev.jsonl", "feat: a" + CLAUDE, False),
-    ("ontology/CLAUDE.md", "docs: a" + CLAUDE, False),
+class UnitCommit(NamedTuple):
+    path: str
+    message: str
+    blocked: bool
+
+
+@pytest.mark.parametrize("case", [
+    UnitCommit("src/a.py", "feat: a" + CLAUDE, True),
+    UnitCommit("src/a.py", "feat: a\n\n테스트: 없음()" + CLAUDE, True),
+    UnitCommit("src/a.py", "feat: a\n\n테스트: 맡김" + CLAUDE, True),
+    UnitCommit("src/a.py", "feat: a\n\n테스트: 없음(이름만 바꿈)" + CLAUDE, False),
+    UnitCommit("src/a.py", "사용자 커밋", False),
+    UnitCommit("sql/gold/a.sql", "feat: a" + CLAUDE, True),
+    UnitCommit("ontology/metrics/a.yaml", "feat: a" + CLAUDE, True),
+    UnitCommit("docs/a.md", "docs: a" + CLAUDE, False),
+    UnitCommit("eval/dev.jsonl", "feat: a" + CLAUDE, False),
+    UnitCommit("ontology/CLAUDE.md", "docs: a" + CLAUDE, False),
 ])
-def test_unit_without_mark_or_handoff_is_blocked_at_every_point(
-    repo: Repo, path: str, message: str, blocked: bool
-) -> None:
-    repo(path, message)
-    assert bool(send(repo, "Stop")) is blocked
-    assert bool(send(repo, "PreToolUse", "Agent", subagent_type="code-evaluator")) is blocked
-    assert bool(send(repo, "PreToolUse", "Bash", command="git add a && git commit -m b")) is blocked
+def test_unit_without_mark_or_handoff_is_blocked_at_every_point(repo: Repo, case: UnitCommit) -> None:
+    repo(case.path, case.message)
+    assert bool(send(repo, "Stop")) is case.blocked
+    assert bool(send(repo, "PreToolUse", "Agent", subagent_type="code-evaluator")) is case.blocked
+    assert bool(send(repo, "PreToolUse", "Bash", command="git add a && git commit -m b")) is case.blocked
 
 
 def test_calling_test_author_with_the_commit_clears_it(repo: Repo) -> None:
@@ -76,15 +81,20 @@ def test_calling_test_author_with_the_commit_clears_it(repo: Repo) -> None:
     assert len(send(repo, "Stop")) == 1
 
 
-@pytest.mark.parametrize("body, blocked", [
-    ("1. a\n2. b\n3. c", False),
-    ("1. a\n2. b\n3. c\n4. d", True),
-    ("- a", True),
+class AuthorCall(NamedTuple):
+    body: str
+    blocked: bool
+
+
+@pytest.mark.parametrize("case", [
+    AuthorCall("1. a\n2. b\n3. c", False),
+    AuthorCall("1. a\n2. b\n3. c\n4. d", True),
+    AuthorCall("- a", True),
 ])
-def test_test_author_call_takes_at_most_three_numbered_tests(repo: Repo, body: str, blocked: bool) -> None:
+def test_test_author_call_takes_at_most_three_numbered_tests(repo: Repo, case: AuthorCall) -> None:
     commit = repo("src/a.py", "feat: a\n\n테스트: 맡김" + CLAUDE)
-    prompt = f"맡긴 커밋: {commit}\n{body}"
-    assert bool(send(repo, "PreToolUse", "Agent", subagent_type="test-author", prompt=prompt)) is blocked
+    prompt = f"맡긴 커밋: {commit}\n{case.body}"
+    assert bool(send(repo, "PreToolUse", "Agent", subagent_type="test-author", prompt=prompt)) is case.blocked
 
 
 def test_test_author_call_needs_a_commit_of_this_branch(repo: Repo) -> None:

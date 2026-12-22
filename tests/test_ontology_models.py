@@ -195,14 +195,19 @@ def test_invalid_combination_is_rejected(case: Violation) -> None:
         TypeAdapter(SECTIONS[case.section].model).validate_python(with_item(case))
 
 
-@pytest.mark.parametrize("types, expected", [
-    (["one_to_many", "one_to_one"], "one_to_many"),
-    (["many_to_one", "one_to_one"], "many_to_one"),
-    (["one_to_one", "one_to_one"], "one_to_one"),
-    (["many_to_one", "one_to_many"], "many_to_many"),
+class Chain(NamedTuple):
+    types: list[str]
+    expected: str
+
+
+@pytest.mark.parametrize("case", [
+    Chain(["one_to_many", "one_to_one"], "one_to_many"),
+    Chain(["many_to_one", "one_to_one"], "many_to_one"),
+    Chain(["one_to_one", "one_to_one"], "one_to_one"),
+    Chain(["many_to_one", "one_to_many"], "many_to_many"),
 ])
-def test_chained_type(types: list[str], expected: str) -> None:
-    assert chained_type(types) == expected
+def test_chained_type(case: Chain) -> None:
+    assert chained_type(case.types) == case.expected
 
 
 @pytest.fixture

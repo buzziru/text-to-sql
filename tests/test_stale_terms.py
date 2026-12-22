@@ -1,5 +1,6 @@
 import subprocess
 from pathlib import Path
+from typing import NamedTuple
 
 import pytest
 
@@ -12,17 +13,28 @@ def metric(aliases: str, metric_id: str = "item_count") -> str:
     return f"metrics:\n  - id: {metric_id}\n    aliases: {aliases}\n"
 
 
-@pytest.mark.parametrize("after, removed", [
-    ({METRIC: metric("[판매 수량]")}, ["판매 상품 수"]),
-    ({METRIC: metric("[]"), "ontology/glossary.yaml": "ambiguous_terms:\n  - term: 판매 상품 수\n"}, ["판매 상품 수"]),
-    ({METRIC: metric("[]"), "ontology/metrics/b.yaml": metric("[판매 상품 수]", "product_count")}, ["판매 상품 수"]),
-    ({METRIC: metric("[판매 상품 수]", "sold_count")}, ["item_count", "판매 상품 수"]),
-    ({METRIC: metric("[{text: 판매 상품 수, grain: day}]")}, []),
-    ({"ontology/metrics/b.yaml": metric("[판매 상품 수]")}, []),
-    ({}, ["item_count", "판매 상품 수"]),
+class Removal(NamedTuple):
+    after: dict[str, str]
+    removed: list[str]
+
+
+@pytest.mark.parametrize("case", [
+    Removal({METRIC: metric("[판매 수량]")}, ["판매 상품 수"]),
+    Removal(
+        {METRIC: metric("[]"), "ontology/glossary.yaml": "ambiguous_terms:\n  - term: 판매 상품 수\n"},
+        ["판매 상품 수"],
+    ),
+    Removal(
+        {METRIC: metric("[]"), "ontology/metrics/b.yaml": metric("[판매 상품 수]", "product_count")},
+        ["판매 상품 수"],
+    ),
+    Removal({METRIC: metric("[판매 상품 수]", "sold_count")}, ["item_count", "판매 상품 수"]),
+    Removal({METRIC: metric("[{text: 판매 상품 수, grain: day}]")}, []),
+    Removal({"ontology/metrics/b.yaml": metric("[판매 상품 수]")}, []),
+    Removal({}, ["item_count", "판매 상품 수"]),
 ])
-def test_removed_names(after: dict[str, str], removed: list[str]) -> None:
-    assert stale_terms.removed_names({METRIC: metric("[판매 상품 수]")}, after) == removed
+def test_removed_names(case: Removal) -> None:
+    assert stale_terms.removed_names({METRIC: metric("[판매 상품 수]")}, case.after) == case.removed
 
 
 def test_lines_with_allows_particles_but_not_longer_ids() -> None:
@@ -50,15 +62,20 @@ def test_report_counts_lines_when_many() -> None:
     assert stale_terms.report(before, after) == ["지운 이름 '도시'", "  few.md: 1줄", "  many.md: 10줄"]
 
 
-@pytest.mark.parametrize("path, expected", [
-    ("eval/test.jsonl", True),
-    ("docs/data/data_dictionary.md", True),
-    ("docs/data/data_quality.md", False),
-    ("notebooks/CLAUDE.md", False),
-    (".claude/harness/CHANGELOG.md", False),
+class SearchPath(NamedTuple):
+    path: str
+    expected: bool
+
+
+@pytest.mark.parametrize("case", [
+    SearchPath("eval/test.jsonl", True),
+    SearchPath("docs/data/data_dictionary.md", True),
+    SearchPath("docs/data/data_quality.md", False),
+    SearchPath("notebooks/CLAUDE.md", False),
+    SearchPath(".claude/harness/CHANGELOG.md", False),
 ])
-def test_records_are_not_searched(path: str, expected: bool) -> None:
-    assert stale_terms.is_target(path) is expected
+def test_records_are_not_searched(case: SearchPath) -> None:
+    assert stale_terms.is_target(case.path) is case.expected
 
 
 def test_unchanged_crlf_file_reads_the_same_from_commit_and_worktree(

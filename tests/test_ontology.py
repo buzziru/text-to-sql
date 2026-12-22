@@ -4,7 +4,7 @@ from collections import defaultdict
 from collections.abc import Iterator
 from datetime import date, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 import duckdb
 import pytest
@@ -277,15 +277,20 @@ def test_descriptions_do_not_copy_canonical_facts(path: Path) -> None:
     assert copied_facts(yaml.safe_load(path.read_text(encoding="utf-8"))) == []
 
 
-@pytest.mark.parametrize("description, copied", [
-    ("분석 시작일 2017-01-01 이후 처음 구매한 고객.", True),
-    (f"주문 상태 조건은 {RULES['valid_order']['condition']}이다.", True),
-    ("조건: " + RULES["observable_30d"]["condition"].replace(" AND ", "\n    AND "), True),
-    ("분석 시작일(analysis_start_date) 이후 처음 구매한 고객.", False),
+class Description(NamedTuple):
+    description: str
+    copied: bool
+
+
+@pytest.mark.parametrize("case", [
+    Description("분석 시작일 2017-01-01 이후 처음 구매한 고객.", True),
+    Description(f"주문 상태 조건은 {RULES['valid_order']['condition']}이다.", True),
+    Description("조건: " + RULES["observable_30d"]["condition"].replace(" AND ", "\n    AND "), True),
+    Description("분석 시작일(analysis_start_date) 이후 처음 구매한 고객.", False),
 ])
-def test_copied_facts_finds_dates_and_conditions(description: str, copied: bool) -> None:
-    doc = {"id": "x", "attributes": [{"id": "y", "description": description}]}
-    assert bool(copied_facts(doc)) == copied
+def test_copied_facts_finds_dates_and_conditions(case: Description) -> None:
+    doc = {"id": "x", "attributes": [{"id": "y", "description": case.description}]}
+    assert bool(copied_facts(doc)) == case.copied
 
 
 def metric_value(con: duckdb.DuckDBPyConnection, metric_id: str) -> float:
