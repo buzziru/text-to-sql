@@ -12,7 +12,7 @@
 | --- | --- | --- |
 | `concepts/` | 개념(엔티티) | `id`, `aliases`, `identity.attribute`, `attributes[].source`, `data_type` |
 | `relationships/` | 개념 사이 관계. 파일 하나에 관계 하나 | `source`, `target`, `type`(`one_to_many` 등), `mapping` |
-| `metrics/` | 지표 | `aggregation`, `expression`, `grain`, `source`, `default_filters`. 비율 지표는 `aggregation: RATIO`, `numerator`, `denominator` |
+| `metrics/` | 지표 | `aggregation`, `grain`, `source`(`table`, `column`, `operation`), `default_filters`. 비율 지표는 `aggregation: RATIO`, `numerator`, `denominator` |
 | `dimensions/` | 차원(IR의 `dimensions`가 가리키는 값) | `source.concept`, `source.attribute`, `time_grains`, `group_with`, `null_label`, `result_notes`. 규칙의 판정을 값으로 쓰는 차원은 `source.rule`을 쓴다. 이 차원과 `boolean` 속성을 원천으로 쓰는 차원에는 `labels`(`true`, `false`)를 둔다 |
 | `business_rules/` | 업무 규칙 | `condition`, `scope.concept`, `scope.table`, `applies_when.rule`(이 규칙을 적용하기 전에 걸러 둘 규칙), `unknown_when`(판정이 NULL이 되는 경우. NULL이 나오는 규칙에만 적는다). 위반을 검사하는 규칙에는 `severity` |
 | `constraints/` | 개념별 제약 | `constraints[]`, `conditions`, `attributes`, `applies_when.rule`, `required_relationships` |
@@ -31,6 +31,7 @@
 - `grain`이 다른 지표를 함께 쓰면 지표마다 따로 집계한 뒤 결과를 나눈 차원으로 결합한다.
 - 지표를 결합할 때 한쪽에만 있는 차원값도 남긴다. 값이 없는 지표는 비워 두고, 개수 지표만 0으로 채운다.
 - fan-out은 관계의 `type`으로 판정한다. 판정과 처리는 `src/text_to_sql/joins.py`의 `plan_joins`가 정하고, 검증기와 컴파일러는 그 결과를 쓴다.
+- 지표의 값은 `source`의 컬럼을 `aggregation`으로 집계한 것이다. SQL 식은 적지 않는다. 컴파일러와 Power BI가 같은 정의에서 각자의 식을 만든다. 컬럼 둘을 계산한 값을 집계하면 `source.operation`에 계산을 적는다. `add`는 두 컬럼의 합, `days_between`은 첫 컬럼의 날짜부터 둘째 컬럼의 날짜까지의 일수(시각은 버린다)다.
 - 지표의 원천 테이블은 `grain.attribute`와 이름이 같은 컬럼으로 그 개념에 조인한다.
 - 비율 지표의 `numerator`와 `denominator`에는 지표 `id`를 적는다. 분자와 분모를 각각 집계한 뒤 나누며, 둘 다 나눌 수 있는 차원으로만 나눈다.
 - 지표는 다른 언급이 없으면 배송 완료 주문만 센다.

@@ -134,8 +134,18 @@ def filtered(select, item):
     return sql
 
 
+AGGREGATES = {
+    "SUM": "SUM({})", "COUNT": "COUNT({})", "COUNT_DISTINCT": "COUNT(DISTINCT {})",
+    "AVG": "AVG({})", "MEDIAN": "MEDIAN({})",
+}
+OPERATIONS = {"add": "{} + {}", "days_between": "DATE_DIFF('day', CAST({} AS DATE), CAST({} AS DATE))"}
+
+
 def metric_sql(item):
-    return filtered(item["expression"], item)
+    source = item["source"]
+    columns = [f"{source['table']}.{column}" for column in as_list(source["column"])]
+    value = OPERATIONS[source["operation"]].format(*columns) if "operation" in source else columns[0]
+    return filtered(AGGREGATES[item["aggregation"]].format(value), item)
 
 
 @each(BASE_METRICS)
@@ -143,7 +153,7 @@ def test_base_metric(item, con, columns):
     source = item["source"]
     for column in as_list(source["column"]):
         assert (source["table"], column) in columns
-        assert f"{source['table']}.{column}" in item["expression"]
+    assert len(as_list(source["column"])) == (2 if "operation" in source else 1)
     grain = item["grain"]
     assert set(as_list(grain["attribute"])) <= attributes(grain["concept"])
     assert_unique(con, source["table"], grain["attribute"])

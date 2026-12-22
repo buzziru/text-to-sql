@@ -10,9 +10,6 @@ metrics:
 
     aggregation: SUM
 
-    expression: >
-      SUM(silver.order_items.freight_value)
-
     grain:
       concept: order_item
       attribute:

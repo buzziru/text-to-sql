@@ -10,9 +10,6 @@ metrics:
 
     aggregation: COUNT_DISTINCT
 
-    expression: >
-      COUNT(DISTINCT gold.fact_orders.customer_unique_id)
-
     grain:
       concept: order
       attribute: order_id

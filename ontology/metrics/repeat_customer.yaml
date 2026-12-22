@@ -10,9 +10,6 @@ metrics:
 
     aggregation: COUNT_DISTINCT
 
-    expression: >
-      COUNT(DISTINCT gold.fact_orders.customer_unique_id)
-
     grain:
       concept: order
       attribute: order_id
@@ -35,11 +32,6 @@ metrics:
 
     aggregation: MEDIAN
 
-    expression: >
-      MEDIAN(DATE_DIFF('day',
-        CAST(gold.dim_customers.first_purchase_at AS DATE),
-        CAST(gold.dim_customers.second_purchase_at AS DATE)))
-
     grain:
       concept: customer
       attribute: customer_unique_id
@@ -49,6 +41,7 @@ metrics:
       column:
         - first_purchase_at
         - second_purchase_at
+      operation: days_between
 
     default_filters:
       - rule: repeat_customer
