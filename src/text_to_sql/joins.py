@@ -7,10 +7,11 @@ fan-out은 지표의 한 행이 조인 상대의 여러 행과 짝지어져 복�
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 
-from text_to_sql.ir import DimensionFilter, DimensionRef, Filter, MetricFilter, SegmentFilter, TimeRangeFilter
+from text_to_sql.ir import DimensionFilter, DimensionRef, Filter, MetricFilter, Op, SegmentFilter, TimeRangeFilter
 from text_to_sql.ontology import Ontology
 
 ADDITIVE = frozenset({"SUM", "COUNT"})
+POSITIVE_OPS = {Op.NE: Op.EQ, Op.NOT_IN: Op.IN}
 
 
 @dataclass(frozen=True)
@@ -34,10 +35,14 @@ class Join:
 
 @dataclass
 class ExistsFilter:
-    """첫 조인의 `left`는 바깥 질의의 테이블이다. 한 행이 `filters`를 모두 만족해야 한다."""
+    """첫 조인의 `left`는 바깥 질의의 테이블이다. 한 행이 `filters`를 모두 만족해야 한다.
+
+    `negated`이면 `NOT EXISTS`로 건다. 이때 `filters`에는 부정을 푼 조건이 들어 있다.
+    """
 
     joins: list[Join] = field(default_factory=list)
     filters: list[Filter] = field(default_factory=list)
+    negated: bool = False
 
 
 @dataclass(frozen=True)
@@ -138,6 +143,11 @@ def plan_joins(
         group.joins = joins.joins
         group.filters.append(condition)
 
+    for _, group in exists.values():
+        if len(group.filters) == 1 and (positive := _without_negation(group.filters[0])):
+            group.filters = [positive]
+            group.negated = True
+
     return JoinPlan(
         base=outer.base,
         joins=outer.joins,
@@ -223,6 +233,15 @@ def _source_nodes(dimension: str, ontology: Ontology) -> list[Node]:
 def _dimension_nodes(ref: DimensionRef, ontology: Ontology) -> list[Node]:
     ids = [ref.id] if ref.elapsed is None else [ref.elapsed.start, ref.elapsed.end]
     return [node for dimension in ids for node in _source_nodes(dimension, ontology)]
+
+
+def _without_negation(condition: Filter) -> Filter | None:
+    match condition:
+        case DimensionFilter(op=op) if op in POSITIVE_OPS:
+            return condition.model_copy(update={"op": POSITIVE_OPS[op]})
+        case SegmentFilter(negate=True):
+            return condition.model_copy(update={"negate": False})
+    return None
 
 
 def _filter_nodes(condition: Filter, ontology: Ontology) -> list[Node]:

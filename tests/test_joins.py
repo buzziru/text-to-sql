@@ -16,6 +16,10 @@ def equals(dimension, value="x"):
     return DimensionFilter(kind="dimension", dimension=DimensionRef(id=dimension), op="=", value=value)
 
 
+def category(op, value):
+    return DimensionFilter(kind="dimension", dimension=DimensionRef(id="product_category"), op=op, value=value)
+
+
 def plan(metric, dimensions=(), filters=(), per=None):
     return plan_joins(metric, dims(*dimensions), filters, ONTOLOGY, per)
 
@@ -82,6 +86,37 @@ def test_filters_on_same_fan_out_share_one_exists():
     (group,) = plan("order_count", filters=conditions).exists_filters
     assert group.filters == conditions
     assert relationships(group.joins).count(ITEM) == 1
+
+
+@pytest.mark.parametrize("metric, negative, positive", [
+    ("order_count", category("!=", "x"), category("=", "x")),
+    ("order_count", category("not_in", ["x", "y"]), category("in", ["x", "y"])),
+    (
+        "median_days_to_second_purchase",
+        SegmentFilter(kind="segment", rule="late_delivery", negate=True),
+        SegmentFilter(kind="segment", rule="late_delivery"),
+    ),
+])
+def test_lone_negative_filter_on_fan_out_means_no_matching_row(metric, negative, positive):
+    (group,) = plan(metric, filters=[negative]).exists_filters
+    assert group.negated
+    assert group.filters == [positive]
+    (group,) = plan(metric, filters=[positive]).exists_filters
+    assert not group.negated
+
+
+def test_negative_filter_applies_to_the_row_shared_with_another_filter():
+    conditions = [category("!=", "x"), equals("seller_revenue_decile", 1)]
+    (group,) = plan("order_count", filters=conditions).exists_filters
+    assert not group.negated
+    assert group.filters == conditions
+
+
+def test_negative_filter_applies_to_the_row_shared_with_a_dimension():
+    condition = category("!=", "x")
+    result = plan("order_count", ["product_category"], [condition])
+    assert condition in result.row_filters
+    assert not result.exists_filters
 
 
 def test_filter_beyond_shared_fan_out_uses_exists_from_joined_row():
