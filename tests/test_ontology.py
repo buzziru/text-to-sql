@@ -189,6 +189,16 @@ def test_business_rule(item, con):
         assert item["applies_when"]["rule"] in RULES
 
 
+@each({k: rule for k, rule in RULES.items() if "severity" not in rule})
+def test_business_rule_check_finds_wrong_unknown_when(item, con):
+    if "unknown_when" in item:
+        wrong = {k: v for k, v in item.items() if k != "unknown_when"}
+    else:
+        wrong = {**item, "unknown_when": "판정할 수 없음"}
+    with pytest.raises(AssertionError, match="판정이 NULL인 행"):
+        test_business_rule(wrong, con)
+
+
 @each(CONSTRAINTS)
 def test_constraint(item):
     names = attributes(item["concept"]) | METRICS.keys()
