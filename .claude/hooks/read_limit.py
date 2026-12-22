@@ -18,12 +18,19 @@ def refusal(event: dict[str, Any], max_chars: int) -> str | None:
     path = Path(given["file_path"])
     if event.get("agent_id") or path.suffix.lower() in NOT_TEXT or not path.is_file():
         return None
-    size = selected_size(path, given.get("offset") or 1, given.get("limit"))
+    notebook = path.suffix.lower() == ".ipynb"
+    offset, limit = (1, None) if notebook else (given.get("offset") or 1, given.get("limit"))
+    size = selected_size(path, offset, limit)
     if size <= max_chars:
         return None
+    narrow = (
+        "Read는 노트북에서 offset과 limit을 무시하므로, 스크립트로 필요한 셀만 출력하거나"
+        if notebook
+        else "줄 번호를 찾아 offset과 limit으로 필요한 곳만 읽거나"
+    )
     return (
         f"읽으려는 범위가 {size:,}자로 상한 {max_chars:,}자를 넘는다. "
-        "줄 번호를 찾아 offset과 limit으로 필요한 곳만 읽거나, 넓게 읽어야 하면 reader 에이전트에 맡긴다."
+        f"{narrow}, 넓게 읽어야 하면 reader 에이전트에 맡긴다."
     )
 
 

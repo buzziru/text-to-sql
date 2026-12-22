@@ -19,13 +19,16 @@ class ReadCall(NamedTuple):
     ReadCall("big.md", {"offset": 1, "limit": 10}, {}, False),
     ReadCall("big.md", {"offset": 1, "limit": 11}, {}, True),
     ReadCall("big.md", {"offset": 11}, {}, False),
+    ReadCall("big.md", {"offset": 5, "limit": 11}, {}, True),
+    ReadCall("big.ipynb", {"offset": 1, "limit": 1}, {}, True),
+    ReadCall("small.ipynb", {}, {}, False),
     ReadCall("big.md", {}, {"agent_id": "a1"}, False),
     ReadCall("small.md", {}, {}, False),
     ReadCall("big.png", {}, {}, False),
     ReadCall("missing.md", {}, {}, False),
 ])
 def test_main_reads_only_ranges_within_the_limit(tmp_path: Path, case: ReadCall) -> None:
-    for name, lines in {"big.md": 20, "small.md": 10, "big.png": 20}.items():
+    for name, lines in {"big.md": 20, "small.md": 10, "big.png": 20, "big.ipynb": 20, "small.ipynb": 10}.items():
         (tmp_path / name).write_text("가나다라마바사아자\n" * lines, encoding="utf-8")
     event = {"tool_input": {"file_path": str(tmp_path / case.name), **case.given}, **case.agent}
     assert (read_limit.refusal(event, 100) is not None) is case.refused
