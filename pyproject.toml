@@ -35,7 +35,7 @@ extend-exclude = ["notebooks"]
 select = ["E", "F", "I", "B", "ANN"]
 
 [tool.ruff.lint.isort]
-known-first-party = ["text_to_sql", "read_limit", "review_diffs", "stale_terms", "test_handoff"]
+known-first-party = ["text_to_sql", "look", "read_limit", "review_diffs", "stale_terms", "test_handoff"]
 
 [tool.pytest.ini_options]
 pythonpath = [".claude/hooks", ".claude/harness"]
