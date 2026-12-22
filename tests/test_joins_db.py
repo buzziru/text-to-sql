@@ -5,7 +5,7 @@ import pytest
 
 from text_to_sql.config import DB_PATH
 from text_to_sql.ir import DimensionFilter, DimensionRef
-from text_to_sql.joins import JoinPlan, Node, Rejection, plan_joins
+from text_to_sql.joins import VALID_ORDER, JoinPlan, Node, Rejection, plan_joins
 from text_to_sql.ontology import load_ontology
 
 ONTOLOGY = load_ontology()
@@ -169,3 +169,34 @@ def test_category_filter_and_its_negation_split_all_orders(row_count):
         " JOIN silver.product_category_name_translation_all c USING (product_category_name)"
         " WHERE o.order_status = 'delivered' AND c.product_category_name_english = 'office_furniture')"
     )
+
+
+def planned_customer_values(plan, dimension, ontology):
+    clause, aliases = aliased_from(plan)
+    node, column = value_source(dimension, ontology)
+    where = ""
+    if VALID_ORDER in plan.row_filters:
+        rule = ontology.rules[VALID_ORDER.rule]
+        order = aliases[Node(rule["scope"]["concept"], rule["scope"]["table"])]
+        where = f" WHERE {order}.order_id IN (SELECT order_id FROM {rule['scope']['table']} WHERE {rule['condition']})"
+    return f"SELECT t0.customer_unique_id, {aliases[node]}.{column} FROM {clause}{where}"
+
+
+@pytest.mark.parametrize(
+    ("dimension", "expected"),
+    [
+        ("customer_state", "SELECT customer_unique_id, customer_state FROM gold.fact_orders"),
+        (
+            "product_category",
+            "SELECT f.customer_unique_id, c.product_category_name_english FROM gold.fact_orders f"
+            " LEFT JOIN silver.order_items i USING (order_id)"
+            " LEFT JOIN silver.products p USING (product_id)"
+            " LEFT JOIN silver.product_category_name_translation_all c USING (product_category_name)",
+        ),
+    ],
+)
+def test_customer_metric_plan_reaches_only_delivered_order_values(row_count, dimension, expected):
+    plan = plan_joins("observable_customer_count_30d", [DimensionRef(id=dimension)], [], ONTOLOGY)
+    planned = planned_customer_values(plan, dimension, ONTOLOGY)
+    assert row_count(f"({planned} EXCEPT {expected})") == 0
+    assert row_count(f"({expected} EXCEPT {planned})") == 0
