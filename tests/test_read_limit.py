@@ -1,4 +1,7 @@
 import json
+import os
+import subprocess
+import sys
 from pathlib import Path
 from typing import NamedTuple
 
@@ -77,6 +80,23 @@ def test_declared_file_is_read_beyond_the_limit(tmp_path: Path, case: Declaratio
     listed.parent.mkdir(parents=True)
     listed.write_text(f"| 파일 | 정하려는 것 | 이유 |\n| --- | --- | --- |\n{case.row}\n", encoding="utf-8")
     assert refused(tmp_path, "docs/a.md", 1, 30) is case.refused
+
+
+def test_compaction_clears_only_its_own_session(tmp_path: Path) -> None:
+    hooks = json.loads(read_limit.SETTINGS.read_text(encoding="utf-8"))["hooks"]["SessionStart"]
+    [matcher] = [entry["matcher"] for entry in hooks for h in entry["hooks"] if "read_limit" in h["command"]]
+    assert matcher == "compact"
+    folder = tmp_path / "claude-read-limit"
+    folder.mkdir()
+    for session in ("s1", "s2"):
+        (folder / f"{session}.jsonl").write_text("", encoding="utf-8")
+    subprocess.run(
+        [sys.executable, read_limit.__file__],
+        input=json.dumps({"hook_event_name": "SessionStart", "session_id": "s1"}).encode(),
+        env={**os.environ, "TMPDIR": str(tmp_path), "TEMP": str(tmp_path), "TMP": str(tmp_path)},
+        check=True,
+    )
+    assert [path.name for path in folder.iterdir()] == ["s2.jsonl"]
 
 
 def test_limit_is_set_for_shell_and_read() -> None:

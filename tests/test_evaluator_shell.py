@@ -1,5 +1,4 @@
 import json
-import re
 import subprocess
 import sys
 from pathlib import Path
@@ -7,6 +6,7 @@ from typing import NamedTuple
 
 import evaluator_shell
 import pytest
+import yaml
 
 ROOT = Path(__file__).resolve().parent.parent
 LOOK = evaluator_shell.LOOK
@@ -52,17 +52,52 @@ def test_only_named_other_agents_and_main_are_free() -> None:
     assert evaluator_shell.refusal({**call, "agent_id": "a1"}) is not None
 
 
+def has_shell(tools: str | list[str] | None) -> bool:
+    if tools is None:
+        return True
+    names = tools.split(",") if isinstance(tools, str) else tools
+    return any(name.strip().split("(")[0] in {"*", "Bash", "PowerShell"} for name in names)
+
+
+@pytest.mark.parametrize("head", [
+    "name: a",
+    "tools: Read, Bash",
+    "tools: Bash(git *)",
+    "tools:\n  - Read\n  - PowerShell",
+])
+def test_shell_is_found_in_every_form_of_tools(head: str) -> None:
+    assert has_shell(yaml.safe_load(head).get("tools"))
+
+
+def test_agent_without_shell_is_not_counted() -> None:
+    assert not has_shell("Read, Grep, Glob")
+
+
 def test_every_evaluating_agent_with_a_shell_is_limited() -> None:
     texts = [path.read_text(encoding="utf-8") for path in (ROOT / ".claude" / "agents").glob("*.md")]
-    judging = [text for text in texts if re.search(r"^사유: (검증|권한)$", text, re.M)]
-    with_shell = [text for text in judging if re.search(r"^tools:.*Bash", text, re.M)]
-    assert {re.findall(r"^name: (\S+)", text, re.M)[0] for text in with_shell} == evaluator_shell.LOOK_ONLY
+    judging = [text for text in texts if {"사유: 검증", "사유: 권한"} & set(text.splitlines())]
+    heads = [yaml.safe_load(text.split("---\n")[1]) for text in judging]
+    assert {head["name"] for head in heads if has_shell(head.get("tools"))} == evaluator_shell.LOOK_ONLY
 
 
-def test_registered_hook_blocks_when_it_cannot_judge() -> None:
+def test_registered_hook_runs_for_agents_and_blocks_on_failure() -> None:
     hooks = json.loads((ROOT / ".claude" / "settings.json").read_text(encoding="utf-8"))["hooks"]["PreToolUse"]
-    [command] = [h["command"] for entry in hooks for h in entry["hooks"] if "evaluator_shell" in h["command"]]
+    [(matcher, command)] = [
+        (entry["matcher"], h["command"]) for entry in hooks for h in entry["hooks"] if "evaluator_shell" in h["command"]
+    ]
+    assert set(matcher.split("|")) == {"Bash", "PowerShell"}
+    assert command.startswith('input=$(cat); case "$input" in *agent_id*) printf \'%s\' "$input" | ')
     assert command.endswith('evaluator_shell.py" || exit 2;; esac')
-    for given in ('{"agent_id": "a1", broken', '{"agent_id": "a1", "agent_type": "pr-reviewer", "tool_input": {}}'):
-        run = subprocess.run([sys.executable, evaluator_shell.__file__], input=given.encode(), capture_output=True)
-        assert run.returncode
+
+
+def exit_code(given: str) -> int:
+    run = subprocess.run([sys.executable, evaluator_shell.__file__], input=given.encode(), capture_output=True)
+    return run.returncode
+
+
+def test_script_exit_code_blocks_all_but_look() -> None:
+    event = {"agent_id": "a1", "agent_type": "pr-reviewer"}
+    assert exit_code(json.dumps({**event, "tool_input": {"command": f"{LOOK} src"}})) == 0
+    assert exit_code(json.dumps({**event, "tool_input": {"command": "git status"}})) == 2
+    assert exit_code(json.dumps({**event, "tool_input": {}}))
+    assert exit_code('{"agent_id": "a1", broken')
