@@ -1,0 +1,72 @@
+import json
+from pathlib import Path
+from typing import NamedTuple
+
+import pytest
+
+import look
+
+PYTHON = '''import os
+
+type Item = dict[str, int]
+LIMIT = 3
+
+
+@decorate
+def first(x: int) -> int:
+    return x
+
+
+class Second:
+    a = 1
+'''
+METRICS = """metrics:
+  - id: one
+    source:
+      id: inner
+      table: t
+
+  - id: two
+    rule: one
+"""
+NOTEBOOK = {"cells": [
+    {"cell_type": "markdown", "source": ["\n", "# 제목"]},
+    {"cell_type": "code", "source": ["x = 1"], "outputs": [
+        {"text": ["글자\n"]}, {"data": {"text/plain": ["표"], "text/html": ["<b>"]}}, {"data": {"image/png": "AAA"}},
+    ]},
+]}
+
+
+class Query(NamedTuple):
+    file: str
+    find: str | None
+    places: list[str]
+
+
+@pytest.fixture
+def folder(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    monkeypatch.chdir(tmp_path)
+    for name, text in {
+        "a.py": PYTHON, "m.yaml": METRICS, "r.yaml": "id: rule\ncondition: a\n", "n.ipynb": json.dumps(NOTEBOOK),
+    }.items():
+        Path(name).write_text(text, encoding="utf-8")
+    return tmp_path
+
+
+@pytest.mark.parametrize("case", [
+    Query("a.py", None, ["a.py:3-3 Item", "a.py:4-4 LIMIT", "a.py:7-9 first", "a.py:12-13 Second"]),
+    Query("m.yaml", None, ["m.yaml:2-6 one", "m.yaml:7-8 two"]),
+    Query("r.yaml", None, ["r.yaml:1-2 rule"]),
+    Query("n.ipynb", None, ["n.ipynb 셀 0 0", "n.ipynb 셀 1 1"]),
+    Query("a.py", "return", ["a.py:7-9 first"]),
+    Query("n.ipynb", "표", ["n.ipynb 셀 1 1"]),
+    Query("n.ipynb", "없는 말", []),
+])
+def test_places_point_to_the_source(folder: Path, case: Query) -> None:
+    rows = [line.split("\t") for line in look.look([Path(case.file)], case.find, [])]
+    assert [f"{place} {name}" for place, name, _ in rows] == case.places
+
+
+def test_show_prints_only_the_chosen_ones(folder: Path) -> None:
+    assert look.look([Path()], None, ["two"]) == ["== m.yaml:7-8\n7\t  - id: two\n8\t    rule: one"]
+    assert look.look([Path("n.ipynb")], None, ["1"]) == ["== n.ipynb 셀 1\nx = 1\n[출력]\n글자\n\n[출력]\n표"]

@@ -106,7 +106,9 @@ def each(values):
 def test_collection_stops_however_the_mark_is_written(pytester: pytest.Pytester, test: str) -> None:
     pytester.makeconftest(Path(conftest.__file__).read_text(encoding="utf-8"))
     pytester.makepyfile(MARKS + test)
-    pytester.runpytest().assert_outcomes(errors=1)
+    result = pytester.runpytest()
+    result.assert_outcomes(errors=1)
+    result.stdout.fnmatch_lines(["*사례의 타입 선언이*"])
 
 
 def test_typed_cases_are_collected(pytester: pytest.Pytester) -> None:

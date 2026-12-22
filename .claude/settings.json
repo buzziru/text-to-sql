@@ -1,4 +1,5 @@
 {
+  "bashOutputMaxChars": 8000,
   "permissions": {
     "deny": [
       "Bash(git push origin main*)",
@@ -46,6 +47,15 @@
           {
             "type": "command",
             "command": "input=$(cat); case \"$input\" in *commit*) printf '%s' \"$input\" | uv run --no-sync --project \"$CLAUDE_PROJECT_DIR\" python \"$CLAUDE_PROJECT_DIR/.claude/hooks/test_handoff.py\";; esac"
+          }
+        ]
+      },
+      {
+        "matcher": "Read",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "uv run --no-sync --project \"$CLAUDE_PROJECT_DIR\" python \"$CLAUDE_PROJECT_DIR/.claude/hooks/read_limit.py\""
           }
         ]
       }
