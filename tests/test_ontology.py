@@ -593,6 +593,18 @@ def test_median_days_to_second_purchase_matches_purchase_dates(con, first_two_pu
     assert metric_value(con, "median_days_to_second_purchase") == statistics.median(gaps)
 
 
+def test_average_delay_days_matches_silver_order_dates(con):
+    rows = con.execute(
+        "SELECT order_status, order_estimated_delivery_date, order_delivered_customer_date FROM silver.orders"
+    ).fetchall()
+    delays = [
+        (delivered.date() - estimated.date()).days
+        for status, estimated, delivered in rows
+        if status == "delivered" and delivered is not None
+    ]
+    assert metric_value(con, "average_delay_days") == pytest.approx(statistics.mean(d for d in delays if d > 0))
+
+
 def test_rules_and_attributes_have_descriptions():
     items = [*RULES.values()] + [a for c in CONCEPTS.values() for a in c["attributes"]]
     assert [i["id"] for i in items if not i.get("description")] == []
