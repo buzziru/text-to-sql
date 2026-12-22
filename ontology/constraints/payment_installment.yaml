@@ -1,0 +1,23 @@
+constraints:
+  - id: payment_installment_eligibility
+    name: Payment Installment Eligibility
+    concept: payment
+    type: domain_validity
+
+    description: >
+      할부(2회 이상)는 신용카드 결제에서만 쓸 수 있다.
+
+    attributes:
+      - payment_installments
+      - payment_type
+
+    conditions:
+      - when:
+          left: payment_installments
+          operator: ">"
+          value: 1
+        left: payment_type
+        operator: "="
+        value: credit_card
+
+    severity: warning

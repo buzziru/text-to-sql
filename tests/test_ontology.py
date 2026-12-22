@@ -202,20 +202,19 @@ def test_dimension(item):
 @each(RULES)
 def test_business_rule(item, con):
     assert item["scope"]["concept"] in CONCEPTS
-    if "severity" not in item:
-        matched, total = con.execute(
-            f"SELECT COUNT(*) FILTER (WHERE {resolve(item['condition'])}), COUNT(*) FROM {item['scope']['table']}"
-        ).fetchone()
-        assert 0 < matched < total, f"해당 행이 없거나 모든 행이 해당한다: {matched}/{total}"
-        unknown = con.execute(
-            f"SELECT COUNT(*) FROM {item['scope']['table']} WHERE ({resolve(item['condition'])}) IS NULL"
-        ).fetchone()[0]
-        assert (unknown > 0) == ("unknown_when" in item), f"판정이 NULL인 행: {unknown}"
+    matched, total = con.execute(
+        f"SELECT COUNT(*) FILTER (WHERE {resolve(item['condition'])}), COUNT(*) FROM {item['scope']['table']}"
+    ).fetchone()
+    assert 0 < matched < total, f"해당 행이 없거나 모든 행이 해당한다: {matched}/{total}"
+    unknown = con.execute(
+        f"SELECT COUNT(*) FROM {item['scope']['table']} WHERE ({resolve(item['condition'])}) IS NULL"
+    ).fetchone()[0]
+    assert (unknown > 0) == ("unknown_when" in item), f"판정이 NULL인 행: {unknown}"
     if "applies_when" in item:
         assert item["applies_when"]["rule"] in RULES
 
 
-@each({k: rule for k, rule in RULES.items() if "severity" not in rule})
+@each(RULES)
 def test_business_rule_check_finds_wrong_unknown_when(item, con):
     if "unknown_when" in item:
         wrong = {k: v for k, v in item.items() if k != "unknown_when"}
@@ -231,9 +230,33 @@ def test_constraint(item):
     assert set(item.get("attributes", [])) <= names
     assert set(item.get("required_relationships", [])) <= RELATIONSHIPS.keys()
     for condition in item.get("conditions", []):
-        assert {condition["left"], condition["right"]} <= names
+        for side in (condition, condition.get("when", {})):
+            assert {side[key] for key in ("left", "right") if key in side} <= names
     if "applies_when" in item:
         assert item["applies_when"]["rule"] in RULES
+    assert severity_problem(item) is None
+
+
+def severity_problem(item):
+    if item["severity"] not in ("error", "warning"):
+        return "severity는 error나 warning이다"
+    if ("check" in item) != (item["severity"] == "error"):
+        return "check는 error에만 적고, error에는 꼭 적는다"
+    if "check" in item and not (ONTOLOGY.parent / "sql" / "checks" / f"{item['check']}.sql").exists():
+        return "check가 가리키는 sql/checks 파일이 없다"
+    return None
+
+
+@pytest.mark.parametrize("item, valid", [
+    ({"severity": "error", "check": "purchase_after_approval"}, True),
+    ({"severity": "warning"}, True),
+    ({"severity": "info"}, False),
+    ({"severity": "error"}, False),
+    ({"severity": "error", "check": "missing"}, False),
+    ({"severity": "warning", "check": "purchase_after_approval"}, False),
+])
+def test_severity_check_finds_violations(item, valid):
+    assert (severity_problem(item) is None) is valid
 
 
 def alias_text(alias):

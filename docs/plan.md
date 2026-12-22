@@ -105,7 +105,6 @@ Console 크레딧은 4단계를, 나머지는 5단계를 시작할 때 확인한
 - `geolocation` 개념이 없는데 `Brazil_CEP.yaml`이 가리킨다. 우편번호가 고유하지 않아 쓰임을 정한 뒤 넣는다.
 - 구성비(전체 합계 중 각 지역이나 기간의 몫)를 IR에서 어떻게 표현할지 정한다. 노트북 03에서 썼지만 분자·분모 형식으로는 적을 수 없다.
 - `ontology/glossary.yaml`의 `ambiguous_terms`가 질문에 나오면 되묻는 동작을 IR과 응답에 어떻게 넣을지 정한다.
-- `ontology/constraints/`의 `severity`가 질의 때의 안내 수준인지, 위반 때 빌드를 막을지까지 뜻하는지 정한다. 분류 규칙(`valid_order`, `repeat_customer`, `late_delivery`)에는 `severity`를 쓰지 않는다. 등급 기준은 검증기를 만들 때 정하기를 권했고 사용자가 확정하지는 않았다. `temporal.yaml`은 주문·승인 순서 위반을 `warning`으로 두는데 `sql/checks/purchase_after_approval.sql`은 빌드를 막는다.
 - `silver.customers`의 도시명을 정규화할지 정한다. 원본 표기 일부가 정규화하면 달라진다.
 - 개념 속성의 별칭을 질문 해석에 쓸지 정한다. 쓰면 지표·차원 별칭과 겹친다("배송비", "결제 금액", "결제액", "상품 분류" 등). #8 평가 F3에서 나왔다.
 - "최근 N주"(`last`의 `week`)를 주 경계에 맞출지 정한다. 기준일이 토요일이라 8주를 거꾸로 세면 첫 주가 이틀만 든다. 평가셋 T23의 정답은 기준일부터 거꾸로 센 56일이다.

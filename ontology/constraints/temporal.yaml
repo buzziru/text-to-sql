@@ -1,23 +1,39 @@
 constraints:
-  - id: order_temporal_sequence
-    name: Order Temporal Sequence
+  - id: order_purchase_before_approval
+    name: Order Purchase Before Approval
     concept: order
     type: temporal
 
     description: >
-      주문 처리 단계의 시각은 시간 순서에 따라 역전되지 않아야 한다.
+      주문의 승인 시각은 구매 시각보다 빠르지 않아야 한다.
 
     attributes:
       - purchase_timestamp
       - approved_at
-      - delivered_carrier_date
-      - delivered_customer_date
 
     conditions:
       - left: purchase_timestamp
         operator: <=
         right: approved_at
 
+    null_policy: skip_when_either_is_null
+    severity: error
+    check: purchase_after_approval
+
+  - id: order_temporal_sequence
+    name: Order Temporal Sequence
+    concept: order
+    type: temporal
+
+    description: >
+      승인, 배송업체 전달, 고객 배송 시각은 이 순서에서 역전되지 않아야 한다.
+
+    attributes:
+      - approved_at
+      - delivered_carrier_date
+      - delivered_customer_date
+
+    conditions:
       - left: approved_at
         operator: <=
         right: delivered_carrier_date

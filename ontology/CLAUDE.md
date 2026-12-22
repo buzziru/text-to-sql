@@ -14,13 +14,18 @@
 | `relationships/` | 개념 사이 관계. 파일 하나에 관계 하나 | `source`, `target`, `type`(`one_to_many` 등), `mapping` |
 | `metrics/` | 지표 | `aggregation`, `grain`, `source`(`table`, `column`, `operation`), `default_filters`. 비율 지표는 `aggregation: RATIO`, `numerator`, `denominator` |
 | `dimensions/` | 차원(IR의 `dimensions`가 가리키는 값) | `source.concept`, `source.attribute`, `time_grains`, `group_with`, `null_label`, `result_notes`. 규칙의 판정을 값으로 쓰는 차원은 `source.rule`을 쓴다. 이 차원과 `boolean` 속성을 원천으로 쓰는 차원에는 `labels`(`true`, `false`)를 둔다 |
-| `business_rules/` | 업무 규칙 | `condition`, `scope.concept`, `scope.table`, `applies_when.rule`(이 규칙을 적용하기 전에 걸러 둘 규칙), `unknown_when`(판정이 NULL이 되는 경우. NULL이 나오는 규칙에만 적는다). 위반을 검사하는 규칙에는 `severity` |
-| `constraints/` | 개념별 제약 | `constraints[]`, `conditions`, `attributes`, `applies_when.rule`, `required_relationships` |
+| `business_rules/` | 업무 규칙 | `condition`, `scope.concept`, `scope.table`, `applies_when.rule`(이 규칙을 적용하기 전에 걸러 둘 규칙), `unknown_when`(판정이 NULL이 되는 경우. NULL이 나오는 규칙에만 적는다). |
+| `constraints/` | 데이터 품질 제약 | `constraints[]`, `conditions`(`left`, `operator`, `right`나 `value`, 조건을 적용할 행을 고르는 `when`), `attributes`, `applies_when.rule`, `required_relationships`, `severity`, `check` |
 | `domain_knowledges/` | 도메인 사실(브라질 CEP 등) | `facts[]` |
 | `glossary.yaml` | 여러 뜻으로 읽혀 별칭에 넣지 않고 되물을 말. `metric`이 없는 선택지는 아직 지표가 없는 뜻 | `ambiguous_terms[]` |
 | `ontology.yaml` | 분석에 쓰는 날짜. 다른 파일의 설명에는 날짜 대신 이 `id`를 적는다 | `reference_dates[]`의 `id`, `value` |
 
 관계의 `mapping`은 두 형태다. 직접 조인은 `mapping.source`와 `mapping.target`에 테이블과 컬럼을 적는다. 다른 관계를 거치는 관계는 `mapping.via`에 관계 `id` 목록을 적는다. `via` 관계는 사람과 LLM이 개념 사이의 뜻을 읽는 설명이고 조인에는 쓰지 않는다. 조인은 직접 관계만 따라가므로 `via` 관계를 더하거나 지워도 SQL은 같다. `type`에는 거치는 관계들을 이은 결과를 적는다.
+
+`constraints/`는 데이터 품질을 관리하는 용도다. 검증기와 컴파일러는 읽지 않으며, 위반이 있어도 질의를 막거나 행을 거르지 않는다. `severity`는 둘이다.
+
+- `error`: 위반이 있으면 빌드를 막는다. `check`에 `sql/checks/`의 파일 이름(확장자 없이)을 적는다.
+- `warning`: 위반이 있어도 빌드를 막지 않고 데이터를 그대로 둔다.
 
 지표와 차원은 아래처럼 적는다.
 
