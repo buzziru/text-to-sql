@@ -11,9 +11,6 @@ metrics:
 
     aggregation: COUNT_DISTINCT
 
-    expression: >
-      COUNT(DISTINCT gold.fact_orders.order_id)
-
     grain:
       concept: order
       attribute: order_id
@@ -35,9 +32,6 @@ metrics:
       배송 시각이 기록된 주문의 수.
 
     aggregation: COUNT_DISTINCT
-
-    expression: >
-      COUNT(DISTINCT gold.fact_orders.order_id)
 
     grain:
       concept: order
@@ -61,11 +55,6 @@ metrics:
 
     aggregation: AVG
 
-    expression: >
-      AVG(DATE_DIFF('day',
-        CAST(gold.fact_orders.order_estimated_delivery_date AS DATE),
-        CAST(gold.fact_orders.order_delivered_customer_date AS DATE)))
-
     grain:
       concept: order
       attribute: order_id
@@ -75,6 +64,7 @@ metrics:
       column:
         - order_estimated_delivery_date
         - order_delivered_customer_date
+      operation: days_between
 
     default_filters:
       - rule: late_delivery

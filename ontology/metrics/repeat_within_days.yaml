@@ -10,9 +10,6 @@ metrics:
 
     aggregation: COUNT_DISTINCT
 
-    expression: >
-      COUNT(DISTINCT gold.dim_customers.customer_unique_id)
-
     grain:
       concept: customer
       attribute: customer_unique_id
@@ -33,9 +30,6 @@ metrics:
       30일 내 재구매 고객의 수.
 
     aggregation: COUNT_DISTINCT
-
-    expression: >
-      COUNT(DISTINCT gold.dim_customers.customer_unique_id)
 
     grain:
       concept: customer
@@ -60,9 +54,6 @@ metrics:
 
     aggregation: COUNT_DISTINCT
 
-    expression: >
-      COUNT(DISTINCT gold.dim_customers.customer_unique_id)
-
     grain:
       concept: customer
       attribute: customer_unique_id
@@ -83,9 +74,6 @@ metrics:
       90일 내 재구매 고객의 수.
 
     aggregation: COUNT_DISTINCT
-
-    expression: >
-      COUNT(DISTINCT gold.dim_customers.customer_unique_id)
 
     grain:
       concept: customer
@@ -110,9 +98,6 @@ metrics:
 
     aggregation: COUNT_DISTINCT
 
-    expression: >
-      COUNT(DISTINCT gold.dim_customers.customer_unique_id)
-
     grain:
       concept: customer
       attribute: customer_unique_id
@@ -133,9 +118,6 @@ metrics:
       180일 내 재구매 고객의 수.
 
     aggregation: COUNT_DISTINCT
-
-    expression: >
-      COUNT(DISTINCT gold.dim_customers.customer_unique_id)
 
     grain:
       concept: customer
@@ -160,9 +142,6 @@ metrics:
 
     aggregation: COUNT_DISTINCT
 
-    expression: >
-      COUNT(DISTINCT gold.dim_customers.customer_unique_id)
-
     grain:
       concept: customer
       attribute: customer_unique_id
@@ -183,9 +162,6 @@ metrics:
       365일 내 재구매 고객의 수.
 
     aggregation: COUNT_DISTINCT
-
-    expression: >
-      COUNT(DISTINCT gold.dim_customers.customer_unique_id)
 
     grain:
       concept: customer

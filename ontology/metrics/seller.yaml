@@ -10,9 +10,6 @@ metrics:
 
     aggregation: COUNT_DISTINCT
 
-    expression: >
-      COUNT(DISTINCT silver.order_items.seller_id)
-
     grain:
       concept: order_item
       attribute:
@@ -36,9 +33,6 @@ metrics:
       팔린 상품의 종류 수. 같은 상품은 여러 번 팔려도 한 번 센다.
 
     aggregation: COUNT_DISTINCT
-
-    expression: >
-      COUNT(DISTINCT silver.order_items.product_id)
 
     grain:
       concept: order_item

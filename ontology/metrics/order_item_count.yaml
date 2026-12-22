@@ -11,9 +11,6 @@ metrics:
 
     aggregation: COUNT
 
-    expression: >
-      COUNT(silver.order_items.order_item_id)
-
     grain:
       concept: order_item
       attribute:

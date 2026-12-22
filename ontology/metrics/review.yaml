@@ -11,9 +11,6 @@ metrics:
 
     aggregation: AVG
 
-    expression: >
-      AVG(gold.fact_orders.review_score)
-
     grain:
       concept: order
       attribute: order_id

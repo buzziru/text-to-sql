@@ -16,9 +16,6 @@ metrics:
 
     aggregation: SUM
 
-    expression: >
-      SUM(silver.order_items.price + silver.order_items.freight_value)
-
     grain:
       concept: order_item
       attribute:
@@ -30,6 +27,7 @@ metrics:
       column:
         - price
         - freight_value
+      operation: add
 
     default_filters:
       - rule: valid_order

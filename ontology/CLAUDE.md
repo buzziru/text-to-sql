@@ -1,6 +1,6 @@
 # 온톨로지 YAML 규약
 
-- 원천은 `source.table`(`<스키마>.<테이블>`)과 `source.column`으로 적는다. 지표의 식이 컬럼을 둘 이상 쓰면 `source.column`을 목록으로 적는다. 어느 스키마를 원천으로 삼는지는 `docs/plan.md`의 데이터 절을 따른다.
+- 원천은 `source.table`(`<스키마>.<테이블>`)과 `source.column`으로 적는다. 어느 스키마를 원천으로 삼는지는 `docs/plan.md`의 데이터 절을 따른다.
 - 설명과 별칭은 한국어로 쓴다.
 - 별칭은 그 항목의 값 하나를 가리킨다. 시간 차원의 별칭이 grain을 정하는 말(첫 구매월, 주문일)이면 문자열 대신 `{text: <별칭>, grain: <grain>}`으로 적어 그 grain을 함께 둔다. grain은 그 차원의 `time_grains` 가운데 하나다. grain을 정하지 않는 말(구매 시점)은 문자열로 둔다.
 - 다른 개념의 같은 종류 항목과 겹칠 수 있는 말은 주체나 대상을 붙여 쓴다(`고객 도시`, `리뷰 점수`).
@@ -12,15 +12,20 @@
 | --- | --- | --- |
 | `concepts/` | 개념(엔티티) | `id`, `aliases`, `identity.attribute`, `attributes[].source`, `data_type` |
 | `relationships/` | 개념 사이 관계. 파일 하나에 관계 하나 | `source`, `target`, `type`(`one_to_many` 등), `mapping` |
-| `metrics/` | 지표 | `aggregation`, `expression`, `grain`, `source`, `default_filters`. 비율 지표는 `aggregation: RATIO`, `numerator`, `denominator` |
+| `metrics/` | 지표 | `aggregation`, `grain`, `source`(`table`, `column`, `operation`), `default_filters`. 비율 지표는 `aggregation: RATIO`, `numerator`, `denominator` |
 | `dimensions/` | 차원(IR의 `dimensions`가 가리키는 값) | `source.concept`, `source.attribute`, `time_grains`, `group_with`, `null_label`, `result_notes`. 규칙의 판정을 값으로 쓰는 차원은 `source.rule`을 쓴다. 이 차원과 `boolean` 속성을 원천으로 쓰는 차원에는 `labels`(`true`, `false`)를 둔다 |
-| `business_rules/` | 업무 규칙 | `condition`, `scope.concept`, `scope.table`, `applies_when.rule`(이 규칙을 적용하기 전에 걸러 둘 규칙), `unknown_when`(판정이 NULL이 되는 경우. NULL이 나오는 규칙에만 적는다). 위반을 검사하는 규칙에는 `severity` |
-| `constraints/` | 개념별 제약 | `constraints[]`, `conditions`, `attributes`, `applies_when.rule`, `required_relationships` |
+| `business_rules/` | 업무 규칙 | `condition`, `scope.concept`, `scope.table`, `applies_when.rule`(이 규칙을 적용하기 전에 걸러 둘 규칙), `unknown_when`(판정이 NULL이 되는 경우. NULL이 나오는 규칙에만 적는다). |
+| `constraints/` | 데이터 품질 제약 | `constraints[]`, `conditions`(`left`, `operator`, `right`나 `value`, 조건을 적용할 행을 고르는 `when`), `attributes`, `applies_when.rule`, `required_relationships`, `severity`, `check` |
 | `domain_knowledges/` | 도메인 사실(브라질 CEP 등) | `facts[]` |
 | `glossary.yaml` | 여러 뜻으로 읽혀 별칭에 넣지 않고 되물을 말. `metric`이 없는 선택지는 아직 지표가 없는 뜻 | `ambiguous_terms[]` |
 | `ontology.yaml` | 분석에 쓰는 날짜. 다른 파일의 설명에는 날짜 대신 이 `id`를 적는다 | `reference_dates[]`의 `id`, `value` |
 
-관계의 `mapping`은 두 형태다. 직접 조인은 `mapping.source`와 `mapping.target`에 테이블과 컬럼을 적는다. 다른 관계를 거치는 조인은 `mapping.via`에 관계 `id` 목록을 적는다.
+관계의 `mapping`은 두 형태다. 직접 조인은 `mapping.source`와 `mapping.target`에 테이블과 컬럼을 적는다. 다른 관계를 거치는 관계는 `mapping.via`에 관계 `id` 목록을 적는다. `via` 관계는 사람과 LLM이 개념 사이의 뜻을 읽는 설명이고 조인에는 쓰지 않는다. 조인은 직접 관계만 따라가므로 `via` 관계를 더하거나 지워도 SQL은 같다. `type`에는 거치는 관계들을 이은 결과를 적는다.
+
+`constraints/`는 데이터 품질을 관리하는 용도다. 검증기와 컴파일러는 읽지 않으며, 위반이 있어도 질의를 막거나 행을 거르지 않는다. `severity`는 둘이다.
+
+- `error`: 위반이 있으면 빌드를 막는다. `check`에 `sql/checks/`의 파일 이름(확장자 없이)을 적는다.
+- `warning`: 위반이 있어도 빌드를 막지 않고 데이터를 그대로 둔다.
 
 지표와 차원은 아래처럼 적는다.
 
@@ -31,12 +36,14 @@
 - `grain`이 다른 지표를 함께 쓰면 지표마다 따로 집계한 뒤 결과를 나눈 차원으로 결합한다.
 - 지표를 결합할 때 한쪽에만 있는 차원값도 남긴다. 값이 없는 지표는 비워 두고, 개수 지표만 0으로 채운다.
 - fan-out은 관계의 `type`으로 판정한다. 판정과 처리는 `src/text_to_sql/joins.py`의 `plan_joins`가 정하고, 검증기와 컴파일러는 그 결과를 쓴다.
+- 지표의 값은 `source`의 컬럼을 `aggregation`으로 집계한 것이다. SQL 식은 적지 않는다. 컴파일러와 Power BI가 같은 정의에서 각자의 식을 만든다. 컬럼 둘을 계산한 값을 집계하면 `source.column`을 목록으로 적고 `source.operation`에 계산을 적는다. `add`는 두 컬럼의 합, `days_between`은 첫 컬럼의 날짜부터 둘째 컬럼의 날짜까지의 일수(시각은 버린다)다.
 - 지표의 원천 테이블은 `grain.attribute`와 이름이 같은 컬럼으로 그 개념에 조인한다.
 - 비율 지표의 `numerator`와 `denominator`에는 지표 `id`를 적는다. 분자와 분모를 각각 집계한 뒤 나누며, 둘 다 나눌 수 있는 차원으로만 나눈다.
 - 지표는 다른 언급이 없으면 배송 완료 주문만 센다.
 - `default_filters`에는 조건을 다시 쓰지 않고 업무 규칙의 `id`를 `rule`로 적는다. 원천 테이블이 이미 그 조건으로 걸러져 있으면 비워 둔다.
 - 규칙의 `condition`은 `scope.table`의 한 행에 거는 SQL 조건이다. 날짜는 `{analysis_start_date}`처럼 `reference_dates`의 `id`를 중괄호로 감싸 적고, 컴파일러가 값으로 바꾼다.
 - `group_with`에는 늘 함께 나눠야 하는 차원의 `id`를 적는다. 이 차원은 컴파일러가 붙이고, IR에는 질문이 말한 차원만 적는다.
-- 차원값이 NULL이면 `null_label`을 값으로 본다. 결과를 나눌 때, 지표를 결합할 때, 부정 필터(`!=`, `not_in`)에 모두 적용하고, 크기 비교에서는 뺀다.
-- 규칙의 판정이 NULL이면 판정할 수 없다는 뜻이고, 부정해도 뺀다. 판정할 수 있는데 값이 없는 경우는 규칙이 거짓을 내게 쓴다.
+- 값이나 판정이 NULL이면 SQL은 조건을 참도 거짓도 아닌 모름으로 본다. 그대로 두면, 특히 부정할 때 남아야 할 것이 빠지거나 빠져야 할 것이 남아 질문의 뜻과 다른 결과가 나온다. 이를 막기 위해 NULL의 뜻을 아래처럼 정한다.
+  - 차원값이 NULL이면 `null_label`을 값으로 본다. 결과를 나눌 때, 지표를 결합할 때, 부정 필터(`!=`, `not_in`)에 모두 적용하고, 크기 비교에서는 뺀다.
+  - 규칙의 판정이 NULL이면 판정할 수 없다는 뜻이다. 그 행은 규칙에 해당한다고도, 해당하지 않는다고도 보지 않는다. 그래서 해당하는 행이 하나도 없어야 하는 조건은 판정할 수 없는 행이 섞이면 만족하지 않은 것으로 본다. 판정할 수 있는데 값이 없는 경우는 규칙이 거짓을 내게 쓴다.
 - `result_notes`는 그 차원으로 해당 지표를 나눌 때 결과와 함께 보여 줄 안내 문구다.

@@ -12,9 +12,6 @@ metrics:
 
     aggregation: SUM
 
-    expression: >
-      SUM(silver.order_payments.payment_value)
-
     grain:
       concept: payment
       attribute:
@@ -40,9 +37,6 @@ metrics:
       초과 결제 주문의 수.
 
     aggregation: COUNT_DISTINCT
-
-    expression: >
-      COUNT(DISTINCT gold.fact_orders.order_id)
 
     grain:
       concept: order

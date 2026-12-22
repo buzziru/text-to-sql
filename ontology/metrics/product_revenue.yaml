@@ -11,9 +11,6 @@ metrics:
 
     aggregation: SUM
 
-    expression: >
-      SUM(silver.order_items.price)
-
     grain:
       concept: order_item
       attribute:

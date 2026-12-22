@@ -1,3 +1,5 @@
+from dataclasses import replace
+
 import pytest
 
 from text_to_sql.ir import DimensionFilter, DimensionRef, Elapsed, MetricFilter, SegmentFilter, TimeRangeFilter
@@ -237,3 +239,14 @@ def test_every_join_starts_from_a_joined_table(metric):
                 assert join.left in joined
                 assert join.right not in joined
                 joined.append(join.right)
+
+
+def test_via_relationships_do_not_change_any_plan():
+    direct = {k: r for k, r in ONTOLOGY.relationships.items() if "via" not in r["mapping"]}
+    assert direct.keys() < ONTOLOGY.relationships.keys()
+    ontology = replace(ONTOLOGY, relationships=direct)
+    for metric, item in ONTOLOGY.metrics.items():
+        if item["aggregation"] == "RATIO":
+            continue
+        for dimension in ONTOLOGY.dimensions:
+            assert plan_joins(metric, dims(dimension), [], ontology) == plan(metric, [dimension])

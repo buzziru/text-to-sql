@@ -105,11 +105,27 @@ def test_relationship(item, con, columns):
             assert_unique(con, mapping[end]["table"], mapping[end]["column"])
         return
     current = item["source"]
-    for step in mapping["via"]:
-        relationship = RELATIONSHIPS[step["relationship"]]
+    steps = [RELATIONSHIPS[step["relationship"]] for step in mapping["via"]]
+    for relationship in steps:
         assert relationship["source"] == current
         current = relationship["target"]
     assert current == item["target"]
+    assert item["type"] == chained_type([relationship["type"] for relationship in steps])
+
+
+def chained_type(types):
+    sides = [relationship_type.split("_to_") for relationship_type in types]
+    return "_to_".join("many" if "many" in [side[end] for side in sides] else "one" for end in (0, 1))
+
+
+@pytest.mark.parametrize("types, expected", [
+    (["one_to_many", "one_to_one"], "one_to_many"),
+    (["many_to_one", "one_to_one"], "many_to_one"),
+    (["one_to_one", "one_to_one"], "one_to_one"),
+    (["many_to_one", "one_to_many"], "many_to_many"),
+])
+def test_chained_type(types, expected):
+    assert chained_type(types) == expected
 
 
 SCOPE_KEYS = {"order": "order_id", "customer": "customer_unique_id"}
@@ -134,8 +150,18 @@ def filtered(select, item):
     return sql
 
 
+AGGREGATES = {
+    "SUM": "SUM({})", "COUNT": "COUNT({})", "COUNT_DISTINCT": "COUNT(DISTINCT {})",
+    "AVG": "AVG({})", "MEDIAN": "MEDIAN({})",
+}
+OPERATIONS = {"add": "{} + {}", "days_between": "DATE_DIFF('day', CAST({} AS DATE), CAST({} AS DATE))"}
+
+
 def metric_sql(item):
-    return filtered(item["expression"], item)
+    source = item["source"]
+    columns = [f"{source['table']}.{column}" for column in as_list(source["column"])]
+    value = OPERATIONS[source["operation"]].format(*columns) if "operation" in source else columns[0]
+    return filtered(AGGREGATES[item["aggregation"]].format(value), item)
 
 
 @each(BASE_METRICS)
@@ -143,7 +169,7 @@ def test_base_metric(item, con, columns):
     source = item["source"]
     for column in as_list(source["column"]):
         assert (source["table"], column) in columns
-        assert f"{source['table']}.{column}" in item["expression"]
+    assert len(as_list(source["column"])) == (2 if "operation" in source else 1)
     grain = item["grain"]
     assert set(as_list(grain["attribute"])) <= attributes(grain["concept"])
     assert_unique(con, source["table"], grain["attribute"])
@@ -176,20 +202,19 @@ def test_dimension(item):
 @each(RULES)
 def test_business_rule(item, con):
     assert item["scope"]["concept"] in CONCEPTS
-    if "severity" not in item:
-        matched, total = con.execute(
-            f"SELECT COUNT(*) FILTER (WHERE {resolve(item['condition'])}), COUNT(*) FROM {item['scope']['table']}"
-        ).fetchone()
-        assert 0 < matched < total, f"해당 행이 없거나 모든 행이 해당한다: {matched}/{total}"
-        unknown = con.execute(
-            f"SELECT COUNT(*) FROM {item['scope']['table']} WHERE ({resolve(item['condition'])}) IS NULL"
-        ).fetchone()[0]
-        assert (unknown > 0) == ("unknown_when" in item), f"판정이 NULL인 행: {unknown}"
+    matched, total = con.execute(
+        f"SELECT COUNT(*) FILTER (WHERE {resolve(item['condition'])}), COUNT(*) FROM {item['scope']['table']}"
+    ).fetchone()
+    assert 0 < matched < total, f"해당 행이 없거나 모든 행이 해당한다: {matched}/{total}"
+    unknown = con.execute(
+        f"SELECT COUNT(*) FROM {item['scope']['table']} WHERE ({resolve(item['condition'])}) IS NULL"
+    ).fetchone()[0]
+    assert (unknown > 0) == ("unknown_when" in item), f"판정이 NULL인 행: {unknown}"
     if "applies_when" in item:
         assert item["applies_when"]["rule"] in RULES
 
 
-@each({k: rule for k, rule in RULES.items() if "severity" not in rule})
+@each(RULES)
 def test_business_rule_check_finds_wrong_unknown_when(item, con):
     if "unknown_when" in item:
         wrong = {k: v for k, v in item.items() if k != "unknown_when"}
@@ -205,9 +230,58 @@ def test_constraint(item):
     assert set(item.get("attributes", [])) <= names
     assert set(item.get("required_relationships", [])) <= RELATIONSHIPS.keys()
     for condition in item.get("conditions", []):
-        assert {condition["left"], condition["right"]} <= names
+        assert condition_problem(condition, names) is None
     if "applies_when" in item:
         assert item["applies_when"]["rule"] in RULES
+    assert severity_problem(item) is None
+
+
+def condition_problem(condition, names):
+    if "when" in condition:
+        problem = condition_problem(condition["when"], names)
+        if problem:
+            return f"when: {problem}"
+    keys = condition.keys() - {"when", "tolerance"}
+    if keys not in ({"left", "operator", "right"}, {"left", "operator", "value"}):
+        return f"키는 left, operator와 right나 value 하나다: {sorted(keys)}"
+    missing = {condition[key] for key in ("left", "right") if key in condition} - names
+    return f"없는 이름: {sorted(missing)}" if missing else None
+
+
+@pytest.mark.parametrize("condition, valid", [
+    ({"left": "a", "operator": "<=", "right": "b"}, True),
+    ({"left": "a", "operator": "=", "value": 1, "when": {"left": "b", "operator": ">", "value": 1}}, True),
+    ({"left": "a", "operator": "<="}, False),
+    ({"operator": "<=", "right": "b"}, False),
+    ({"left": "a", "operator": "=", "right": "b", "value": 1}, False),
+    ({"left": "a", "operator": "<=", "rihgt": "b"}, False),
+    ({"left": "a", "operator": "<=", "right": "x"}, False),
+    ({"left": "a", "operator": "=", "value": 1, "when": {"left": "x", "operator": ">", "value": 1}}, False),
+])
+def test_condition_check_finds_violations(condition, valid):
+    assert (condition_problem(condition, {"a", "b"}) is None) is valid
+
+
+def severity_problem(item):
+    if item["severity"] not in ("error", "warning"):
+        return "severity는 error나 warning이다"
+    if ("check" in item) != (item["severity"] == "error"):
+        return "check는 error에만 적고, error에는 꼭 적는다"
+    if "check" in item and not (ONTOLOGY.parent / "sql" / "checks" / f"{item['check']}.sql").exists():
+        return "check가 가리키는 sql/checks 파일이 없다"
+    return None
+
+
+@pytest.mark.parametrize("item, valid", [
+    ({"severity": "error", "check": "purchase_after_approval"}, True),
+    ({"severity": "warning"}, True),
+    ({"severity": "info"}, False),
+    ({"severity": "error"}, False),
+    ({"severity": "error", "check": "missing"}, False),
+    ({"severity": "warning", "check": "purchase_after_approval"}, False),
+])
+def test_severity_check_finds_violations(item, valid):
+    assert (severity_problem(item) is None) is valid
 
 
 def alias_text(alias):
@@ -517,6 +591,18 @@ def test_repeat_rate_matches_purchase_dates(con, first_two_purchase_dates, days)
 def test_median_days_to_second_purchase_matches_purchase_dates(con, first_two_purchase_dates):
     gaps = [(second - first).days for first, second in first_two_purchase_dates if second is not None]
     assert metric_value(con, "median_days_to_second_purchase") == statistics.median(gaps)
+
+
+def test_average_delay_days_matches_silver_order_dates(con):
+    rows = con.execute(
+        "SELECT order_status, order_estimated_delivery_date, order_delivered_customer_date FROM silver.orders"
+    ).fetchall()
+    delays = [
+        (delivered.date() - estimated.date()).days
+        for status, estimated, delivered in rows
+        if status == "delivered" and delivered is not None
+    ]
+    assert metric_value(con, "average_delay_days") == pytest.approx(statistics.mean(d for d in delays if d > 0))
 
 
 def test_rules_and_attributes_have_descriptions():
