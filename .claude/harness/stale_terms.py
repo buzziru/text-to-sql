@@ -3,6 +3,7 @@ import io
 import re
 import subprocess
 import tarfile
+from collections.abc import Iterator
 from pathlib import Path
 
 import yaml
@@ -11,22 +12,25 @@ TEXT_SUFFIXES = (".md", ".yaml", ".jsonl", ".json", ".py", ".sql")
 RECORDS = ("notebooks/", "docs/data/data_quality.md", ".claude/harness/CHANGELOG.md")
 MAX_LINES = 10
 
+type Files = dict[str, str]
+type Name = tuple[str | None, str, str]
 
-def is_target(path):
+
+def is_target(path: str) -> bool:
     return path.endswith(TEXT_SUFFIXES) and not path.startswith(RECORDS)
 
 
-def files_at(commit):
+def files_at(commit: str) -> Files:
     archive = subprocess.run(["git", "archive", commit], capture_output=True, check=True).stdout
     with tarfile.open(fileobj=io.BytesIO(archive)) as tar:
         return {
-            m.name: tar.extractfile(m).read().decode("utf-8").replace("\r\n", "\n")
+            m.name: file.read().decode("utf-8").replace("\r\n", "\n")
             for m in tar
-            if m.isfile() and is_target(m.name)
+            if is_target(m.name) and (file := tar.extractfile(m)) is not None
         }
 
 
-def files_in_worktree():
+def files_in_worktree() -> Files:
     listed = subprocess.run(
         ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
         capture_output=True, text=True, encoding="utf-8", check=True,
@@ -34,14 +38,14 @@ def files_in_worktree():
     return {p: Path(p).read_text(encoding="utf-8") for p in set(listed) if is_target(p) and Path(p).is_file()}
 
 
-def names(node, owner=None):
+def names(node: object, owner: str | None = None) -> Iterator[Name]:
     if isinstance(node, list):
         for item in node:
             yield from names(item, owner)
     elif isinstance(node, dict):
         if "id" in node:
             owner = node["id"]
-            yield owner, "id", owner
+            yield node["id"], "id", node["id"]
         if "term" in node:
             yield node["term"], "term", node["term"]
         aliases = node.get("aliases", [])
@@ -52,7 +56,7 @@ def names(node, owner=None):
                 yield from names(value, owner)
 
 
-def ontology_names(files):
+def ontology_names(files: Files) -> set[Name]:
     return {
         name
         for path, text in files.items()
@@ -61,11 +65,11 @@ def ontology_names(files):
     }
 
 
-def removed_names(before, after):
+def removed_names(before: Files, after: Files) -> list[str]:
     return sorted({text for _, _, text in ontology_names(before) - ontology_names(after)})
 
 
-def lines_with(name, files):
+def lines_with(name: str, files: Files) -> dict[str, list[int]]:
     pattern = re.compile(rf"(?<![A-Za-z0-9_]){re.escape(name)}(?![A-Za-z0-9_])")
     found = {}
     for path, text in sorted(files.items()):
@@ -75,7 +79,7 @@ def lines_with(name, files):
     return found
 
 
-def related_documents(before, after):
+def related_documents(before: Files, after: Files) -> dict[tuple[str, str], list[str]]:
     documents = {path: text for path, text in after.items() if path.endswith(".md")}
     changed = {p for p, text in before.items() if p.endswith(".md") and text != after.get(p)}
     related = {}
@@ -93,7 +97,7 @@ def related_documents(before, after):
     return related
 
 
-def report(before, after):
+def report(before: Files, after: Files) -> list[str]:
     out = []
     for name in removed_names(before, after):
         found = lines_with(name, after)

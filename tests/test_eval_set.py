@@ -2,7 +2,9 @@ import json
 import math
 import re
 from collections import defaultdict
+from collections.abc import Iterator
 from pathlib import Path
+from typing import Any, NamedTuple
 
 import duckdb
 import pytest
@@ -14,17 +16,28 @@ from text_to_sql.ir import IR, Share
 from text_to_sql.ir_forms import ir_forms
 from text_to_sql.ontology import load_ontology
 
+type Item = dict[str, Any]
+type Rows = list[tuple[Any, ...]]
+
+
+class Pair(NamedTuple):
+    id: str
+    position: int
+    ir: Item
+    sql: str
+
+
 EVAL = Path(__file__).resolve().parent.parent / "eval"
 SETS = {
     name: [json.loads(line) for line in (EVAL / f"{name}.jsonl").read_text(encoding="utf-8").splitlines()]
     for name in ("test", "dev")
 }
 ROWS = [row for rows in SETS.values() for row in rows]
-PAIRS = [(row["id"], i, ir, row["sql"][i]) for row in ROWS for i, ir in enumerate(row["ir"])]
+PAIRS = [Pair(row["id"], i, ir, row["sql"][i]) for row in ROWS for i, ir in enumerate(row["ir"])]
 ADDITIVE = {"SUM", "COUNT"}
 
 
-def source_tables(node):
+def source_tables(node: object) -> set[str]:
     if isinstance(node, dict):
         found = {node["table"]} if isinstance(node.get("table"), str) else set()
         return found.union(*(source_tables(v) for v in node.values()))
@@ -37,17 +50,17 @@ ONTOLOGY_TABLES = source_tables(vars(load_ontology()))
 
 
 @pytest.fixture(scope="module")
-def con():
+def con() -> Iterator[duckdb.DuckDBPyConnection]:
     with duckdb.connect(str(DB_PATH), read_only=True) as connection:
         yield connection
 
 
-def match_key(ir):
+def match_key(ir: Item) -> str:
     """`docs/plan.md` 평가 절의 IR 일치가 비교하는 요소. `name`은 가리키는 차원으로 바꾼다."""
     model = IR.model_validate(ir)
     dims = {d.ref: d.model_dump(mode="json", exclude={"name"}, exclude_none=True) for d in model.dimensions}
 
-    def resolve(ref):
+    def resolve(ref: str) -> str | Item:
         return dims.get(ref, ref)
 
     metrics = []
@@ -64,16 +77,16 @@ def match_key(ir):
     return json.dumps([sorted(json.dumps(x, sort_keys=True) for x in part) for part in parts])
 
 
-def result(con, sql):
+def result(con: duckdb.DuckDBPyConnection, sql: str) -> tuple[list[str], Rows]:
     rel = con.sql(sql)
     return rel.columns, rel.fetchall()
 
 
-def body(ir, rows):
+def body(ir: IR, rows: Rows) -> Rows:
     return rows[:-1] if ir.totals else rows
 
 
-def test_ids_are_unique_and_prefixed():
+def test_ids_are_unique_and_prefixed() -> None:
     for name, prefix in (("test", "T"), ("dev", "D")):
         ids = [row["id"] for row in SETS[name]]
         assert len(ids) == len(set(ids))
@@ -81,7 +94,7 @@ def test_ids_are_unique_and_prefixed():
 
 
 @pytest.mark.parametrize("row", ROWS, ids=[row["id"] for row in ROWS])
-def test_gold_matches_kind(row):
+def test_gold_matches_kind(row: Item) -> None:
     assert ("readings" in row) == (row["kind"] == "ambiguous")
     assert ("reason" in row) == (row["kind"] == "reject")
     if row["kind"] == "reject":
@@ -94,24 +107,24 @@ def test_gold_matches_kind(row):
 
 
 @pytest.mark.parametrize("row", ROWS, ids=[row["id"] for row in ROWS])
-def test_needs_list_exactly_the_missing_ids(row):
+def test_needs_list_exactly_the_missing_ids(row: Item) -> None:
     assert needs_mismatch([IR.model_validate(ir) for ir in row["ir"]], row["needs"]) == NO_MISMATCH
 
 
 @pytest.mark.parametrize("row", ROWS, ids=[row["id"] for row in ROWS])
-def test_gold_sql_runs(row, con):
+def test_gold_sql_runs(row: Item, con: duckdb.DuckDBPyConnection) -> None:
     for sql in row["sql"]:
         con.sql(sql).fetchall()
 
 
 @pytest.mark.parametrize("row", ROWS, ids=[row["id"] for row in ROWS])
-def test_gold_sql_reads_ontology_sources(row):
+def test_gold_sql_reads_ontology_sources(row: Item) -> None:
     used = {t for sql in row["sql"] for t in re.findall(r"\b(?:bronze|silver|gold)\.\w+", sql)}
     assert used <= ONTOLOGY_TABLES
 
 
-@pytest.mark.parametrize("pair", PAIRS, ids=[f"{p[0]}-{p[1]}" for p in PAIRS])
-def test_sql_columns_follow_ir(pair, con):
+@pytest.mark.parametrize("pair", PAIRS, ids=[f"{p.id}-{p.position}" for p in PAIRS])
+def test_sql_columns_follow_ir(pair: Pair, con: duckdb.DuckDBPyConnection) -> None:
     _, _, ir, sql = pair
     model = IR.model_validate(ir)
     columns, rows = result(con, sql)
@@ -121,8 +134,8 @@ def test_sql_columns_follow_ir(pair, con):
         assert len(keys) == len(set(keys)), "차원 값 조합이 겹친다"
 
 
-@pytest.mark.parametrize("pair", PAIRS, ids=[f"{p[0]}-{p[1]}" for p in PAIRS])
-def test_partitions_add_up_to_total(pair, con):
+@pytest.mark.parametrize("pair", PAIRS, ids=[f"{p.id}-{p.position}" for p in PAIRS])
+def test_partitions_add_up_to_total(pair: Pair, con: duckdb.DuckDBPyConnection) -> None:
     _, _, ir, sql = pair
     model = IR.model_validate(ir)
     if not model.dimensions or model.filters or model.having or model.limit or model.totals:
@@ -144,8 +157,8 @@ def test_partitions_add_up_to_total(pair, con):
         pytest.skip("나눠 더할 수 있는 지표가 없다")
 
 
-@pytest.mark.parametrize("pair", PAIRS, ids=[f"{p[0]}-{p[1]}" for p in PAIRS])
-def test_shares_add_up_to_one(pair, con):
+@pytest.mark.parametrize("pair", PAIRS, ids=[f"{p.id}-{p.position}" for p in PAIRS])
+def test_shares_add_up_to_one(pair: Pair, con: duckdb.DuckDBPyConnection) -> None:
     _, _, ir, sql = pair
     model = IR.model_validate(ir)
     shares = [(i, m.calc) for i, m in enumerate(model.metrics, start=len(model.dimensions))
@@ -161,13 +174,13 @@ def test_shares_add_up_to_one(pair, con):
         assert all(math.isclose(v, 1, rel_tol=1e-9) for v in groups.values())
 
 
-def test_dev_shares_no_gold_ir_with_test():
+def test_dev_shares_no_gold_ir_with_test() -> None:
     test_irs = {match_key(ir) for row in SETS["test"] for ir in row["ir"]}
     shared = [row["id"] for row in SETS["dev"] for ir in row["ir"] if match_key(ir) in test_irs]
     assert not shared
 
 
-def test_match_key_ignores_names():
+def test_match_key_ignores_names() -> None:
     named = {"metrics": [{"id": "order_count"}],
              "dimensions": [{"id": "purchase_date", "grain": "month", "name": "m"}, {"id": "product_category"}],
              "order_by": [{"by": "order_count"}], "limit": {"n": 1, "per": ["m"]}}
@@ -180,7 +193,7 @@ def test_match_key_ignores_names():
 
 
 @pytest.mark.parametrize("name", SETS)
-def test_each_set_covers_every_ir_form_and_kind(name):
+def test_each_set_covers_every_ir_form_and_kind(name: str) -> None:
     rows = SETS[name]
     forms = set().union(*(ir_forms(IR.model_validate(ir)) for row in rows for ir in row["ir"]))
     assert set().union(*listed_forms().values()) - forms == set()

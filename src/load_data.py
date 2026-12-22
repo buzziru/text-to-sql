@@ -29,9 +29,7 @@ def load_data() -> None:
             relation = con.read_csv(str(csv_file), header=True, auto_detect=True)
             relation.create(f"bronze.{table_name}")
 
-            row_count = con.execute(
-                f"SELECT COUNT(*) FROM bronze.{table_name}"
-                ).fetchone()[0]
+            ((row_count,),) = con.execute(f"SELECT COUNT(*) FROM bronze.{table_name}").fetchall()
 
             print(f"{table_name} : Loaded {row_count:,} rows")
     finally:

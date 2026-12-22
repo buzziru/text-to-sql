@@ -6,7 +6,7 @@
 
 import re
 from collections import Counter
-from collections.abc import Iterator
+from collections.abc import Container, Iterator
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
@@ -28,7 +28,7 @@ class _Model(BaseModel):
 
     @model_validator(mode="before")
     @classmethod
-    def _no_empty_values(cls, data: Any) -> Any:
+    def _no_empty_values(cls, data: object) -> object:
         if isinstance(data, dict) and (empty := [key for key, value in data.items() if value is None]):
             raise ValueError(f"값이 빈 키: {empty}")
         return data
@@ -324,12 +324,12 @@ def reference_problems(ontology: Ontology, checks: Path) -> Iterator[str]:
     attributes = {id_: {a["id"]: a for a in item["attributes"]} for id_, item in ontology.concepts.items()}
     base_metrics = {id_ for id_, item in ontology.metrics.items() if item["aggregation"] != "RATIO"}
 
-    def missing(owner: str, names, known) -> Iterator[str]:
+    def missing(owner: str, names: str | list[str], known: Container[str]) -> Iterator[str]:
         for name in _as_list(names):
             if name not in known:
                 yield f"{owner}: 없는 이름 {name}"
 
-    def missing_attributes(owner: str, concept: str, names) -> Iterator[str]:
+    def missing_attributes(owner: str, concept: str, names: str | list[str]) -> Iterator[str]:
         yield from missing(owner, concept, attributes)
         yield from missing(owner, names, attributes.get(concept, {}))
 

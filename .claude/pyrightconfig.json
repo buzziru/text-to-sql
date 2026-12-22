@@ -1,0 +1,7 @@
+{
+  "include": ["hooks", "harness"],
+  "extraPaths": ["hooks", "harness"],
+  "venvPath": "..",
+  "venv": ".venv",
+  "typeCheckingMode": "standard"
+}

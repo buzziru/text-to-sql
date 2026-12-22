@@ -1,8 +1,10 @@
 import re
 import statistics
 from collections import defaultdict
-from datetime import datetime
+from collections.abc import Iterator
+from datetime import date, datetime
 from pathlib import Path
+from typing import Any, NamedTuple
 
 import duckdb
 import pytest
@@ -10,6 +12,10 @@ import yaml
 
 from text_to_sql.config import DB_PATH
 from text_to_sql.ontology import load_ontology
+
+type Item = dict[str, Any]
+type Columns = dict[tuple[str, str], str]
+type FirstTwo = tuple[date, date | None]
 
 ONTOLOGY = Path(__file__).resolve().parent.parent / "ontology"
 DB_TYPES = {
@@ -30,22 +36,27 @@ BASE_METRICS = {k: m for k, m in METRICS.items() if m["aggregation"] != "RATIO"}
 RATIO_METRICS = {k: m for k, m in METRICS.items() if m["aggregation"] == "RATIO"}
 
 
-def each(items):
+def each(items: dict[str, Item]) -> pytest.MarkDecorator:
     return pytest.mark.parametrize("item", items.values(), ids=items.keys())
 
 
-def as_list(value):
+def as_list(value: str | list[str]) -> list[str]:
     return value if isinstance(value, list) else [value]
 
 
 @pytest.fixture(scope="module")
-def con():
+def con() -> Iterator[duckdb.DuckDBPyConnection]:
     with duckdb.connect(str(DB_PATH), read_only=True) as connection:
         yield connection
 
 
+def fetch_row(con: duckdb.DuckDBPyConnection, sql: str) -> tuple[Any, ...]:
+    (row,) = con.execute(sql).fetchall()
+    return row
+
+
 @pytest.fixture(scope="module")
-def columns(con):
+def columns(con: duckdb.DuckDBPyConnection) -> Columns:
     rows = con.execute(
         "SELECT table_schema || '.' || table_name, column_name, data_type"
         " FROM information_schema.columns"
@@ -53,16 +64,17 @@ def columns(con):
     return {(table, column): data_type for table, column, data_type in rows}
 
 
-def assert_unique(con, table, key):
+def assert_unique(con: duckdb.DuckDBPyConnection, table: str, key: str | list[str]) -> None:
     key = ", ".join(as_list(key))
-    total, distinct = con.execute(
+    total, distinct = fetch_row(
+        con,
         f"SELECT COUNT(*), COUNT(DISTINCT ({key})) FROM {table}"
-    ).fetchone()
+    )
     assert total == distinct, f"{table}({key})가 고유하지 않다"
 
 
 @each(CONCEPTS)
-def test_concept(item, con, columns):
+def test_concept(item: Item, con: duckdb.DuckDBPyConnection, columns: Columns) -> None:
     identity = as_list(item["identity"]["attribute"])
     for attribute in item["attributes"]:
         source = attribute["source"]
@@ -75,7 +87,7 @@ def test_concept(item, con, columns):
 
 
 @each({k: r for k, r in RELATIONSHIPS.items() if "via" not in r["mapping"]})
-def test_relationship(item, con, columns):
+def test_relationship(item: Item, con: duckdb.DuckDBPyConnection, columns: Columns) -> None:
     mapping = item["mapping"]
     for end in ("source", "target"):
         assert (mapping[end]["table"], mapping[end]["column"]) in columns
@@ -91,18 +103,18 @@ def test_relationship(item, con, columns):
 SCOPE_KEYS = {"order": "order_id", "customer": "customer_unique_id"}
 
 
-def resolve(condition):
-    def date(match):
+def resolve(condition: str) -> str:
+    def literal(match: re.Match[str]) -> str:
         return f"DATE '{REFERENCE_DATES[match.group(1)]}'"
-    return re.sub(r"\{(\w+)\}", date, condition)
+    return re.sub(r"\{(\w+)\}", literal, condition)
 
 
-def rule_filter(rule):
+def rule_filter(rule: Item) -> str:
     key = SCOPE_KEYS[rule["scope"]["concept"]]
     return f"{key} IN (SELECT {key} FROM {rule['scope']['table']} WHERE {resolve(rule['condition'])})"
 
 
-def filtered(select, item):
+def filtered(select: str, item: Item) -> str:
     sql = f"SELECT {select} FROM {item['source']['table']}"
     rules = [RULES[f["rule"]] for f in item["default_filters"]]
     if rules:
@@ -117,7 +129,7 @@ AGGREGATES = {
 OPERATIONS = {"add": "{} + {}", "days_between": "DATE_DIFF('day', CAST({} AS DATE), CAST({} AS DATE))"}
 
 
-def metric_sql(item):
+def metric_sql(item: Item) -> str:
     source = item["source"]
     columns = [f"{source['table']}.{column}" for column in as_list(source["column"])]
     value = OPERATIONS[source["operation"]].format(*columns) if "operation" in source else columns[0]
@@ -125,29 +137,31 @@ def metric_sql(item):
 
 
 @each(BASE_METRICS)
-def test_base_metric(item, con, columns):
+def test_base_metric(item: Item, con: duckdb.DuckDBPyConnection, columns: Columns) -> None:
     source = item["source"]
     for column in as_list(source["column"]):
         assert (source["table"], column) in columns
     assert_unique(con, source["table"], item["grain"]["attribute"])
 
-    assert con.execute(metric_sql(item)).fetchone()[0] > 0
+    assert fetch_row(con, metric_sql(item))[0] > 0
 
 
 @each(RULES)
-def test_business_rule(item, con):
-    matched, total = con.execute(
+def test_business_rule(item: Item, con: duckdb.DuckDBPyConnection) -> None:
+    matched, total = fetch_row(
+        con,
         f"SELECT COUNT(*) FILTER (WHERE {resolve(item['condition'])}), COUNT(*) FROM {item['scope']['table']}"
-    ).fetchone()
+    )
     assert 0 < matched < total, f"해당 행이 없거나 모든 행이 해당한다: {matched}/{total}"
-    unknown = con.execute(
+    unknown = fetch_row(
+        con,
         f"SELECT COUNT(*) FROM {item['scope']['table']} WHERE ({resolve(item['condition'])}) IS NULL"
-    ).fetchone()[0]
+    )[0]
     assert (unknown > 0) == ("unknown_when" in item), f"판정이 NULL인 행: {unknown}"
 
 
 @each(RULES)
-def test_business_rule_check_finds_wrong_unknown_when(item, con):
+def test_business_rule_check_finds_wrong_unknown_when(item: Item, con: duckdb.DuckDBPyConnection) -> None:
     if "unknown_when" in item:
         wrong = {k: v for k, v in item.items() if k != "unknown_when"}
     else:
@@ -161,11 +175,12 @@ def test_business_rule_check_finds_wrong_unknown_when(item, con):
     ("freight_amount", "freight_amount"),
     ("order_total_amount", "order_total_amount"),
 ])
-def test_item_amounts_match_fact_orders(con, metric, column):
-    item_level, order_level = con.execute(
+def test_item_amounts_match_fact_orders(con: duckdb.DuckDBPyConnection, metric: str, column: str) -> None:
+    item_level, order_level = fetch_row(
+        con,
         f"SELECT ({metric_sql(METRICS[metric])}),"
         f" (SELECT SUM({column}) FROM gold.fact_orders)"
-    ).fetchone()
+    )
     assert item_level == order_level
 
 
@@ -180,7 +195,7 @@ GOLD_FILE_DATE_ALIASES = {
 }
 
 
-def gold_date_problems(files):
+def gold_date_problems(files: dict[str, str]) -> list[str]:
     problems = []
     for name, sql in files.items():
         named = re.findall(r"DATE '(\d{4}-\d{2}-\d{2})' AS (\w+)", sql)
@@ -194,12 +209,12 @@ def gold_date_problems(files):
     return problems
 
 
-def test_gold_sql_dates_are_reference_dates():
+def test_gold_sql_dates_are_reference_dates() -> None:
     files = {path.name: path.read_text(encoding="utf-8") for path in sorted(GOLD_SQL.glob("*.sql"))}
     assert gold_date_problems(files) == []
 
 
-def test_gold_date_check_finds_violations_per_file():
+def test_gold_date_check_finds_violations_per_file() -> None:
     start = f"DATE '{REFERENCE_DATES['analysis_start_date']}' AS start_date"
     as_of = f"DATE '{REFERENCE_DATES['as_of_date']}' AS as_of_date"
     assert gold_date_problems({"03_customer_rfm.sql": f"{start}, {as_of}", "04_dim_sellers.sql": start}) == []
@@ -211,8 +226,9 @@ def test_gold_date_check_finds_violations_per_file():
         "01_fact_orders.sql: 날짜 리터럴은 기준일 별칭으로만 쓴다"]
 
 
-def test_first_order_late_matches_late_delivery_rule(con):
-    mismatched = con.execute(
+def test_first_order_late_matches_late_delivery_rule(con: duckdb.DuckDBPyConnection) -> None:
+    mismatched = fetch_row(
+        con,
         "SELECT COUNT(*) FROM gold.dim_customers d JOIN ("
         f" SELECT customer_unique_id, {RULES['late_delivery']['condition']} AS late"
         " FROM gold.fact_orders"
@@ -220,16 +236,16 @@ def test_first_order_late_matches_late_delivery_rule(con):
         " ORDER BY order_purchase_timestamp, order_id) = 1"
         ") f USING (customer_unique_id)"
         " WHERE d.first_order_late IS DISTINCT FROM f.late"
-    ).fetchone()[0]
+    )[0]
     assert mismatched == 0
 
 
-def test_observation_end_date_is_last_purchase_date(con):
-    last = con.execute("SELECT MAX(order_purchase_timestamp)::DATE FROM gold.fact_orders").fetchone()[0]
+def test_observation_end_date_is_last_purchase_date(con: duckdb.DuckDBPyConnection) -> None:
+    last = fetch_row(con, "SELECT MAX(order_purchase_timestamp)::DATE FROM gold.fact_orders")[0]
     assert REFERENCE_DATES["observation_end_date"] == last
 
 
-def descriptions(node):
+def descriptions(node: object) -> Iterator[str]:
     if isinstance(node, dict):
         for key, value in node.items():
             if key == "description":
@@ -244,7 +260,7 @@ def descriptions(node):
 CONDITIONS = [" ".join(rule["condition"].split()) for rule in RULES.values()]
 
 
-def copied_facts(doc):
+def copied_facts(doc: object) -> list[str]:
     found = []
     for text in descriptions(doc):
         text = " ".join(text.split())
@@ -257,30 +273,35 @@ DESCRIBED_FILES = [p for p in sorted(ONTOLOGY.rglob("*.yaml")) if p.name != "ont
 
 
 @pytest.mark.parametrize("path", DESCRIBED_FILES, ids=[p.stem for p in DESCRIBED_FILES])
-def test_descriptions_do_not_copy_canonical_facts(path):
+def test_descriptions_do_not_copy_canonical_facts(path: Path) -> None:
     assert copied_facts(yaml.safe_load(path.read_text(encoding="utf-8"))) == []
 
 
-@pytest.mark.parametrize("description, copied", [
-    ("분석 시작일 2017-01-01 이후 처음 구매한 고객.", True),
-    (f"주문 상태 조건은 {RULES['valid_order']['condition']}이다.", True),
-    ("조건: " + RULES["observable_30d"]["condition"].replace(" AND ", "\n    AND "), True),
-    ("분석 시작일(analysis_start_date) 이후 처음 구매한 고객.", False),
+class Description(NamedTuple):
+    description: str
+    copied: bool
+
+
+@pytest.mark.parametrize("case", [
+    Description("분석 시작일 2017-01-01 이후 처음 구매한 고객.", True),
+    Description(f"주문 상태 조건은 {RULES['valid_order']['condition']}이다.", True),
+    Description("조건: " + RULES["observable_30d"]["condition"].replace(" AND ", "\n    AND "), True),
+    Description("분석 시작일(analysis_start_date) 이후 처음 구매한 고객.", False),
 ])
-def test_copied_facts_finds_dates_and_conditions(description, copied):
-    doc = {"id": "x", "attributes": [{"id": "y", "description": description}]}
-    assert bool(copied_facts(doc)) == copied
+def test_copied_facts_finds_dates_and_conditions(case: Description) -> None:
+    doc = {"id": "x", "attributes": [{"id": "y", "description": case.description}]}
+    assert bool(copied_facts(doc)) == case.copied
 
 
-def metric_value(con, metric_id):
+def metric_value(con: duckdb.DuckDBPyConnection, metric_id: str) -> float:
     item = METRICS[metric_id]
     if item["aggregation"] != "RATIO":
-        return con.execute(metric_sql(item)).fetchone()[0]
+        return fetch_row(con, metric_sql(item))[0]
     return metric_value(con, item["numerator"]) / metric_value(con, item["denominator"])
 
 
 @pytest.fixture(scope="module")
-def purchase_timestamps(con):
+def purchase_timestamps(con: duckdb.DuckDBPyConnection) -> dict[str, list[datetime]]:
     rows = con.execute(
         "SELECT c.customer_unique_id, o.order_purchase_timestamp"
         " FROM silver.orders o JOIN silver.customers c USING (customer_id)"
@@ -292,16 +313,17 @@ def purchase_timestamps(con):
     return timestamps
 
 
-def purchase_dates(timestamps):
+def purchase_dates(timestamps: list[datetime]) -> list[date]:
     return sorted({t.date() for t in timestamps})
 
 
 @pytest.fixture(scope="module")
-def first_two_purchase_dates(purchase_timestamps):
-    return [(purchase_dates(ts) + [None])[:2] for ts in purchase_timestamps.values()]
+def first_two_purchase_dates(purchase_timestamps: dict[str, list[datetime]]) -> list[FirstTwo]:
+    dates = [purchase_dates(ts) for ts in purchase_timestamps.values()]
+    return [(days[0], days[1] if len(days) > 1 else None) for days in dates]
 
 
-def expected_purchase_attributes(timestamps):
+def expected_purchase_attributes(timestamps: list[datetime]) -> Item:
     days = purchase_dates(timestamps)
     later = [t for t in timestamps if t.date() != days[0]]
     return {
@@ -315,7 +337,7 @@ def expected_purchase_attributes(timestamps):
 PURCHASE_ATTRIBUTES = ["first_purchase_at", "second_purchase_at", "last_purchase_at", "purchase_date_count"]
 
 
-def test_purchase_attributes_follow_descriptions():
+def test_purchase_attributes_follow_descriptions() -> None:
     day1, day2 = datetime(2018, 1, 1), datetime(2018, 1, 5)
     timestamps = [day1.replace(hour=15), day1.replace(hour=9), day2.replace(hour=20), day2.replace(hour=8)]
     assert expected_purchase_attributes(timestamps) == {
@@ -327,7 +349,9 @@ def test_purchase_attributes_follow_descriptions():
     assert expected_purchase_attributes([day1.replace(hour=9), day1.replace(hour=15)])["second_purchase_at"] is None
 
 
-def test_customer_purchase_attributes_match_silver_orders(con, purchase_timestamps):
+def test_customer_purchase_attributes_match_silver_orders(
+    con: duckdb.DuckDBPyConnection, purchase_timestamps: dict[str, list[datetime]]
+) -> None:
     sources = [
         next(a for a in CONCEPTS["customer"]["attributes"] if a["id"] == i)["source"] for i in PURCHASE_ATTRIBUTES
     ]
@@ -351,7 +375,7 @@ def test_customer_purchase_attributes_match_silver_orders(con, purchase_timestam
     assert mismatched[:5] == [], f"{len(mismatched)}명이 다르다"
 
 
-def repeat_verdict(first, second, days):
+def repeat_verdict(first: date, second: date | None, days: int) -> bool | None:
     if second is not None and (second - first).days <= days:
         return True
     fully_observed = (REFERENCE_DATES["observation_end_date"] - first).days >= days
@@ -368,7 +392,9 @@ CUSTOMER_RULE_EXPECTATIONS = {
 
 
 @pytest.mark.parametrize("rule_id", CUSTOMER_RULE_EXPECTATIONS)
-def test_customer_rule_matches_purchase_dates(con, purchase_timestamps, rule_id):
+def test_customer_rule_matches_purchase_dates(
+    con: duckdb.DuckDBPyConnection, purchase_timestamps: dict[str, list[datetime]], rule_id: str
+) -> None:
     rule = RULES[rule_id]
     actual = dict(con.execute(
         f"SELECT customer_unique_id, ({resolve(rule['condition'])}) FROM {rule['scope']['table']}"
@@ -377,24 +403,27 @@ def test_customer_rule_matches_purchase_dates(con, purchase_timestamps, rule_id)
     expected = {}
     for customer, timestamps in purchase_timestamps.items():
         days = purchase_dates(timestamps)
-        expected[customer] = expect(days[0], (days + [None])[1], len(days))
+        expected[customer] = expect(days[0], days[1] if len(days) > 1 else None, len(days))
     assert actual.keys() == expected.keys()
     mismatched = [(c, actual[c], expected[c]) for c in expected if actual[c] is not expected[c]]
     assert mismatched[:5] == [], f"{len(mismatched)}명이 다르다"
 
 
-def test_first_purchase_month_is_month_grain_of_first_purchase_date(con):
+def test_first_purchase_month_is_month_grain_of_first_purchase_date(con: duckdb.DuckDBPyConnection) -> None:
     source = DIMENSIONS["first_purchase_date"]["source"]
     column = next(a for a in CONCEPTS[source["concept"]]["attributes"] if a["id"] == source["attribute"])["source"]
-    mismatched = con.execute(
+    mismatched = fetch_row(
+        con,
         f"SELECT COUNT(*) FROM {column['table']}"
         f" WHERE first_purchase_month IS DISTINCT FROM CAST(DATE_TRUNC('month', {column['column']}) AS DATE)"
-    ).fetchone()[0]
+    )[0]
     assert mismatched == 0
 
 
 @pytest.mark.parametrize("days", [30, 90, 180, 365])
-def test_repeat_rate_matches_purchase_dates(con, first_two_purchase_dates, days):
+def test_repeat_rate_matches_purchase_dates(
+    con: duckdb.DuckDBPyConnection, first_two_purchase_dates: list[FirstTwo], days: int
+) -> None:
     start = REFERENCE_DATES["analysis_start_date"]
     end = REFERENCE_DATES["observation_end_date"]
     observable = [
@@ -408,12 +437,14 @@ def test_repeat_rate_matches_purchase_dates(con, first_two_purchase_dates, days)
     assert metric_value(con, item["id"]) == repeated / len(observable)
 
 
-def test_median_days_to_second_purchase_matches_purchase_dates(con, first_two_purchase_dates):
+def test_median_days_to_second_purchase_matches_purchase_dates(
+    con: duckdb.DuckDBPyConnection, first_two_purchase_dates: list[FirstTwo]
+) -> None:
     gaps = [(second - first).days for first, second in first_two_purchase_dates if second is not None]
     assert metric_value(con, "median_days_to_second_purchase") == statistics.median(gaps)
 
 
-def test_average_delay_days_matches_silver_order_dates(con):
+def test_average_delay_days_matches_silver_order_dates(con: duckdb.DuckDBPyConnection) -> None:
     rows = con.execute(
         "SELECT order_status, order_estimated_delivery_date, order_delivered_customer_date FROM silver.orders"
     ).fetchall()
@@ -425,16 +456,18 @@ def test_average_delay_days_matches_silver_order_dates(con):
     assert metric_value(con, "average_delay_days") == pytest.approx(statistics.mean(d for d in delays if d > 0))
 
 
-def population(item, key):
+def population(item: Item, key: str | list[str]) -> str:
     return filtered(f"DISTINCT {key}", item)
 
 
 @each(RATIO_METRICS)
-def test_ratio_numerator_counts_within_denominator(item, con, columns):
+def test_ratio_numerator_counts_within_denominator(
+    item: Item, con: duckdb.DuckDBPyConnection, columns: Columns
+) -> None:
     numerator, denominator = METRICS[item["numerator"]], METRICS[item["denominator"]]
     keys = as_list(denominator["grain"]["attribute"])
     if not all((numerator["source"]["table"], key) in columns for key in keys):
         pytest.skip("분자 원천에 분모의 grain 키가 없다")
     key = ", ".join(keys)
     outside = f"SELECT COUNT(*) FROM ({population(numerator, key)} EXCEPT {population(denominator, key)})"
-    assert con.execute(outside).fetchone()[0] == 0
+    assert fetch_row(con, outside)[0] == 0

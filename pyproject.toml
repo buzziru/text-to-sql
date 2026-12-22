@@ -22,6 +22,7 @@ build-backend = "setuptools.build_meta"
 [dependency-groups]
 dev = [
     "ipykernel>=7.4.0",
+    "pyright>=1.1.414",
     "pytest>=9.2.0",
     "ruff>=0.17.8",
 ]
@@ -31,4 +32,18 @@ line-length = 120
 extend-exclude = ["notebooks"]
 
 [tool.ruff.lint]
-select = ["E", "F", "I", "B"]
+select = ["E", "F", "I", "B", "ANN"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["text_to_sql", "review_diffs", "stale_terms", "test_handoff"]
+
+[tool.pytest.ini_options]
+pythonpath = [".claude/hooks", ".claude/harness"]
+
+[tool.pyright]
+include = ["src", "tests"]
+exclude = ["**/__pycache__"]
+extraPaths = ["tests", ".claude/hooks", ".claude/harness"]
+venvPath = "."
+venv = ".venv"
+typeCheckingMode = "standard"

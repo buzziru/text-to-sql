@@ -1,9 +1,12 @@
 """IR이 쓰는 형태. 이름은 `docs/ir_questions.md` 2절의 형태 이름이다."""
 
+from collections.abc import Iterable, Iterator
+
 from text_to_sql.ir import (
     IR,
     Change,
     DimensionFilter,
+    Filter,
     Grain,
     MetricFilter,
     MovingAverage,
@@ -18,7 +21,7 @@ EXTRACTED_GRAINS = {Grain.DAY_OF_WEEK, Grain.MONTH_OF_YEAR, Grain.HOUR}
 CALC_FORMS = {Share: "비중, 합계 행", RunningTotal: "누적", MovingAverage: "이동평균", Change: "기간 비교"}
 
 
-def flat_filters(filters):
+def flat_filters(filters: Iterable[Filter]) -> Iterator[Filter]:
     for item in filters:
         yield item
         if isinstance(item, MetricFilter):

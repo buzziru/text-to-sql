@@ -161,8 +161,8 @@ def _place_filters(
 
     exists_filters = []
     for step, grouped in groups.values():
-        positives = [_without_negation(condition) for condition in grouped]
-        negated = None not in positives
+        positives = [positive for condition in grouped if (positive := _without_negation(condition)) is not None]
+        negated = len(positives) == len(grouped)
         for conditions_on_row in [[positive] for positive in positives] if negated else [grouped]:
             inner = _Joins(scope.reach(Node(step.source, step.source_end["table"])), ontology)
             inner.reach(Node(step.target, step.target_end["table"]))
@@ -174,7 +174,7 @@ def _place_filters(
 class _Joins:
     """`base`에서 필요한 테이블까지 조인을 하나씩 더한다. 이미 조인한 테이블은 다시 쓴다."""
 
-    def __init__(self, base: Node, ontology: Ontology):
+    def __init__(self, base: Node, ontology: Ontology) -> None:
         self.base = base
         self.joins: list[Join] = []
         self._ontology = ontology
@@ -246,7 +246,7 @@ def _source_nodes(dimension: str, ontology: Ontology) -> list[Node]:
 
 def _dimension_nodes(ref: DimensionRef, ontology: Ontology) -> list[Node]:
     ids = [ref.id] if ref.elapsed is None else [ref.elapsed.start, ref.elapsed.end]
-    return [node for dimension in ids for node in _source_nodes(dimension, ontology)]
+    return [node for dimension in ids if dimension is not None for node in _source_nodes(dimension, ontology)]
 
 
 def _without_negation(condition: Filter) -> Filter | None:

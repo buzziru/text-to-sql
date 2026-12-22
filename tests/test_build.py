@@ -1,4 +1,7 @@
 import shutil
+from collections.abc import Iterator
+from pathlib import Path
+from typing import Any, Never
 
 import duckdb
 import pytest
@@ -9,7 +12,7 @@ from text_to_sql.config import DB_PATH, SQL_DIR
 
 
 @pytest.fixture
-def con():
+def con() -> Iterator[duckdb.DuckDBPyConnection]:
     with duckdb.connect() as connection:
         connection.execute(f"ATTACH '{DB_PATH}' AS source (READ_ONLY)")
         connection.execute(
@@ -27,17 +30,17 @@ def con():
 
 
 @pytest.fixture
-def sql_dir(tmp_path):
+def sql_dir(tmp_path: Path) -> Path:
     return shutil.copytree(SQL_DIR, tmp_path / "sql")
 
 
-def replace(path, old, new):
+def replace(path: Path, old: str, new: str) -> None:
     text = path.read_text(encoding="utf-8")
     assert old in text
     path.write_text(text.replace(old, new), encoding="utf-8")
 
 
-def describe(con, database):
+def describe(con: duckdb.DuckDBPyConnection, database: str) -> set[tuple[Any, ...]]:
     rows = con.execute(
         "SELECT schema_name || '.' || table_name, column_index, column_name, data_type"
         " FROM duckdb_columns()"
@@ -47,7 +50,7 @@ def describe(con, database):
     return set(rows)
 
 
-def test_database_matches_sql(con):
+def test_database_matches_sql(con: duckdb.DuckDBPyConnection) -> None:
     build(con)
     con = con.cursor()
     built = describe(con, "memory")
@@ -58,11 +61,11 @@ def test_database_matches_sql(con):
             f"SELECT COUNT(*) FROM ("
             f"(FROM {table} EXCEPT ALL FROM source.{table}) UNION ALL"
             f" (FROM source.{table} EXCEPT ALL FROM {table}))"
-        ).fetchone()[0]
+        ).fetchall()[0][0]
         assert differences == 0, f"{table}: build를 다시 실행해야 한다"
 
 
-def first(column, table):
+def first(column: str, table: str) -> str:
     return f"IF({column} = (SELECT MIN({column}) FROM bronze.{table}), 'missing', {column}) AS {column}"
 
 
@@ -117,12 +120,14 @@ VIOLATIONS = [
 ]
 
 
-def test_every_check_has_a_violation():
+def test_every_check_has_a_violation() -> None:
     assert {check for *_, check in VIOLATIONS} == {p.stem for p in (SQL_DIR / "checks").glob("*.sql")}
 
 
 @pytest.mark.parametrize(("file", "old", "new", "check"), VIOLATIONS)
-def test_failed_check_rolls_back(con, sql_dir, file, old, new, check):
+def test_failed_check_rolls_back(
+    con: duckdb.DuckDBPyConnection, sql_dir: Path, file: str, old: str, new: str, check: str
+) -> None:
     con.execute("CREATE TABLE silver.orders AS SELECT 1 AS previous")
     replace(sql_dir / "silver" / file, old, new)
     with pytest.raises(ValueError, match=check):
@@ -130,15 +135,15 @@ def test_failed_check_rolls_back(con, sql_dir, file, old, new, check):
     assert con.execute("FROM silver.orders").fetchall() == [(1,)]
 
 
-def test_duplicate_city_correction_fails(con, sql_dir):
+def test_duplicate_city_correction_fails(con: duckdb.DuckDBPyConnection, sql_dir: Path) -> None:
     path = sql_dir / "silver" / "08_city_corrections.sql"
     replace(path, "'19870', 'florinia'", "'07097', 'adamantina'")
     with pytest.raises(duckdb.ConstraintException):
         build(con, sql_dir)
 
 
-def test_interrupt_rolls_back(con, monkeypatch):
-    def interrupt(con, path):
+def test_interrupt_rolls_back(con: duckdb.DuckDBPyConnection, monkeypatch: pytest.MonkeyPatch) -> None:
+    def interrupt(con: duckdb.DuckDBPyConnection, path: Path) -> Never:
         raise KeyboardInterrupt
 
     with monkeypatch.context() as patch:
@@ -148,7 +153,7 @@ def test_interrupt_rolls_back(con, monkeypatch):
     con.begin()
 
 
-def test_sql_error_names_file_and_rolls_back(con, sql_dir):
+def test_sql_error_names_file_and_rolls_back(con: duckdb.DuckDBPyConnection, sql_dir: Path) -> None:
     con.execute("CREATE TABLE silver.orders AS SELECT 1 AS previous")
     replace(sql_dir / "gold" / "01_fact_orders.sql", "silver.orders", "silver.missing")
     with pytest.raises(duckdb.CatalogException) as error:

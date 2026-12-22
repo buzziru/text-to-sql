@@ -1,0 +1,35 @@
+from collections.abc import Iterable, Mapping
+from typing import Any, TypeAliasType, get_args, get_origin, get_type_hints
+
+import pytest
+
+pytest_plugins = ["pytester"]
+
+
+def resolved(hint: object) -> object:
+    while isinstance(hint, TypeAliasType):
+        hint = hint.__value__
+    return hint
+
+
+def untyped_cases(hints: Mapping[str, object], names: Iterable[str]) -> list[str]:
+    types = {name: resolved(hints[name]) for name in names}
+    found = [name for name, hint in types.items() if hint in (Any, object)]
+    for name, hint in types.items():
+        if get_origin(hint) is tuple and len({resolved(arg) for arg in get_args(hint) if arg is not ...}) > 1:
+            found.append(name)
+        if isinstance(hint, type) and issubclass(hint, tuple) and hasattr(hint, "_fields"):
+            found += [f"{name}.{field}" for field, kind in get_type_hints(hint).items() if kind in (Any, object)]
+    if len(set(map(repr, types.values()))) > 1:
+        found.append(", ".join(types))
+    return found
+
+
+def pytest_generate_tests(metafunc: pytest.Metafunc) -> None:
+    hints = get_type_hints(metafunc.function)
+    for mark in metafunc.definition.iter_markers("parametrize"):
+        names = mark.args[0] if mark.args else mark.kwargs["argnames"]
+        if isinstance(names, str):
+            names = [name.strip() for name in names.split(",")]
+        if found := untyped_cases(hints, names):
+            pytest.fail(f"사례의 타입 선언이 tests/CLAUDE.md의 규칙과 다르다: {found}", pytrace=False)

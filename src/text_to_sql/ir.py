@@ -91,11 +91,10 @@ def check_value(op: Op, value: Scalar | list[Scalar] | None) -> None:
     elif op == Op.BETWEEN:
         if not isinstance(value, list) or len(value) != 2:
             raise ValueError("between의 value는 [하한, 상한] 두 값이다")
-        low, high = value
-        numeric = [isinstance(v, (int, float)) and not isinstance(v, bool) for v in value]
-        if not all(numeric) and not all(isinstance(v, str) for v in value):
+        numbers = [v for v in value if isinstance(v, (int, float)) and not isinstance(v, bool)]
+        if len(numbers) != 2 and not all(isinstance(v, str) for v in value):
             raise ValueError("between의 두 값은 모두 수이거나 모두 문자열이다")
-        if all(numeric) and low > high:
+        if numbers and numbers[0] > numbers[1]:
             raise ValueError("between의 하한이 상한보다 크다")
     elif op in (Op.IN, Op.NOT_IN):
         if not isinstance(value, list) or not value:
@@ -148,8 +147,11 @@ class DimensionRef(_Model):
         return self
 
     @property
-    def ref(self) -> str | None:
-        return self.name or self.id
+    def ref(self) -> str:
+        ref = self.name or self.id
+        if ref is None:
+            raise ValueError("dimensions의 elapsed 차원에는 참조할 name을 붙인다")
+        return ref
 
 
 class DimensionFilter(_Model):
@@ -358,8 +360,6 @@ class IR(_Model):
     @model_validator(mode="after")
     def _check(self) -> Self:
         dimension_refs = [d.ref for d in self.dimensions]
-        if None in dimension_refs:
-            raise ValueError("dimensions의 elapsed 차원에는 참조할 name을 붙인다")
         refs = [m.ref for m in self.metrics] + dimension_refs
         duplicated = {r for r in refs if refs.count(r) > 1}
         if duplicated:
@@ -403,11 +403,12 @@ class IR(_Model):
         if len(grouped) > 1:
             raise ValueError("change.time_dimension이 dimensions에 두 번 있어 비교할 행이 정해지지 않는다")
         if grouped:
-            if grouped[0].grain not in TRUNCATING_GRAINS:
+            grain = grouped[0].grain
+            if grain is None or grain not in TRUNCATING_GRAINS:
                 raise ValueError("change는 day~year grain으로 나눈 시간 차원에만 쓴다")
-            if change.unit not in CHANGE_UNITS[grouped[0].grain]:
+            if change.unit not in CHANGE_UNITS[grain]:
                 raise ValueError(
-                    f"{grouped[0].grain} grain으로 나눈 결과는 {change.unit} 단위로 앞당겨 비교하지 못한다"
+                    f"{grain} grain으로 나눈 결과는 {change.unit} 단위로 앞당겨 비교하지 못한다"
                 )
             return
         ranged = any(

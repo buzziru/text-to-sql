@@ -28,13 +28,19 @@ class BrokenFile(NamedTuple):
     message: str
 
 
+class Definition(NamedTuple):
+    section: str
+    id: str
+    item: Item
+
+
 ONTOLOGY = load_ontology()
 CHECKS = PROJECT_ROOT / "sql" / "checks"
-ITEMS = [(name, id_, item) for name in SECTIONS for id_, item in vars(ONTOLOGY)[name].items()]
-each_item = pytest.mark.parametrize("name, item", [(n, i) for n, _, i in ITEMS], ids=[f"{n}-{k}" for n, k, _ in ITEMS])
+DEFINITIONS = [Definition(name, id_, item) for name in SECTIONS for id_, item in vars(ONTOLOGY)[name].items()]
+each_definition = pytest.mark.parametrize("case", DEFINITIONS, ids=[f"{d.section}-{d.id}" for d in DEFINITIONS])
 
 
-def key_paths(node: Any, path: KeyPath = ()) -> Iterator[KeyPath]:
+def key_paths(node: object, path: KeyPath = ()) -> Iterator[KeyPath]:
     if isinstance(node, dict):
         for key, value in node.items():
             yield (*path, key)
@@ -46,7 +52,7 @@ def key_paths(node: Any, path: KeyPath = ()) -> Iterator[KeyPath]:
 
 def changed(item: Item, path: KeyPath, change: Change) -> Item:
     item = copy.deepcopy(item)
-    node = item
+    node: Any = item
     for step in path[:-1]:
         node = node[step]
     change(node, path[-1])
@@ -84,15 +90,15 @@ def accepted_paths(section: str, item: Item, change: Change) -> list[KeyPath]:
     return accepted
 
 
-@each_item
+@each_definition
 @pytest.mark.parametrize("change", [misspell, empty, blank])
-def test_every_misspelled_or_empty_key_is_rejected(name: str, item: Item, change: Change) -> None:
-    assert accepted_paths(name, item, change) == []
+def test_every_misspelled_or_empty_key_is_rejected(case: Definition, change: Change) -> None:
+    assert accepted_paths(case.section, case.item, change) == []
 
 
 def test_only_optional_keys_can_be_removed() -> None:
     removable: dict[str, set[str]] = {}
-    for name, _, item in ITEMS:
+    for name, _, item in DEFINITIONS:
         paths = accepted_paths(name, item, remove)
         removable.setdefault(name, set()).update(".".join(k for k in path if isinstance(k, str)) for path in paths)
     assert removable == OPTIONAL
@@ -125,7 +131,7 @@ REFERENCED = [name for name in SECTIONS if name != "reference_dates"]
 
 def reference_paths(item: Item) -> Iterator[KeyPath]:
     for path in key_paths(item):
-        node = item
+        node: Any = item
         for step in path:
             node = node[step]
         if not FREE_TEXT | CHECKED_ELSEWHERE >= {path[-1]} and not set(path) & {"value_domain", "labels"}:
@@ -195,14 +201,19 @@ def test_invalid_combination_is_rejected(case: Violation) -> None:
         TypeAdapter(SECTIONS[case.section].model).validate_python(with_item(case))
 
 
-@pytest.mark.parametrize("types, expected", [
-    (["one_to_many", "one_to_one"], "one_to_many"),
-    (["many_to_one", "one_to_one"], "many_to_one"),
-    (["one_to_one", "one_to_one"], "one_to_one"),
-    (["many_to_one", "one_to_many"], "many_to_many"),
+class Chain(NamedTuple):
+    types: list[str]
+    expected: str
+
+
+@pytest.mark.parametrize("case", [
+    Chain(["one_to_many", "one_to_one"], "one_to_many"),
+    Chain(["many_to_one", "one_to_one"], "many_to_one"),
+    Chain(["one_to_one", "one_to_one"], "one_to_one"),
+    Chain(["many_to_one", "one_to_many"], "many_to_many"),
 ])
-def test_chained_type(types: list[str], expected: str) -> None:
-    assert chained_type(types) == expected
+def test_chained_type(case: Chain) -> None:
+    assert chained_type(case.types) == case.expected
 
 
 @pytest.fixture

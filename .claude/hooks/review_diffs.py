@@ -3,39 +3,41 @@ import subprocess
 import sys
 from pathlib import Path
 
+type PathLike = str | Path
+
 AGENT_DIFFS = {"code-evaluator": "outputs.diff", "pr-reviewer": "rest.diff"}
 
 
-def git(*args, cwd="."):
+def git(*args: str, cwd: PathLike = ".") -> str:
     return subprocess.run(
         ["git", *args], cwd=cwd, capture_output=True, text=True, encoding="utf-8", check=True
     ).stdout.strip()
 
 
-def main_root(cwd="."):
+def main_root(cwd: PathLike = ".") -> Path:
     return Path(git("rev-parse", "--path-format=absolute", "--git-common-dir", cwd=cwd)).parent
 
 
-def is_output(path, outputs):
+def is_output(path: str, outputs: list[str]) -> bool:
     return Path(path).name != "CLAUDE.md" and any(path.startswith(o) for o in outputs)
 
 
-def last_evaluated_commit(findings_dir):
+def last_evaluated_commit(findings_dir: Path) -> str | None:
     rounds = sorted(findings_dir.glob("r*.json"), key=lambda p: int(p.stem[1:]))
     if not rounds:
         return None
     return json.loads(rounds[-1].read_text(encoding="utf-8"))["commit"]
 
 
-def pick_base(explicit, findings_dir):
+def pick_base(explicit: str | None, findings_dir: Path) -> str | None:
     return explicit or last_evaluated_commit(findings_dir)
 
 
-def review_dir(root, task, head):
+def review_dir(root: Path, task: str, head: str) -> Path:
     return root / "_workspace" / "review" / task / head[:12]
 
 
-def make(cwd=".", base=None):
+def make(cwd: PathLike = ".", base: str | None = None) -> None:
     root = main_root(cwd)
     worktree = Path(git("rev-parse", "--show-toplevel", cwd=cwd))
     task = git("branch", "--show-current", cwd=cwd)
@@ -55,10 +57,10 @@ def make(cwd=".", base=None):
         print(f"{(out / name).as_posix()} ({len(paths)} files, base {base[:12]})")
 
 
-def violation(agent, prompt, diff_dir):
-    name = AGENT_DIFFS.get(agent)
-    if name is None:
+def violation(agent: str | None, prompt: str, diff_dir: Path) -> str | None:
+    if agent not in AGENT_DIFFS:
         return None
+    name = AGENT_DIFFS[agent]
     expected = (diff_dir / name).as_posix()
     if not (diff_dir / name).exists():
         return f"{expected}가 없다. `uv run python .claude/hooks/review_diffs.py make`로 만든 뒤 부른다."
@@ -67,7 +69,7 @@ def violation(agent, prompt, diff_dir):
     return None
 
 
-def guard():
+def guard() -> None:
     event = json.loads(sys.stdin.buffer.read().decode("utf-8"))
     tool_input = event.get("tool_input", {})
     cwd = event.get("cwd", ".")
