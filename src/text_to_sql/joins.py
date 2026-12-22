@@ -39,7 +39,8 @@ class ExistsFilter:
     """첫 조인은 바깥 질의의 테이블(`left`)과 잇는 조건이고, 나머지는 `LEFT JOIN`이다.
 
     한 행이 `filters`와 안쪽 `exists_filters`를 모두 만족해야 한다. `negated`이면 `NOT EXISTS`로
-    걸고, 이때는 부정을 푼 조건이 들어 있다.
+    걸고, 이때는 부정을 푼 조건이 들어 있다. `NOT EXISTS` 안에서는 조건의 판정이 NULL인 행도
+    만족한 것으로 본다(`IS NOT FALSE`). 안쪽 `exists_filters`에도 똑같이 적용한다.
     """
 
     joins: list[Join]
@@ -160,11 +161,13 @@ def _place_filters(
 
     exists_filters = []
     for step, grouped in groups.values():
-        positive = _without_negation(grouped[0]) if len(grouped) == 1 else None
-        inner = _Joins(scope.reach(Node(step.source, step.source_end["table"])), ontology)
-        inner.reach(Node(step.target, step.target_end["table"]))
-        filters, nested = _place_filters([positive] if positive else grouped, inner, to_orders, ontology)
-        exists_filters.append(ExistsFilter(inner.joins, filters, nested, negated=positive is not None))
+        positives = [_without_negation(condition) for condition in grouped]
+        negated = None not in positives
+        for conditions_on_row in [[positive] for positive in positives] if negated else [grouped]:
+            inner = _Joins(scope.reach(Node(step.source, step.source_end["table"])), ontology)
+            inner.reach(Node(step.target, step.target_end["table"]))
+            filters, nested = _place_filters(conditions_on_row, inner, to_orders, ontology)
+            exists_filters.append(ExistsFilter(inner.joins, filters, nested, negated))
     return row_filters, exists_filters
 
 

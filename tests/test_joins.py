@@ -112,6 +112,20 @@ def test_negative_filter_applies_to_the_row_shared_with_another_filter():
     assert group.filters == conditions
 
 
+def test_negative_filters_on_same_fan_out_each_exclude_every_row():
+    first, second = plan("order_count", filters=[category("!=", "x"), category("!=", "y")]).exists_filters
+    assert first.negated and second.negated
+    assert first.filters == [category("=", "x")]
+    assert second.filters == [category("=", "y")]
+
+
+def test_negative_filters_beside_a_positive_filter_share_its_row():
+    conditions = [category("!=", "x"), category("!=", "y"), equals("seller_revenue_decile", 1)]
+    (group,) = plan("order_count", filters=conditions).exists_filters
+    assert not group.negated
+    assert group.filters == conditions
+
+
 def test_negative_filter_applies_to_the_row_shared_with_a_dimension():
     condition = category("!=", "x")
     result = plan("order_count", ["product_category"], [condition])
