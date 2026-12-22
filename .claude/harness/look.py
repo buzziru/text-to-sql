@@ -40,16 +40,16 @@ def python_entries(path: Path) -> Iterator[Entry]:
 def yaml_entries(path: Path) -> Iterator[Entry]:
     lines = path.read_text(encoding="utf-8").splitlines()
     for start, line in enumerate(lines, 1):
-        if not (found := re.match(r"(?:( *)(- ))?id: *(\S+)", line)):
+        if not (found := re.match(r"(?:( *)(- ))?(?:id: *(\S+)|term: *(.*\S))", line)):
             continue
-        indent, item, name = found.groups()
+        indent, item, id_, term = found.groups()
         end = len(lines)
         for n in range(start + 1, len(lines) + 1) if item else ():
             text = lines[n - 1]
             if text.strip() and len(text) - len(text.lstrip()) <= len(indent):
                 end = n - 1
                 break
-        yield Entry(f"{path.as_posix()}:{start}-{end}", name, line.strip(), numbered(lines, start, end))
+        yield Entry(f"{path.as_posix()}:{start}-{end}", id_ or term, line.strip(), numbered(lines, start, end))
 
 
 def notebook_entries(path: Path) -> Iterator[Entry]:

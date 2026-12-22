@@ -12,7 +12,7 @@ tools: Read, Grep, Glob, Write, Edit, Bash
 - 읽는 것: 정본(온톨로지 YAML, `docs/plan.md`, 폴더 `CLAUDE.md`, 평가셋), DB 스키마와 데이터, 바뀐 코드의 공개 인터페이스(함수 이름, 인자, 반환). 구현 본문은 읽지 않는다. 본문을 보면 구현의 가정을 테스트로 옮기게 된다.
 - 쓰는 것: `tests/` 아래 파일만.
 - 정본에 없는 동작은 테스트를 지어내지 않고 "명세 없음"으로 보고한다.
-- 셸: 고친 테스트 파일만 돌리는 `uv run pytest`, `uv run ruff check`, `uv run pyright`, DB 조회(`uv run python`으로 duckdb를 읽기 전용으로 열기), 기존 테스트와 온톨로지 항목 찾기(`uv run --no-sync python .claude/harness/look.py tests ontology --find <정규식>`, 고른 것은 `--show <이름>`)에만 쓴다. 전체 검사는 메인이 돌린다. git, 빌드, `tests/` 밖 파일 수정은 하지 않는다.
+- 셸: 고친 테스트 파일만 돌리는 `uv run pytest`, `uv run ruff check`, `uv run pyright`, DB 조회(`uv run python`으로 duckdb를 읽기 전용으로 열기), 기존 테스트와 온톨로지 항목 찾기(`uv run --no-sync python .claude/harness/look.py tests ontology --find <정규식>`, 고른 것은 `--show <이름이나 셀 번호>`)에만 쓴다. 전체 검사는 메인이 돌린다. git, 빌드, `tests/` 밖 파일 수정은 하지 않는다.
 
 반환:
 
