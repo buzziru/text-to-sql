@@ -5,7 +5,7 @@ fan-out은 지표의 한 행이 조인 상대의 여러 행과 짝지어져 복�
 """
 
 from collections.abc import Iterable
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 from text_to_sql.ir import DimensionFilter, DimensionRef, Filter, MetricFilter, Op, SegmentFilter, TimeRangeFilter
 from text_to_sql.ontology import Ontology
@@ -34,15 +34,17 @@ class Join:
     relationship: str | None = None
 
 
-@dataclass
+@dataclass(frozen=True)
 class ExistsFilter:
-    """첫 조인의 `left`는 바깥 질의의 테이블이다. 한 행이 `filters`를 모두 만족해야 한다.
+    """첫 조인은 바깥 질의의 테이블(`left`)과 잇는 조건이고, 나머지는 `LEFT JOIN`이다.
 
-    `negated`이면 `NOT EXISTS`로 건다. 이때 `filters`에는 부정을 푼 조건이 들어 있다.
+    한 행이 `filters`와 안쪽 `exists_filters`를 모두 만족해야 한다. `negated`이면 `NOT EXISTS`로
+    걸고, 이때는 부정을 푼 조건이 들어 있다.
     """
 
-    joins: list[Join] = field(default_factory=list)
-    filters: list[Filter] = field(default_factory=list)
+    joins: list[Join]
+    filters: list[Filter]
+    exists_filters: list["ExistsFilter"]
     negated: bool = False
 
 
@@ -118,51 +120,52 @@ def plan_joins(
         for node in nodes:
             outer.reach(node)
 
-    row_filters: list[Filter] = []
-    exists: dict[str, tuple[_Joins, ExistsFilter]] = {}
     defaults = [SegmentFilter(kind="segment", rule=entry["rule"]) for entry in item["default_filters"]]
-    for condition in [*defaults, *filters]:
-        nodes = _filter_nodes(condition, ontology)
-        inside = {}
-        for node in nodes:
-            step = outer.next_fan_out(node.concept)
-            if step is None:
-                outer.reach(node)
-            else:
-                inside[node] = step
-        if not inside:
-            row_filters.append(condition)
-            continue
-        (key,) = {step.relationship for step in inside.values()}
-        if key not in exists:
-            step = next(iter(inside.values()))
-            anchor = outer.reach(Node(step.source, step.source_end["table"]))
-            exists[key] = (_Joins(anchor, ontology), ExistsFilter())
-        joins, group = exists[key]
-        for node in inside:
-            joins.reach(node)
-        group.joins = joins.joins
-        group.filters.append(condition)
-
-    for _, group in exists.values():
-        if len(group.filters) == 1 and (positive := _without_negation(group.filters[0])):
-            group.filters = [positive]
-            group.negated = True
-
     (order,) = _filter_nodes(VALID_ORDER, ontology)
-    to_orders = {step.relationship for step in _path(grain, order.concept, ontology) if step.fans_out}
-    for joins, conditions in [(outer, row_filters), *((joins, group.filters) for joins, group in exists.values())]:
-        if to_orders & {join.relationship for join in joins.joins} and VALID_ORDER not in conditions:
-            joins.reach(order)
-            conditions.append(VALID_ORDER)
+    to_orders = frozenset(step.relationship for step in _path(grain, order.concept, ontology) if step.fans_out)
+    row_filters, exists_filters = _place_filters([*defaults, *filters], outer, to_orders, ontology)
 
     return JoinPlan(
         base=outer.base,
         joins=outer.joins,
         row_filters=row_filters,
-        exists_filters=[group for _, group in exists.values()],
+        exists_filters=exists_filters,
         distinct_key=_as_tuple(item["grain"]["attribute"]) if fan_outs else None,
     )
+
+
+def _place_filters(
+    conditions: list[Filter], scope: "_Joins", to_orders: frozenset[str], ontology: Ontology
+) -> tuple[list[Filter], list[ExistsFilter]]:
+    """`scope`의 행에 바로 걸 필터와, 다음 fan-out 관계마다 묶어 `EXISTS`로 걸 필터로 나눈다."""
+    row_filters: list[Filter] = []
+    groups: dict[str, tuple[_Step, list[Filter]]] = {}
+    for condition in conditions:
+        steps = {}
+        for node in _filter_nodes(condition, ontology):
+            step = scope.next_fan_out(node.concept)
+            if step is None:
+                scope.reach(node)
+            else:
+                steps[step.relationship] = step
+        if not steps:
+            row_filters.append(condition)
+            continue
+        ((relationship, step),) = steps.items()
+        groups.setdefault(relationship, (step, []))[1].append(condition)
+
+    if to_orders & {join.relationship for join in scope.joins} and VALID_ORDER not in row_filters:
+        scope.reach(*_filter_nodes(VALID_ORDER, ontology))
+        row_filters.append(VALID_ORDER)
+
+    exists_filters = []
+    for step, grouped in groups.values():
+        positive = _without_negation(grouped[0]) if len(grouped) == 1 else None
+        inner = _Joins(scope.reach(Node(step.source, step.source_end["table"])), ontology)
+        inner.reach(Node(step.target, step.target_end["table"]))
+        filters, nested = _place_filters([positive] if positive else grouped, inner, to_orders, ontology)
+        exists_filters.append(ExistsFilter(inner.joins, filters, nested, negated=positive is not None))
+    return row_filters, exists_filters
 
 
 class _Joins:

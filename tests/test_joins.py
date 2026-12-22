@@ -125,8 +125,31 @@ def test_customer_metric_uses_rows_of_valid_orders_only(dimension):
     assert result.row_filters.count(VALID_ORDER) == 1
     assert "silver.orders" in {join.right.table for join in result.joins}
     (group,) = plan("observable_customer_count_30d", filters=[equals(dimension)]).exists_filters
-    assert group.filters == [equals(dimension), VALID_ORDER]
+    assert VALID_ORDER in group.filters
     assert "silver.orders" in {join.right.table for join in group.joins}
+
+
+def test_negative_filter_is_placed_on_the_same_row_level_as_filter_or_dimension():
+    state, no_x = equals("customer_state", "SP"), category("!=", "x")
+    metric = "observable_customer_count_30d"
+    (orders,) = plan(metric, filters=[state, no_x]).exists_filters
+    assert not orders.negated
+    assert orders.filters == [state, VALID_ORDER]
+    from_filter = orders.exists_filters
+    from_dimension = plan(metric, ["customer_state"], [no_x]).exists_filters
+    for (items,) in (from_filter, from_dimension):
+        assert items.negated
+        assert items.joins[0].relationship == ITEM
+        assert items.filters == [category("=", "x")]
+
+
+def test_lone_negative_filter_covers_every_order_of_the_customer():
+    (orders,) = plan("observable_customer_count_30d", filters=[category("!=", "x")]).exists_filters
+    assert orders.negated
+    assert orders.filters == [VALID_ORDER]
+    (items,) = orders.exists_filters
+    assert not items.negated
+    assert items.filters == [category("=", "x")]
 
 
 def test_lone_negative_filter_on_customer_metric_looks_at_valid_orders():
