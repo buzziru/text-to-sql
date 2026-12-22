@@ -447,10 +447,17 @@ def test_customer_purchase_attributes_match_silver_orders(con, purchase_timestam
     assert mismatched[:5] == [], f"{len(mismatched)}명이 다르다"
 
 
+def repeat_verdict(first, second, days):
+    if second is not None and (second - first).days <= days:
+        return True
+    fully_observed = (REFERENCE_DATES["observation_end_date"] - first).days >= days
+    return False if fully_observed else None
+
+
 CUSTOMER_RULE_EXPECTATIONS = {
     "repeat_customer": lambda first, second, date_count: date_count >= 2,
     **{
-        f"repeat_within_{n}d": lambda first, second, date_count, n=n: second is not None and (second - first).days <= n
+        f"repeat_within_{n}d": lambda first, second, date_count, n=n: repeat_verdict(first, second, n)
         for n in (30, 90, 180, 365)
     },
 }
@@ -459,18 +466,17 @@ CUSTOMER_RULE_EXPECTATIONS = {
 @pytest.mark.parametrize("rule_id", CUSTOMER_RULE_EXPECTATIONS)
 def test_customer_rule_matches_purchase_dates(con, purchase_timestamps, rule_id):
     rule = RULES[rule_id]
-    matched = {
-        customer for (customer,) in con.execute(
-            f"SELECT customer_unique_id FROM {rule['scope']['table']} WHERE {resolve(rule['condition'])}"
-        ).fetchall()
-    }
+    actual = dict(con.execute(
+        f"SELECT customer_unique_id, ({resolve(rule['condition'])}) FROM {rule['scope']['table']}"
+    ).fetchall())
     expect = CUSTOMER_RULE_EXPECTATIONS[rule_id]
-    expected = set()
+    expected = {}
     for customer, timestamps in purchase_timestamps.items():
         days = purchase_dates(timestamps)
-        if expect(days[0], (days + [None])[1], len(days)):
-            expected.add(customer)
-    assert (len(matched - expected), len(expected - matched)) == (0, 0)
+        expected[customer] = expect(days[0], (days + [None])[1], len(days))
+    assert actual.keys() == expected.keys()
+    mismatched = [(c, actual[c], expected[c]) for c in expected if actual[c] is not expected[c]]
+    assert mismatched[:5] == [], f"{len(mismatched)}명이 다르다"
 
 
 def test_first_purchase_month_is_month_grain_of_first_purchase_date(con):
