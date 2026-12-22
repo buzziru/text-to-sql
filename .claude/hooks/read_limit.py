@@ -1,16 +1,26 @@
 import json
 import sys
+import tempfile
 from pathlib import Path
 from typing import Any
 
+from review_diffs import git, main_root
+
 SETTINGS = Path(__file__).resolve().parent.parent / "settings.json"
+STATE = Path(tempfile.gettempdir()) / "claude-read-limit"
 NOT_TEXT = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".pdf"}
 
 
-def selected_size(path: Path, offset: int, limit: int | None) -> int:
-    lines = path.read_text(encoding="utf-8", errors="replace").splitlines(keepends=True)
-    start = max(offset - 1, 0)
-    return sum(map(len, lines[start : None if limit is None else start + limit]))
+def declared(path: Path, cwd: str) -> bool:
+    top = Path(git("rev-parse", "--show-toplevel", cwd=cwd))
+    listed = main_root(cwd) / "_workspace" / "reads" / git("branch", "--show-current", cwd=cwd) / "direct.md"
+    if not listed.is_file():
+        return False
+    rows = [
+        [cell.strip(" `") for cell in line.strip().strip("|").split("|")]
+        for line in listed.read_text(encoding="utf-8").splitlines()
+    ]
+    return any(len(row) == 3 and all(row) and (top / row[0]).resolve() == path.resolve() for row in rows)
 
 
 def refusal(event: dict[str, Any], max_chars: int) -> str | None:
@@ -19,24 +29,39 @@ def refusal(event: dict[str, Any], max_chars: int) -> str | None:
     if event.get("agent_id") or path.suffix.lower() in NOT_TEXT or not path.is_file():
         return None
     notebook = path.suffix.lower() == ".ipynb"
-    offset, limit = (1, None) if notebook else (given.get("offset") or 1, given.get("limit"))
-    size = selected_size(path, offset, limit)
-    if size <= max_chars:
+    lines = path.read_text(encoding="utf-8", errors="replace").splitlines(keepends=True)
+    start = 0 if notebook else max((given.get("offset") or 1) - 1, 0)
+    count = None if notebook else given.get("limit")
+    end = len(lines) if count is None else min(start + count, len(lines))
+
+    state = STATE / f"{event['session_id']}.jsonl"
+    key = str(path.resolve())
+    seen = set(range(start, end))
+    if state.is_file():
+        for name, first, last in map(json.loads, state.read_text(encoding="utf-8").splitlines()):
+            if name == key:
+                seen.update(range(first, min(last, len(lines))))
+    size = sum(len(lines[n]) for n in seen)
+    if size <= max_chars or declared(path, event["cwd"]):
+        STATE.mkdir(exist_ok=True)
+        with state.open("a", encoding="utf-8") as file:
+            file.write(json.dumps([key, start, end]) + "\n")
         return None
-    narrow = (
-        "Read는 노트북에서 offset과 limit을 무시하므로, "
-        "`.claude/harness/look.py`의 `--find`와 `--show`로 필요한 셀만 출력하거나"
-        if notebook
-        else "줄 번호를 찾아 offset과 limit으로 필요한 곳만 읽거나"
-    )
     return (
-        f"읽으려는 범위가 {size:,}자로 상한 {max_chars:,}자를 넘는다. "
-        f"{narrow}, 넓게 읽어야 하면 reader 에이전트에 맡긴다."
+        f"이 파일에서 읽은 범위가 이번 것까지 {size:,}자로 상한 {max_chars:,}자를 넘는다. "
+        "정의, 항목, 셀은 `.claude/harness/look.py`의 `--find`와 `--show`로 고른 것만 보고, "
+        "조사는 reader 에이전트에 맡긴다. "
+        "세부에 따라 설계가 갈려 원문을 직접 읽어야 하면 `_workspace/reads/<브랜치>/direct.md`에 "
+        "`| 파일 경로 | 정하려는 것 | 요약으로 부족한 이유 |` 한 줄을 적고 읽는다."
     )
 
 
 if __name__ == "__main__":
+    event = json.loads(sys.stdin.buffer.read())
+    if event["hook_event_name"] == "SessionStart":
+        (STATE / f"{event['session_id']}.jsonl").unlink(missing_ok=True)
+        sys.exit()
     limit = json.loads(SETTINGS.read_text(encoding="utf-8"))["bashOutputMaxChars"]
-    if message := refusal(json.loads(sys.stdin.buffer.read()), limit):
+    if message := refusal(event, limit):
         sys.stderr.buffer.write(message.encode("utf-8"))
         sys.exit(2)
