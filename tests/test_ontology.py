@@ -34,10 +34,6 @@ def each(items):
     return pytest.mark.parametrize("item", items.values(), ids=items.keys())
 
 
-def attributes(concept):
-    return {a["id"] for a in CONCEPTS[concept]["attributes"]}
-
-
 def as_list(value):
     return value if isinstance(value, list) else [value]
 

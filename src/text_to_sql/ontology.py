@@ -4,6 +4,7 @@
 어긋나면 `load_ontology`가 실패한다. 각 키의 뜻은 `ontology/CLAUDE.md`에 있다.
 """
 
+import re
 from collections import Counter
 from collections.abc import Iterator
 from dataclasses import dataclass
@@ -154,7 +155,7 @@ class Dimension(_Model):
     source: AttributeRef | RuleRef
     data_type: DataType
     time_grains: list[Annotated[Grain, Field(strict=False)]] = []
-    labels: dict[bool, Text] | None = None
+    labels: Annotated[dict[bool, Text], Field(min_length=2)] | None = None
     null_label: Text | None = None
     result_notes: list[ResultNote] = []
     group_with: list[Text] = []
@@ -186,7 +187,7 @@ class Comparison(_Model):
     left: Text
     operator: Literal["=", "!=", "<", "<=", ">", ">="]
     right: Text | None = None
-    value: str | int | float | None = None
+    value: Text | int | float | None = None
 
     @model_validator(mode="after")
     def _one_right_side(self) -> Self:
@@ -364,6 +365,7 @@ def reference_problems(ontology: Ontology, checks: Path) -> Iterator[str]:
 
     for id_, item in ontology.rules.items():
         yield from missing(id_, item["scope"]["concept"], attributes)
+        yield from missing(id_, re.findall(r"\{(\w+)\}", item["condition"]), ontology.reference_dates)
         if "applies_when" in item:
             yield from missing(id_, item["applies_when"]["rule"], ontology.rules)
 
@@ -379,6 +381,10 @@ def reference_problems(ontology: Ontology, checks: Path) -> Iterator[str]:
             yield from missing(id_, item["applies_when"]["rule"], ontology.rules)
         if "check" in item and not (checks / f"{item['check']}.sql").exists():
             yield f"{id_}: sql/checks에 {item['check']}.sql이 없다"
+
+    for id_, item in ontology.domain_knowledges.items():
+        for ref in item.get("applies_to", []):
+            yield from missing_attributes(id_, ref["concept"], ref["attribute"])
 
     options = [option for term in ontology.ambiguous_terms.values() for option in term["options"]]
     yield from missing("glossary", [option["metric"] for option in options if "metric" in option], ontology.metrics)

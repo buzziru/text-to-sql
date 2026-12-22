@@ -1,25 +1,25 @@
 # 온톨로지 YAML 규약
 
-- 키와 형식의 정본은 `src/text_to_sql/ontology.py`의 모델이다. 모델에 없는 키, 빠진 필수 키, 값이 빈 키, 없는 이름을 가리키는 참조가 있으면 `load_ontology`가 실패한다. 새 키는 모델에 먼저 더한다. 이 문서에는 키의 뜻과 쓰는 규칙만 적는다.
+- 키와 형식의 정본은 `src/text_to_sql/ontology.py`의 모델이다. 모델에 없는 키, 빠진 필수 키, 값이 빈 키, 없는 `id`를 가리키는 참조가 있으면 `load_ontology`가 실패한다. 테이블과 컬럼이 DB에 있는지는 테스트가 본다. 새 키는 모델에 먼저 더한다. 이 문서에는 키의 뜻과 쓰는 규칙만 적는다.
 - 원천은 `source.table`(`<스키마>.<테이블>`)과 `source.column`으로 적는다. 어느 스키마를 원천으로 삼는지는 `docs/plan.md`의 데이터 절을 따른다.
 - 설명과 별칭은 한국어로 쓴다.
-- 별칭은 그 항목의 값 하나를 가리킨다. 시간 차원의 별칭이 grain을 정하는 말(첫 구매월, 주문일)이면 문자열 대신 `{text: <별칭>, grain: <grain>}`으로 적어 그 grain을 함께 둔다. grain은 그 차원의 `time_grains` 가운데 하나다. grain을 정하지 않는 말(구매 시점)은 문자열로 둔다.
+- 별칭은 그 항목의 값 하나를 가리킨다. 시간 차원의 별칭이 grain을 정하는 말(첫 구매월, 주문일)이면 문자열 대신 `{text: <별칭>, grain: <grain>}`으로 적어 그 grain을 함께 둔다. grain을 정하지 않는 말(구매 시점)은 문자열로 둔다.
 - 다른 개념의 같은 종류 항목과 겹칠 수 있는 말은 주체나 대상을 붙여 쓴다(`고객 도시`, `리뷰 점수`).
 - 일상에서 여러 뜻으로 읽히는 말은 통상 쓰는 뜻이 있으면 그 항목의 별칭으로 두고, 없으면 별칭에 넣지 않고 `glossary.yaml`의 되물을 말로 둔다.
 - 설명(`description`)은 그 항목의 뜻을 사람과 에이전트가 읽는 말로 적는다. 한 뜻은 그 뜻을 가진 항목에만 적는다. 규칙과 제약의 설명은 그 항목이 어느 행을 해당이나 위반으로 가리는지를 업무 정의로 적고, 그 판정 기준(비교 단위, 경계, 허용 오차)을 함께 적는다. 기록이 없어 판정하지 않는 행의 처리는 설명에 적지 않는다. 지표와 차원은 `default_filters`의 규칙, 분자·분모 지표, 원천 속성이 가진 뜻을 다시 적지 않는다.
 - `id`는 snake_case(`order_customer`)다. 관계와 규칙은 파일 이름이 아니라 이 `id`로 서로를 가리킨다.
 
-| 폴더 | 내용 | 주요 키 |
+| 폴더 | 내용 | 키의 뜻 |
 | --- | --- | --- |
-| `concepts/` | 개념(엔티티) | `id`, `aliases`, `identity.attribute`, `attributes[].source`, `data_type` |
-| `relationships/` | 개념 사이 관계. 파일 하나에 관계 하나 | `source`, `target`, `type`(`one_to_many` 등), `mapping` |
-| `metrics/` | 지표 | `aggregation`, `grain`, `source`(`table`, `column`, `operation`), `default_filters`. 비율 지표는 `aggregation: RATIO`, `numerator`, `denominator` |
-| `dimensions/` | 차원(IR의 `dimensions`가 가리키는 값) | `source.concept`, `source.attribute`, `time_grains`, `group_with`, `null_label`, `result_notes`. 규칙의 판정을 값으로 쓰는 차원은 `source.rule`을 쓴다. 이 차원과 `boolean` 속성을 원천으로 쓰는 차원에는 `labels`(`true`, `false`)를 둔다 |
-| `business_rules/` | 업무 규칙 | `condition`, `scope.concept`, `scope.table`, `applies_when.rule`(이 규칙을 적용하기 전에 걸러 둘 규칙), `unknown_when`(판정이 NULL이 되는 경우. NULL이 나오는 규칙에만 적는다). |
-| `constraints/` | 데이터 품질 제약 | `constraints[]`, `conditions`(`left`, `operator`, `right`나 `value`, 조건을 적용할 행을 고르는 `when`), `attributes`, `applies_when.rule`, `required_relationships`, `severity`, `check` |
-| `domain_knowledges/` | 도메인 사실(브라질 CEP 등) | `facts[]` |
-| `glossary.yaml` | 여러 뜻으로 읽혀 별칭에 넣지 않고 되물을 말. `metric`이 없는 선택지는 아직 지표가 없는 뜻 | `ambiguous_terms[]` |
-| `ontology.yaml` | 분석에 쓰는 날짜. 다른 파일의 설명에는 날짜 대신 이 `id`를 적는다 | `reference_dates[]`의 `id`, `value` |
+| `concepts/` | 개념(엔티티) | |
+| `relationships/` | 개념 사이 관계. 파일 하나에 관계 하나 | `mapping`과 `type`은 아래에 적는다 |
+| `metrics/` | 지표 | 아래에 적는다 |
+| `dimensions/` | 차원(IR의 `dimensions`가 가리키는 값) | 규칙의 판정을 값으로 쓰는 차원은 `source.rule`을 쓴다. `labels`는 참·거짓을 결과에 보일 말이다. 나머지는 아래에 적는다 |
+| `business_rules/` | 업무 규칙 | `applies_when.rule`은 이 규칙을 적용하기 전에 걸러 둘 규칙이다. `unknown_when`은 판정이 NULL이 되는 경우이고, NULL이 나오는 규칙에만 적는다 |
+| `constraints/` | 데이터 품질 제약 | `conditions`의 `when`은 조건을 적용할 행을 고른다. `severity`와 `check`는 아래에 적는다 |
+| `domain_knowledges/` | 도메인 사실(브라질 CEP 등) | |
+| `glossary.yaml` | 여러 뜻으로 읽혀 별칭에 넣지 않고 되물을 말. `metric`이 없는 선택지는 아직 지표가 없는 뜻 | |
+| `ontology.yaml` | 분석에 쓰는 날짜. 다른 파일의 설명에는 날짜 대신 이 `id`를 적는다 | |
 
 관계의 `mapping`은 두 형태다. 직접 조인은 `mapping.source`와 `mapping.target`에 테이블과 컬럼을 적는다. 다른 관계를 거치는 관계는 `mapping.via`에 관계 `id` 목록을 적는다. `via` 관계는 사람과 LLM이 개념 사이의 뜻을 읽는 설명이고 조인에는 쓰지 않는다. 조인은 직접 관계만 따라가므로 `via` 관계를 더하거나 지워도 SQL은 같다. `type`에는 거치는 관계들을 이은 결과를 적는다.
 
