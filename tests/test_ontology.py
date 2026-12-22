@@ -230,11 +230,36 @@ def test_constraint(item):
     assert set(item.get("attributes", [])) <= names
     assert set(item.get("required_relationships", [])) <= RELATIONSHIPS.keys()
     for condition in item.get("conditions", []):
-        for side in (condition, condition.get("when", {})):
-            assert {side[key] for key in ("left", "right") if key in side} <= names
+        assert condition_problem(condition, names) is None
     if "applies_when" in item:
         assert item["applies_when"]["rule"] in RULES
     assert severity_problem(item) is None
+
+
+def condition_problem(condition, names):
+    if "when" in condition:
+        problem = condition_problem(condition["when"], names)
+        if problem:
+            return f"when: {problem}"
+    keys = condition.keys() - {"when", "tolerance"}
+    if keys not in ({"left", "operator", "right"}, {"left", "operator", "value"}):
+        return f"키는 left, operator와 right나 value 하나다: {sorted(keys)}"
+    missing = {condition[key] for key in ("left", "right") if key in condition} - names
+    return f"없는 이름: {sorted(missing)}" if missing else None
+
+
+@pytest.mark.parametrize("condition, valid", [
+    ({"left": "a", "operator": "<=", "right": "b"}, True),
+    ({"left": "a", "operator": "=", "value": 1, "when": {"left": "b", "operator": ">", "value": 1}}, True),
+    ({"left": "a", "operator": "<="}, False),
+    ({"operator": "<=", "right": "b"}, False),
+    ({"left": "a", "operator": "=", "right": "b", "value": 1}, False),
+    ({"left": "a", "operator": "<=", "rihgt": "b"}, False),
+    ({"left": "a", "operator": "<=", "right": "x"}, False),
+    ({"left": "a", "operator": "=", "value": 1, "when": {"left": "x", "operator": ">", "value": 1}}, False),
+])
+def test_condition_check_finds_violations(condition, valid):
+    assert (condition_problem(condition, {"a", "b"}) is None) is valid
 
 
 def severity_problem(item):
