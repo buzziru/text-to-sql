@@ -181,6 +181,10 @@ def test_business_rule(item, con):
             f"SELECT COUNT(*) FILTER (WHERE {resolve(item['condition'])}), COUNT(*) FROM {item['scope']['table']}"
         ).fetchone()
         assert 0 < matched < total, f"해당 행이 없거나 모든 행이 해당한다: {matched}/{total}"
+        unknown = con.execute(
+            f"SELECT COUNT(*) FROM {item['scope']['table']} WHERE ({resolve(item['condition'])}) IS NULL"
+        ).fetchone()[0]
+        assert (unknown > 0) == ("unknown_when" in item), f"판정이 NULL인 행: {unknown}"
     if "applies_when" in item:
         assert item["applies_when"]["rule"] in RULES
 

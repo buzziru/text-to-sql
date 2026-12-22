@@ -8,6 +8,8 @@ description: >
 condition: >
   CAST(order_delivered_customer_date AS DATE) > CAST(order_estimated_delivery_date AS DATE)
 
+unknown_when: 배송 시각이 기록되지 않음
+
 scope:
   concept: order
   table: gold.fact_orders

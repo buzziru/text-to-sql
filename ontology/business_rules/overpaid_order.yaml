@@ -8,6 +8,8 @@ description: >
 condition: >
   payment_amount_exceeds_order
 
+unknown_when: 배송 완료 주문이 아니거나, 결제나 상품 항목의 기록이 없음
+
 scope:
   concept: order
   table: silver.v_order_quality
