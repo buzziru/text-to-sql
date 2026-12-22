@@ -90,6 +90,7 @@ Console 크레딧은 4단계를, 나머지는 5단계를 시작할 때 확인한
   - Vercel 프런트엔드가 부를 API를 열 수 있는지(Gradio API 또는 직접 붙인 FastAPI 경로)
   - GPU를 쓰지 않는 CPU 작업만으로 문제없이 도는지
   - 잠드는 조건이 CPU Basic의 48시간과 같은지
+- **커넥터**: 이 저장소에서 꺼 둔 Vercel과 Hugging Face 커넥터를 켠다. `.claude/settings.local.json`의 `deniedMcpServers`에서 두 줄을 지운다.
 - **Console 크레딧**: Billing 화면에서 잔액과 만료일을 확인한다.
 
 ### 3단계에서 정할 것
