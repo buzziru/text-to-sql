@@ -23,7 +23,8 @@ identity:
 attributes:
   - id: review_id
     name: Review ID
-    aliases: 리뷰 ID
+    aliases:
+      - 리뷰 ID
     description: 고객 리뷰의 식별자. 여러 주문에 나타날 수 있어 단독으로는 고유하지 않다.
     source:
       table: silver.order_reviews
@@ -32,7 +33,8 @@ attributes:
 
   - id: order_id
     name: Order ID
-    aliases: 주문 ID
+    aliases:
+      - 주문 ID
     description: 리뷰가 연결된 주문 고유 식별자
     source:
       table: silver.order_reviews

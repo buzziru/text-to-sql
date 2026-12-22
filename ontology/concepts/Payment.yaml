@@ -20,7 +20,8 @@ identity:
 attributes:
   - id: order_id
     name: Order ID
-    aliases: 주문 ID
+    aliases:
+      - 주문 ID
     description: 개별 주문 식별자
     source:
       table: silver.order_payments
@@ -29,7 +30,8 @@ attributes:
 
   - id: payment_sequential
     name: Payment Sequential
-    aliases: 결제 순번
+    aliases:
+      - 결제 순번
     description: 주문마다 1번부터 시작하고, 여러 결제 수단으로 분할 결제할 때 그 순서를 나타낸다.
     source:
       table: silver.order_payments

@@ -3,7 +3,6 @@ import re
 from pathlib import Path
 
 import pytest
-import yaml
 from pydantic import ValidationError
 
 from text_to_sql.ir import (
@@ -16,34 +15,21 @@ from text_to_sql.ir import (
     TimeRangeFilter,
 )
 from text_to_sql.ir_forms import BASIC, ir_forms
+from text_to_sql.ontology import load_ontology
 
 ROOT = Path(__file__).resolve().parent.parent
 QUESTIONS = ROOT / "docs" / "ir_questions.md"
-ONTOLOGY = ROOT / "ontology"
 
 
-def ontology_ids(folder, key=None):
-    ids = set()
-    for path in (ONTOLOGY / folder).glob("*.yaml"):
-        doc = yaml.safe_load(path.read_text(encoding="utf-8"))
-        ids |= {item["id"] for item in (doc[key] if key else [doc])}
-    return ids
-
-
-def ontology_time_grains():
-    grains = set()
-    for path in (ONTOLOGY / "dimensions").glob("*.yaml"):
-        doc = yaml.safe_load(path.read_text(encoding="utf-8"))
-        grains |= {f"{doc['id']}/{grain}" for grain in doc.get("time_grains", [])}
-    return grains
-
-
+LOADED = load_ontology()
 KNOWN = {
-    "time_grain": ontology_time_grains(),
-    "metric": ontology_ids("metrics", "metrics"),
-    "dimension": ontology_ids("dimensions"),
-    "rule": ontology_ids("business_rules"),
-    "concept": ontology_ids("concepts"),
+    "time_grain": {
+        f"{id_}/{grain}" for id_, item in LOADED.dimensions.items() for grain in item.get("time_grains", [])
+    },
+    "metric": LOADED.metrics.keys(),
+    "dimension": LOADED.dimensions.keys(),
+    "rule": LOADED.rules.keys(),
+    "concept": LOADED.concepts.keys(),
 }
 
 

@@ -17,7 +17,8 @@ identity:
 attributes:
   - id: order_id
     name: Order ID
-    aliases: 주문 ID
+    aliases:
+      - 주문 ID
     description: 개별 주문 식별자
     source:
       table: silver.orders
@@ -26,7 +27,8 @@ attributes:
 
   - id: order_status
     name: Order Status
-    aliases: 주문 상태
+    aliases:
+      - 주문 상태
     description: 고객의 결제 승인 여부, 배송 진행 상태, 취소 등 주문의 현재 처리 상태를 나타내는 값
     source:
       table: silver.orders
