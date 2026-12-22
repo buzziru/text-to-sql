@@ -138,6 +138,15 @@ def test_failed_check_rolls_back(
     assert con.execute("FROM silver.orders").fetchall() == [(1,)]
 
 
+@pytest.mark.parametrize("table", ["silver.customers", "silver.sellers"])
+def test_location_missing_for_customer_or_seller_fails(
+    con: duckdb.DuckDBPyConnection, sql_dir: Path, table: str
+) -> None:
+    replace(sql_dir / "gold" / "05_dim_locations.sql", f"FROM {table}", f"FROM {table} WHERE FALSE")
+    with pytest.raises(ValueError, match="foreign_key"):
+        build(con, sql_dir)
+
+
 @pytest.mark.parametrize(("raw", "expected"), [
     ("São Paulo", "sao paulo"),
     ("santa barbara d'oeste", "santa barbara doeste"),

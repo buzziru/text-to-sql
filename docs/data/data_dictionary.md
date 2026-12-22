@@ -21,6 +21,7 @@
 | [`gold.dim_customers`](#golddim_customers) | 배송 완료 주문이 있는 고객 | `customer_unique_id` | `customer_unique_id` → fact_orders |
 | [`gold.customer_rfm`](#goldcustomer_rfm) | 2017년 이후 첫 구매한 고객의 RFM 점수와 세그먼트 | `customer_unique_id` | `customer_unique_id` → dim_customers |
 | [`gold.dim_sellers`](#golddim_sellers) | 2017년 이후 배송 완료 주문에서 판 판매자 | `seller_id` | `seller_id` → sellers |
+| [`gold.dim_locations`](#golddim_locations) | 우편번호 앞자리 | `zip_code_prefix` | `zip_code_prefix` → customers의 `customer_zip_code_prefix`, sellers의 `seller_zip_code_prefix` |
 
 쿼리할 때 틀리기 쉬운 점:
 
@@ -255,3 +256,13 @@ NULL은 비교할 값이 없다는 뜻이다. 시각 비교는 한쪽 시각이 
 | `product_amount` | DECIMAL(38,2) | | 판 상품 가격의 합 |
 | `revenue_decile` | BIGINT | | 매출 십분위. 1이 매출 상위 10% |
 | `longest_streak_month_count` | BIGINT | | 판매 실적이 끊기지 않고 이어진 가장 긴 개월 수 |
+
+### gold.dim_locations
+
+| 컬럼 | 타입 | NULL | 의미 |
+| --- | --- | --- | --- |
+| `zip_code_prefix` | VARCHAR | | 우편번호 앞 5자리 |
+| `city` | VARCHAR | | 우편번호의 대표 도시 |
+| `state` | VARCHAR | | 우편번호의 대표 주 |
+| `latitude` | DOUBLE | 있음 | 우편번호 구역의 대표 위도. 고객이나 판매자의 주소가 아니다 |
+| `longitude` | DOUBLE | 있음 | 우편번호 구역의 대표 경도. 고객이나 판매자의 주소가 아니다 |
