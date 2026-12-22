@@ -33,8 +33,8 @@ for (const f of agentFiles) {
     const clean = (t) => t.trim().replace(/^["']|["']$/g, '').trim();
     const tools = fm[i].slice(6).replace(/[\[\]]/g, '').split(',').map(clean).filter(Boolean);
     for (let j = i + 1; j < fm.length && /^\s*-/.test(fm[j]); j++) tools.push(clean(fm[j].replace(/^\s*-\s*/, '')));
-    // 파일을 바꿀 수 있는 도구. PowerShell은 Windows에서 Bash 대신 쓰이고 guard가 보지 않는다.
-    for (const t of ['Bash', 'PowerShell', 'Edit', 'NotebookEdit']) if (tools.some((x) => x === t || x.startsWith(t + '('))) bad(rel, '사유가 ' + reason + '인데 tools에 ' + t + '가 있다');
+    // 파일을 바꿀 수 있는 도구. Bash는 .claude/hooks/evaluator_shell.py가 명령을 제한하고, 그 목록은 tests/test_evaluator_shell.py가 본다.
+    for (const t of ['PowerShell', 'Edit', 'NotebookEdit']) if (tools.some((x) => x === t || x.startsWith(t + '('))) bad(rel, '사유가 ' + reason + '인데 tools에 ' + t + '가 있다');
   }
 }
 

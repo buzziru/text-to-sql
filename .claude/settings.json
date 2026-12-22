@@ -84,6 +84,15 @@
         ]
       },
       {
+        "matcher": "Bash|PowerShell",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "input=$(cat); case \"$input\" in *agent_id*) printf '%s' \"$input\" | uv run --no-sync --project \"$CLAUDE_PROJECT_DIR\" python \"$CLAUDE_PROJECT_DIR/.claude/hooks/evaluator_shell.py\" || exit 2;; esac"
+          }
+        ]
+      },
+      {
         "matcher": "Read",
         "hooks": [
           {
