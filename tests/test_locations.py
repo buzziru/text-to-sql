@@ -23,12 +23,19 @@ def test_location_is_the_most_common_city_of_the_zip(con: duckdb.DuckDBPyConnect
         " FROM silver.geolocation GROUP BY ALL"
     ).fetchall():
         names[zip_code][city, state] = count
+    for table, prefix in (("silver.customers", "customer"), ("silver.sellers", "seller")):
+        known = set(names)
+        for zip_code, city, state, count in con.execute(
+            f"SELECT {prefix}_zip_code_prefix, {prefix}_city, {prefix}_state, COUNT(*) FROM {table} GROUP BY ALL"
+        ).fetchall():
+            if zip_code not in known:
+                names[zip_code][city, state] = count
     expected = {
         zip_code: min(name for name, count in counts.items() if count == max(counts.values()))
         for zip_code, counts in names.items()
     }
     rows = con.execute("SELECT zip_code_prefix, city, state FROM gold.dim_locations").fetchall()
-    built = {zip_code: (city, state) for zip_code, city, state in rows if zip_code in expected}
+    built = {zip_code: (city, state) for zip_code, city, state in rows}
     assert built == expected
 
 

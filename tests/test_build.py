@@ -98,9 +98,9 @@ VIOLATIONS = [
         "'07097', 'são paulo'",
         "unapplied_city_correction",
     ),
-    ("08_sellers.sql", "cr.validation_status = 'verified'", "FALSE", "split_city_name"),
-    ("09_customers.sql", "cr.validation_status = 'verified'", "FALSE", "split_city_name"),
-    ("10_geolocation.sql", "cr.validation_status = 'verified'", "FALSE", "split_city_name"),
+    ("08_sellers.sql", "cr.validation_status = 'verified'", "FALSE", "city_name_spacing"),
+    ("09_customers.sql", "cr.validation_status = 'verified'", "FALSE", "city_name_spacing"),
+    ("10_geolocation.sql", "cr.validation_status = 'verified'", "FALSE", "city_name_spacing"),
     (
         "07_category_translation.sql",
         "'portateis_cozinha_e_preparadores_de_alimentos'",
