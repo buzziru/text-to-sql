@@ -14,7 +14,7 @@ description: >
 
 mapping:
   source:
-    table: silver.customers
+    table: gold.dim_customers
     column: customer_unique_id
   target:
     table: silver.customers

@@ -76,12 +76,17 @@ def assert_unique(con, table, key):
 
 
 @each(CONCEPTS)
-def test_concept(item, columns):
-    assert set(as_list(item["identity"]["attribute"])) <= attributes(item["id"])
+def test_concept(item, con, columns):
+    identity = as_list(item["identity"]["attribute"])
+    assert set(identity) <= attributes(item["id"])
     for attribute in item["attributes"]:
         source = attribute["source"]
         db_type = columns[source["table"], source["column"]]
         assert db_type.startswith(DB_TYPES[attribute["data_type"]]), attribute["id"]
+    sources = {attribute["id"]: attribute["source"] for attribute in item["attributes"]}
+    key = [sources[attribute]["column"] for attribute in identity]
+    for table in {source["table"] for source in sources.values()}:
+        assert_unique(con, table, key)
 
 
 @each(RELATIONSHIPS)
@@ -96,9 +101,8 @@ def test_relationship(item, con, columns):
             "many_to_one": ["target"],
             "one_to_one": ["source", "target"],
         }[item["type"]]
-        if mapping["source"] != mapping["target"]:
-            for end in one_sides:
-                assert_unique(con, mapping[end]["table"], mapping[end]["column"])
+        for end in one_sides:
+            assert_unique(con, mapping[end]["table"], mapping[end]["column"])
         return
     current = item["source"]
     for step in mapping["via"]:
@@ -177,8 +181,22 @@ def test_business_rule(item, con):
             f"SELECT COUNT(*) FILTER (WHERE {resolve(item['condition'])}), COUNT(*) FROM {item['scope']['table']}"
         ).fetchone()
         assert 0 < matched < total, f"해당 행이 없거나 모든 행이 해당한다: {matched}/{total}"
+        unknown = con.execute(
+            f"SELECT COUNT(*) FROM {item['scope']['table']} WHERE ({resolve(item['condition'])}) IS NULL"
+        ).fetchone()[0]
+        assert (unknown > 0) == ("unknown_when" in item), f"판정이 NULL인 행: {unknown}"
     if "applies_when" in item:
         assert item["applies_when"]["rule"] in RULES
+
+
+@each({k: rule for k, rule in RULES.items() if "severity" not in rule})
+def test_business_rule_check_finds_wrong_unknown_when(item, con):
+    if "unknown_when" in item:
+        wrong = {k: v for k, v in item.items() if k != "unknown_when"}
+    else:
+        wrong = {**item, "unknown_when": "판정할 수 없음"}
+    with pytest.raises(AssertionError, match="판정이 NULL인 행"):
+        test_business_rule(wrong, con)
 
 
 @each(CONSTRAINTS)
@@ -439,10 +457,17 @@ def test_customer_purchase_attributes_match_silver_orders(con, purchase_timestam
     assert mismatched[:5] == [], f"{len(mismatched)}명이 다르다"
 
 
+def repeat_verdict(first, second, days):
+    if second is not None and (second - first).days <= days:
+        return True
+    fully_observed = (REFERENCE_DATES["observation_end_date"] - first).days >= days
+    return False if fully_observed else None
+
+
 CUSTOMER_RULE_EXPECTATIONS = {
     "repeat_customer": lambda first, second, date_count: date_count >= 2,
     **{
-        f"repeat_within_{n}d": lambda first, second, date_count, n=n: second is not None and (second - first).days <= n
+        f"repeat_within_{n}d": lambda first, second, date_count, n=n: repeat_verdict(first, second, n)
         for n in (30, 90, 180, 365)
     },
 }
@@ -451,18 +476,17 @@ CUSTOMER_RULE_EXPECTATIONS = {
 @pytest.mark.parametrize("rule_id", CUSTOMER_RULE_EXPECTATIONS)
 def test_customer_rule_matches_purchase_dates(con, purchase_timestamps, rule_id):
     rule = RULES[rule_id]
-    matched = {
-        customer for (customer,) in con.execute(
-            f"SELECT customer_unique_id FROM {rule['scope']['table']} WHERE {resolve(rule['condition'])}"
-        ).fetchall()
-    }
+    actual = dict(con.execute(
+        f"SELECT customer_unique_id, ({resolve(rule['condition'])}) FROM {rule['scope']['table']}"
+    ).fetchall())
     expect = CUSTOMER_RULE_EXPECTATIONS[rule_id]
-    expected = set()
+    expected = {}
     for customer, timestamps in purchase_timestamps.items():
         days = purchase_dates(timestamps)
-        if expect(days[0], (days + [None])[1], len(days)):
-            expected.add(customer)
-    assert (len(matched - expected), len(expected - matched)) == (0, 0)
+        expected[customer] = expect(days[0], (days + [None])[1], len(days))
+    assert actual.keys() == expected.keys()
+    mismatched = [(c, actual[c], expected[c]) for c in expected if actual[c] is not expected[c]]
+    assert mismatched[:5] == [], f"{len(mismatched)}명이 다르다"
 
 
 def test_first_purchase_month_is_month_grain_of_first_purchase_date(con):

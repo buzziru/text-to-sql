@@ -26,7 +26,7 @@
 ## 데이터
 
 - 메달리온 구조: `bronze`(CSV 원본) → `silver`(정제) → `gold`(분석 마트). text-to-SQL은 silver와 gold를 대상으로 한다.
-- 개념과 속성은 silver를 원천으로 두고, 계산 비용이 큰 지표와 고객·주문·판매자 단위로 집계한 속성은 gold 마트를 원천으로 둔다.
+- 개념과 속성은 silver를 원천으로 두고, 계산 비용이 큰 지표와 고객·주문·판매자 단위로 집계한 속성은 gold 마트를 원천으로 둔다. Customer는 identity의 id와 grain이 일치하는 `gold.dim_customers`를 원천으로 둔다.
 - silver와 gold는 `sql/`의 순수 SQL 파일과 실행기(`src/text_to_sql/build.py`)로 만든다. SQL 학습이 목적이고 Power BI도 새로 배워야 하므로 dbt 같은 도구는 더하지 않는다. 위반이 없어야 하는 규칙은 `sql/checks/`로 검사하고, 예외가 있는 주문은 `silver.v_order_quality`에 표시한다.
 - cohort와 RFM은 직접 SQL로 분석해 gold 마트와 온톨로지 지표로 올린다. 분석하며 내린 판단이 온톨로지 설계의 근거가 되고, 그 SQL은 평가셋의 정답으로도 쓴다.
 
@@ -100,7 +100,7 @@ Console 크레딧은 4단계를, 나머지는 5단계를 시작할 때 확인한
   - `tests/test_ontology.py`의 온톨로지 형식 assert(중복 id, labels와 boolean, 설명 필수, identity, 참조 id, via 사슬, 별칭 유일성)를 로더 모델로 옮기고, 테스트에는 DB 대조와 모델이 잘못된 YAML을 거부하는 케이스만 남긴다. 온톨로지를 읽는 헬퍼 세 벌(`test_ontology.load`, `test_ir.ontology_ids`, `test_eval_set.source_tables`)과 테스트 모듈끼리의 import도 로더로 모은다.
   - 테스트 안의 `metric_sql`, `filtered`를 지우고 컴파일러를 쓸지, 컴파일러와 공유하지 않는 독립 경로로 남길지 정한다.
   - 평가셋의 차원별 합과 비중 합 검산은 필터가 없는 일부 쌍에서만 돈다. 필터가 걸린 정답을 비교하려면 필터를 SQL로 옮겨야 하므로 컴파일러로 넓힌다.
-- `customer_has_order_customer`는 고유하지 않은 `customer_unique_id`로 `silver.customers`를 자기 조인해 행이 늘어난다. Customer의 원천을 `gold.dim_customers`로 바꿀지 정한다.
+- 차원별 합이 전체보다 클 수 있다는 안내는 컴파일러가 만든다. 세는 대상(고객, 판매자, 상품) 하나가 여러 차원값에 걸릴 수 있는지로 판정한다. `result_notes`에는 차원값을 만든 기간이 다르다는 안내처럼 자동으로 알 수 없는 것만 남기고, 이미 적은 합계 안내와 `ontology/CLAUDE.md`에서 그 안내를 적게 한 문장은 그때 지운다.
 - `customer_writes_reviews`의 `type: indirect`를 다른 관계처럼 `one_to_many`로 적을지 정한다.
 - 일부 속성의 `aliases`가 목록이 아니라 문자열이다.
 - `geolocation` 개념이 없는데 `Brazil_CEP.yaml`이 가리킨다. 우편번호가 고유하지 않아 쓰임을 정한 뒤 넣는다.
