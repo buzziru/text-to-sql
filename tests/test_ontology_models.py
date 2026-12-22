@@ -28,10 +28,16 @@ class BrokenFile(NamedTuple):
     message: str
 
 
+class Definition(NamedTuple):
+    section: str
+    id: str
+    item: Item
+
+
 ONTOLOGY = load_ontology()
 CHECKS = PROJECT_ROOT / "sql" / "checks"
-ITEMS = [(name, id_, item) for name in SECTIONS for id_, item in vars(ONTOLOGY)[name].items()]
-each_item = pytest.mark.parametrize("name, item", [(n, i) for n, _, i in ITEMS], ids=[f"{n}-{k}" for n, k, _ in ITEMS])
+DEFINITIONS = [Definition(name, id_, item) for name in SECTIONS for id_, item in vars(ONTOLOGY)[name].items()]
+each_definition = pytest.mark.parametrize("case", DEFINITIONS, ids=[f"{d.section}-{d.id}" for d in DEFINITIONS])
 
 
 def key_paths(node: Any, path: KeyPath = ()) -> Iterator[KeyPath]:
@@ -84,15 +90,15 @@ def accepted_paths(section: str, item: Item, change: Change) -> list[KeyPath]:
     return accepted
 
 
-@each_item
+@each_definition
 @pytest.mark.parametrize("change", [misspell, empty, blank])
-def test_every_misspelled_or_empty_key_is_rejected(name: str, item: Item, change: Change) -> None:
-    assert accepted_paths(name, item, change) == []
+def test_every_misspelled_or_empty_key_is_rejected(case: Definition, change: Change) -> None:
+    assert accepted_paths(case.section, case.item, change) == []
 
 
 def test_only_optional_keys_can_be_removed() -> None:
     removable: dict[str, set[str]] = {}
-    for name, _, item in ITEMS:
+    for name, _, item in DEFINITIONS:
         paths = accepted_paths(name, item, remove)
         removable.setdefault(name, set()).update(".".join(k for k in path if isinstance(k, str)) for path in paths)
     assert removable == OPTIONAL
