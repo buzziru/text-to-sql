@@ -76,12 +76,17 @@ def assert_unique(con, table, key):
 
 
 @each(CONCEPTS)
-def test_concept(item, columns):
-    assert set(as_list(item["identity"]["attribute"])) <= attributes(item["id"])
+def test_concept(item, con, columns):
+    identity = as_list(item["identity"]["attribute"])
+    assert set(identity) <= attributes(item["id"])
     for attribute in item["attributes"]:
         source = attribute["source"]
         db_type = columns[source["table"], source["column"]]
         assert db_type.startswith(DB_TYPES[attribute["data_type"]]), attribute["id"]
+    sources = {attribute["id"]: attribute["source"] for attribute in item["attributes"]}
+    key = [sources[attribute]["column"] for attribute in identity]
+    for table in {source["table"] for source in sources.values()}:
+        assert_unique(con, table, key)
 
 
 @each(RELATIONSHIPS)
@@ -96,9 +101,8 @@ def test_relationship(item, con, columns):
             "many_to_one": ["target"],
             "one_to_one": ["source", "target"],
         }[item["type"]]
-        if mapping["source"] != mapping["target"]:
-            for end in one_sides:
-                assert_unique(con, mapping[end]["table"], mapping[end]["column"])
+        for end in one_sides:
+            assert_unique(con, mapping[end]["table"], mapping[end]["column"])
         return
     current = item["source"]
     for step in mapping["via"]:
