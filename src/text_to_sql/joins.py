@@ -11,6 +11,7 @@ from text_to_sql.ir import DimensionFilter, DimensionRef, Filter, MetricFilter, 
 from text_to_sql.ontology import Ontology
 
 ADDITIVE = frozenset({"SUM", "COUNT"})
+VALID_ORDER = SegmentFilter(kind="segment", rule="valid_order")
 POSITIVE_OPS = {Op.NE: Op.EQ, Op.NOT_IN: Op.IN}
 
 
@@ -147,6 +148,13 @@ def plan_joins(
         if len(group.filters) == 1 and (positive := _without_negation(group.filters[0])):
             group.filters = [positive]
             group.negated = True
+
+    (order,) = _filter_nodes(VALID_ORDER, ontology)
+    to_orders = {step.relationship for step in _path(grain, order.concept, ontology) if step.fans_out}
+    for joins, conditions in [(outer, row_filters), *((joins, group.filters) for joins, group in exists.values())]:
+        if to_orders & {join.relationship for join in joins.joins} and VALID_ORDER not in conditions:
+            joins.reach(order)
+            conditions.append(VALID_ORDER)
 
     return JoinPlan(
         base=outer.base,

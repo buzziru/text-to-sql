@@ -1,7 +1,7 @@
 import pytest
 
 from text_to_sql.ir import DimensionFilter, DimensionRef, Elapsed, MetricFilter, SegmentFilter, TimeRangeFilter
-from text_to_sql.joins import JoinPlan, Rejection, base_metrics, plan_joins
+from text_to_sql.joins import VALID_ORDER, JoinPlan, Rejection, base_metrics, plan_joins
 from text_to_sql.ontology import load_ontology
 
 ONTOLOGY = load_ontology()
@@ -100,7 +100,7 @@ def test_filters_on_same_fan_out_share_one_exists():
 def test_lone_negative_filter_on_fan_out_means_no_matching_row(metric, negative, positive):
     (group,) = plan(metric, filters=[negative]).exists_filters
     assert group.negated
-    assert group.filters == [positive]
+    assert group.filters[0] == positive
     (group,) = plan(metric, filters=[positive]).exists_filters
     assert not group.negated
 
@@ -119,6 +119,33 @@ def test_negative_filter_applies_to_the_row_shared_with_a_dimension():
     assert not result.exists_filters
 
 
+@pytest.mark.parametrize("dimension", ["purchase_date", "customer_state", "product_category"])
+def test_customer_metric_uses_rows_of_valid_orders_only(dimension):
+    result = plan("observable_customer_count_30d", [dimension])
+    assert result.row_filters.count(VALID_ORDER) == 1
+    assert "silver.orders" in {join.right.table for join in result.joins}
+    (group,) = plan("observable_customer_count_30d", filters=[equals(dimension)]).exists_filters
+    assert group.filters == [equals(dimension), VALID_ORDER]
+    assert "silver.orders" in {join.right.table for join in group.joins}
+
+
+def test_lone_negative_filter_on_customer_metric_looks_at_valid_orders():
+    late = SegmentFilter(kind="segment", rule="late_delivery")
+    negative = late.model_copy(update={"negate": True})
+    (group,) = plan("observable_customer_count_30d", filters=[negative]).exists_filters
+    assert group.negated
+    assert group.filters == [late, VALID_ORDER]
+
+
+@pytest.mark.parametrize("metric, dimension", [
+    ("observable_customer_count_30d", "rfm_segment"),
+    ("customer_count", "customer_state"),
+    ("customer_count", "product_category"),
+])
+def test_valid_order_is_not_added_without_fan_out_to_orders(metric, dimension):
+    assert VALID_ORDER not in plan(metric, [dimension]).row_filters
+
+
 def test_filter_beyond_shared_fan_out_uses_exists_from_joined_row():
     result = plan("median_days_to_second_purchase", ["purchase_date"], [equals("product_category")])
     (group,) = result.exists_filters
@@ -132,7 +159,7 @@ def test_elapsed_filter_joins_customer_outside_and_order_inside_exists():
     condition = DimensionFilter(kind="dimension", dimension=elapsed, op=">=", value=30)
     result = plan("median_days_to_second_purchase", filters=[condition])
     (group,) = result.exists_filters
-    assert group.filters == [condition]
+    assert group.filters == [condition, VALID_ORDER]
     assert group.joins[-1].right.concept == "order"
     assert plan("order_count", filters=[condition]).exists_filters == []
 
