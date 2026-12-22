@@ -46,7 +46,7 @@ def key_paths(node: Any, path: KeyPath = ()) -> Iterator[KeyPath]:
 
 def changed(item: Item, path: KeyPath, change: Change) -> Item:
     item = copy.deepcopy(item)
-    node = item
+    node: Any = item
     for step in path[:-1]:
         node = node[step]
     change(node, path[-1])
@@ -125,7 +125,7 @@ REFERENCED = [name for name in SECTIONS if name != "reference_dates"]
 
 def reference_paths(item: Item) -> Iterator[KeyPath]:
     for path in key_paths(item):
-        node = item
+        node: Any = item
         for step in path:
             node = node[step]
         if not FREE_TEXT | CHECKED_ELSEWHERE >= {path[-1]} and not set(path) & {"value_domain", "labels"}:

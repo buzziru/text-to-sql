@@ -1,8 +1,12 @@
+from pathlib import Path
+
+import duckdb
+
 from text_to_sql.config import SQL_DIR
 from text_to_sql.database import conn_db
 
 
-def build(con, sql_dir=SQL_DIR):
+def build(con: duckdb.DuckDBPyConnection, sql_dir: Path = SQL_DIR) -> None:
     con.begin()
     try:
         for layer in ("silver", "gold"):
@@ -19,7 +23,7 @@ def build(con, sql_dir=SQL_DIR):
     con.commit()
 
 
-def run_file(con, path):
+def run_file(con: duckdb.DuckDBPyConnection, path: Path) -> duckdb.DuckDBPyConnection:
     try:
         return con.execute(path.read_text(encoding="utf-8"))
     except Exception as error:

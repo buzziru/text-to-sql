@@ -1,3 +1,4 @@
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import replace
 
 import duckdb
@@ -5,27 +6,29 @@ import pytest
 from test_ontology import REFERENCE_DATES, resolve
 
 from text_to_sql.config import DB_PATH
-from text_to_sql.ir import DimensionFilter, DimensionRef, SegmentFilter
-from text_to_sql.joins import VALID_ORDER, JoinPlan, Node, Rejection, plan_joins
-from text_to_sql.ontology import load_ontology
+from text_to_sql.ir import DimensionFilter, DimensionRef, Filter, Op, Scalar, SegmentFilter
+from text_to_sql.joins import VALID_ORDER, ExistsFilter, JoinPlan, Node, Rejection, plan_joins
+from text_to_sql.ontology import Ontology, load_ontology
+
+type RowCount = Callable[[str], int]
 
 ONTOLOGY = load_ontology()
 
 
 @pytest.fixture(scope="module")
-def row_count():
-    cache = {}
+def row_count() -> Iterator[RowCount]:
+    cache: dict[str, int] = {}
     with duckdb.connect(str(DB_PATH), read_only=True) as con:
 
-        def count(from_clause):
+        def count(from_clause: str) -> int:
             if from_clause not in cache:
-                cache[from_clause] = con.execute(f"SELECT count(*) FROM {from_clause}").fetchone()[0]
+                cache[from_clause] = con.execute(f"SELECT count(*) FROM {from_clause}").fetchall()[0][0]
             return cache[from_clause]
 
         yield count
 
 
-def results(ontology, kind):
+def results[Result: (JoinPlan, Rejection)](ontology: Ontology, kind: type[Result]) -> Iterator[tuple[str, str, Result]]:
     for metric_id, metric in ontology.metrics.items():
         if metric["aggregation"] == "RATIO":
             continue
@@ -35,7 +38,7 @@ def results(ontology, kind):
                 yield metric_id, dimension, result
 
 
-def aliased_from(plan):
+def aliased_from(plan: JoinPlan) -> tuple[str, dict[Node, str]]:
     aliases = {plan.base: "t0"}
     clause = f"{plan.base.table} t0"
     for join in plan.joins:
@@ -48,11 +51,11 @@ def aliased_from(plan):
     return clause, aliases
 
 
-def from_clause(plan):
+def from_clause(plan: JoinPlan) -> str:
     return aliased_from(plan)[0]
 
 
-def fan_out_mismatches(ontology, row_count):
+def fan_out_mismatches(ontology: Ontology, row_count: RowCount) -> dict[tuple[str, str], set[str | None]]:
     mismatches = {}
     for metric, dimension, plan in results(ontology, JoinPlan):
         before = row_count(f"{plan.base.table} t0")
@@ -63,11 +66,11 @@ def fan_out_mismatches(ontology, row_count):
     return mismatches
 
 
-def test_fan_out_judgment_matches_row_counts(row_count):
+def test_fan_out_judgment_matches_row_counts(row_count: RowCount) -> None:
     assert fan_out_mismatches(ONTOLOGY, row_count) == {}
 
 
-def test_rejected_relationships_multiply_rows(row_count):
+def test_rejected_relationships_multiply_rows(row_count: RowCount) -> None:
     rejected = {
         relationship
         for _, _, rejection in results(ONTOLOGY, Rejection)
@@ -83,7 +86,7 @@ def test_rejected_relationships_multiply_rows(row_count):
         assert row_count(joined) > row_count(one["table"]), relationship
 
 
-def test_fan_out_check_finds_wrong_relationship_type(row_count):
+def test_fan_out_check_finds_wrong_relationship_type(row_count: RowCount) -> None:
     relationship = "order_contains_order_item"
     wrong = {**ONTOLOGY.relationships[relationship], "type": "one_to_one"}
     ontology = replace(ONTOLOGY, relationships={**ONTOLOGY.relationships, relationship: wrong})
@@ -91,7 +94,7 @@ def test_fan_out_check_finds_wrong_relationship_type(row_count):
     assert any(relationship in used for used in mismatches.values())
 
 
-def value_source(dimension, ontology):
+def value_source(dimension: str, ontology: Ontology) -> tuple[Node, str | None]:
     source = ontology.dimensions[dimension]["source"]
     if "rule" in source:
         scope = ontology.rules[source["rule"]]["scope"]
@@ -101,7 +104,7 @@ def value_source(dimension, ontology):
     return Node(source["concept"], column["table"]), column["column"]
 
 
-def null_value_probe(metric, dimension, plan, ontology):
+def null_value_probe(metric: str, dimension: str, plan: JoinPlan, ontology: Ontology) -> str:
     clause, aliases = aliased_from(plan)
     node, column = value_source(dimension, ontology)
     value = f"{aliases[node]}.{column}"
@@ -119,7 +122,7 @@ def null_value_probe(metric, dimension, plan, ontology):
     return f"(SELECT 1 FROM {clause} WHERE {where} LIMIT 1)"
 
 
-def unlabeled_null_dimensions(ontology, row_count):
+def unlabeled_null_dimensions(ontology: Ontology, row_count: RowCount) -> dict[str, str]:
     first_metric_with_null = {}
     for metric, dimension, plan in results(ontology, JoinPlan):
         if dimension not in first_metric_with_null and row_count(null_value_probe(metric, dimension, plan, ontology)):
@@ -128,22 +131,22 @@ def unlabeled_null_dimensions(ontology, row_count):
     return {d: m for d, m in first_metric_with_null.items() if "null_label" not in ontology.dimensions[d]}
 
 
-def test_dimensions_with_null_values_have_null_label(row_count):
+def test_dimensions_with_null_values_have_null_label(row_count: RowCount) -> None:
     assert unlabeled_null_dimensions(ONTOLOGY, row_count) == {}
 
 
 @pytest.mark.parametrize("dimension", ["product_category", "late_delivery_status"])
-def test_null_label_check_finds_missing_label(row_count, dimension):
+def test_null_label_check_finds_missing_label(row_count: RowCount, dimension: str) -> None:
     unlabeled = {k: v for k, v in ONTOLOGY.dimensions[dimension].items() if k != "null_label"}
     ontology = replace(ONTOLOGY, dimensions={**ONTOLOGY.dimensions, dimension: unlabeled})
     assert unlabeled_null_dimensions(ontology, row_count).keys() == {dimension}
 
 
-def literal(value):
-    return "'" + value.replace("'", "''") + "'"
+def literal(value: object) -> str:
+    return "'" + str(value).replace("'", "''") + "'"
 
 
-def condition_sql(item, aliases, ontology):
+def condition_sql(item: Filter, aliases: dict[Node, str], ontology: Ontology) -> str:
     if isinstance(item, SegmentFilter):
         assert not item.negate
         rule = ontology.rules[item.rule]
@@ -152,18 +155,21 @@ def condition_sql(item, aliases, ontology):
         alias = aliases[Node(concept, table)]
         return f"(SELECT ({resolve(rule['condition'])}) FROM {table} r WHERE r.{key} = {alias}.{key})"
     assert isinstance(item, DimensionFilter)
-    assert item.op in ("=", "in")
+    assert item.op in (Op.EQ, Op.IN)
+    assert item.dimension.id is not None
     node, column = value_source(item.dimension.id, ontology)
     assert column is not None
     value = f"{aliases[node]}.{column}"
     label = ontology.dimensions[item.dimension.id].get("null_label")
     if label is not None:
         value = f"COALESCE({value}, {literal(label)})"
-    values = item.value if item.op == "in" else [item.value]
+    values = item.value if isinstance(item.value, list) else [item.value]
     return f"({value} IN ({', '.join(literal(v) for v in values)}))"
 
 
-def exists_sql(exists, outer, ontology, depth=1, null_matches=False):
+def exists_sql(
+    exists: ExistsFilter, outer: dict[Node, str], ontology: Ontology, depth: int = 1, null_matches: bool = False
+) -> str:
     null_matches = null_matches or exists.negated
     aliases = dict(outer)
     clause, conditions = "", []
@@ -183,8 +189,9 @@ def exists_sql(exists, outer, ontology, depth=1, null_matches=False):
     return f"{keyword} (SELECT 1 FROM {clause} WHERE {' AND '.join(conditions)})"
 
 
-def planned_keys(metric, filters, key):
+def planned_keys(metric: str, filters: Iterable[Filter], key: str) -> str:
     plan = plan_joins(metric, [], filters, ONTOLOGY)
+    assert isinstance(plan, JoinPlan)
     assert plan.exists_filters
     clause, aliases = aliased_from(plan)
     conditions = [condition_sql(item, aliases, ONTOLOGY) for item in plan.row_filters]
@@ -192,19 +199,19 @@ def planned_keys(metric, filters, key):
     return f"SELECT DISTINCT t0.{key} FROM {clause} WHERE {' AND '.join(conditions)}"
 
 
-def planned_orders(*filters):
+def planned_orders(*filters: Filter) -> str:
     return planned_keys("order_count", filters, "order_id")
 
 
-def planned_customers(*filters):
+def planned_customers(*filters: Filter) -> str:
     return planned_keys("observable_customer_count_30d", filters, "customer_unique_id")
 
 
-def where(dimension, op, value):
+def where(dimension: str, op: Op, value: Scalar | list[Scalar]) -> DimensionFilter:
     return DimensionFilter(kind="dimension", dimension=DimensionRef(id=dimension), op=op, value=value)
 
 
-def assert_same_rows(row_count, actual, expected):
+def assert_same_rows(row_count: RowCount, actual: str, expected: str) -> None:
     missing = row_count(f"(({expected}) EXCEPT ({actual}))")
     extra = row_count(f"(({actual}) EXCEPT ({expected}))")
     assert (missing, extra) == (0, 0)
@@ -225,14 +232,16 @@ OBSERVABLE_CUSTOMER_ORDERS = (
 )
 
 
-def orders_with_item(condition):
+def orders_with_item(condition: str) -> str:
     return f"SELECT order_id FROM ({CATEGORIZED_ITEMS}) WHERE {condition}"
 
 
-def test_category_filter_and_its_negation_split_all_orders(row_count):
-    matches, differs = (where("product_category", op, "office_furniture") for op in ("=", "!="))
+def test_category_filter_and_its_negation_split_all_orders(row_count: RowCount) -> None:
+    matches, differs = (where("product_category", op, "office_furniture") for op in (Op.EQ, Op.NE))
     for item in (matches, differs):
-        assert plan_joins("order_count", [], [item], ONTOLOGY).row_filters == []
+        plan = plan_joins("order_count", [], [item], ONTOLOGY)
+        assert isinstance(plan, JoinPlan)
+        assert plan.row_filters == []
     matching, others = planned_orders(matches), planned_orders(differs)
     total = row_count("(SELECT DISTINCT order_id FROM gold.fact_orders)")
     assert 0 < row_count(f"({matching})") < total
@@ -241,10 +250,10 @@ def test_category_filter_and_its_negation_split_all_orders(row_count):
     assert_same_rows(row_count, matching, expected)
 
 
-def test_separate_category_negations_equal_not_in(row_count):
+def test_separate_category_negations_equal_not_in(row_count: RowCount) -> None:
     first, second = "bed_bath_table", "furniture_decor"
-    separate = planned_orders(where("product_category", "!=", first), where("product_category", "!=", second))
-    together = planned_orders(where("product_category", "not_in", [first, second]))
+    separate = planned_orders(where("product_category", Op.NE, first), where("product_category", Op.NE, second))
+    together = planned_orders(where("product_category", Op.NOT_IN, [first, second]))
     expected = f"{DELIVERED_ORDERS} EXCEPT {orders_with_item(f"category IN ('{first}', '{second}')")}"
     for category in (first, second):
         only_one = f"{DELIVERED_ORDERS} EXCEPT {orders_with_item(f"category = '{category}'")}"
@@ -253,37 +262,38 @@ def test_separate_category_negations_equal_not_in(row_count):
     assert_same_rows(row_count, together, expected)
 
 
-def test_missing_category_label_splits_all_orders(row_count):
+def test_missing_category_label_splits_all_orders(row_count: RowCount) -> None:
     label = ONTOLOGY.dimensions["product_category"]["null_label"]
     without_category = f"{DELIVERED_ORDERS} INTERSECT {orders_with_item('category IS NULL')}"
     others = f"{DELIVERED_ORDERS} EXCEPT {orders_with_item('category IS NULL')}"
     mixed = f"{without_category} INTERSECT {orders_with_item('category IS NOT NULL')}"
     assert row_count(f"({mixed})") > 0
-    assert_same_rows(row_count, planned_orders(where("product_category", "=", label)), without_category)
-    assert_same_rows(row_count, planned_orders(where("product_category", "!=", label)), others)
+    assert_same_rows(row_count, planned_orders(where("product_category", Op.EQ, label)), without_category)
+    assert_same_rows(row_count, planned_orders(where("product_category", Op.NE, label)), others)
 
 
-def test_lone_category_negation_drops_customers_who_ever_bought_it(row_count):
+def test_lone_category_negation_drops_customers_who_ever_bought_it(row_count: RowCount) -> None:
     bought = orders_with_item("category = 'bed_bath_table'")
     customers = f"SELECT customer_unique_id FROM ({OBSERVABLE_CUSTOMER_ORDERS})"
     expected = f"{customers} EXCEPT {customers} WHERE order_id IN ({bought})"
     with_another_order = f"SELECT DISTINCT customer_unique_id FROM ({customers} WHERE order_id NOT IN ({bought}))"
     assert 0 < row_count(f"({expected})") < row_count(f"({with_another_order})")
-    assert_same_rows(row_count, planned_customers(where("product_category", "!=", "bed_bath_table")), expected)
+    assert_same_rows(row_count, planned_customers(where("product_category", Op.NE, "bed_bath_table")), expected)
 
 
-def test_category_negation_beside_state_looks_at_orders_in_that_state(row_count):
+def test_category_negation_beside_state_looks_at_orders_in_that_state(row_count: RowCount) -> None:
     bought = orders_with_item("category = 'bed_bath_table'")
     customers = f"SELECT customer_unique_id FROM ({OBSERVABLE_CUSTOMER_ORDERS})"
     in_state = f"{customers} WHERE customer_state = 'SP' AND order_id NOT IN ({bought})"
     expected = f"SELECT DISTINCT customer_unique_id FROM ({in_state})"
     never_bought = f"{expected} EXCEPT {customers} WHERE order_id IN ({bought})"
     assert 0 < row_count(f"({never_bought})") < row_count(f"({expected})")
-    planned = planned_customers(where("customer_state", "=", "SP"), where("product_category", "!=", "bed_bath_table"))
+    in_sp, not_bed = where("customer_state", Op.EQ, "SP"), where("product_category", Op.NE, "bed_bath_table")
+    planned = planned_customers(in_sp, not_bed)
     assert_same_rows(row_count, planned, expected)
 
 
-def test_lone_late_delivery_negation_keeps_customers_with_only_on_time_orders(row_count):
+def test_lone_late_delivery_negation_keeps_customers_with_only_on_time_orders(row_count: RowCount) -> None:
     on_time = "CAST(order_delivered_customer_date AS DATE) <= CAST(order_estimated_delivery_date AS DATE)"
     customers = f"SELECT customer_unique_id FROM ({OBSERVABLE_CUSTOMER_ORDERS}) GROUP BY customer_unique_id"
     expected = f"{customers} HAVING COUNT(*) = COUNT(*) FILTER (WHERE {on_time})"
@@ -295,7 +305,7 @@ def test_lone_late_delivery_negation_keeps_customers_with_only_on_time_orders(ro
     assert_same_rows(row_count, planned, expected)
 
 
-def planned_customer_values(plan, dimension, ontology):
+def planned_customer_values(plan: JoinPlan, dimension: str, ontology: Ontology) -> str:
     clause, aliases = aliased_from(plan)
     node, column = value_source(dimension, ontology)
     where = ""
@@ -319,8 +329,11 @@ def planned_customer_values(plan, dimension, ontology):
         ),
     ],
 )
-def test_customer_metric_plan_reaches_only_delivered_order_values(row_count, dimension, expected):
+def test_customer_metric_plan_reaches_only_delivered_order_values(
+    row_count: RowCount, dimension: str, expected: str
+) -> None:
     plan = plan_joins("observable_customer_count_30d", [DimensionRef(id=dimension)], [], ONTOLOGY)
+    assert isinstance(plan, JoinPlan)
     planned = planned_customer_values(plan, dimension, ONTOLOGY)
     assert row_count(f"({planned} EXCEPT {expected})") == 0
     assert row_count(f"({expected} EXCEPT {planned})") == 0

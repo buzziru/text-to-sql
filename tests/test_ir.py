@@ -1,6 +1,7 @@
 import json
 import re
 from pathlib import Path
+from typing import Any
 
 import pytest
 from pydantic import ValidationError
@@ -10,12 +11,16 @@ from text_to_sql.ir import (
     Change,
     DimensionFilter,
     DimensionRef,
+    Filter,
     MetricFilter,
     SegmentFilter,
     TimeRangeFilter,
 )
 from text_to_sql.ir_forms import BASIC, ir_forms
 from text_to_sql.ontology import load_ontology
+
+type Item = dict[str, Any]
+type Reference = tuple[str, str]
 
 ROOT = Path(__file__).resolve().parent.parent
 QUESTIONS = ROOT / "docs" / "ir_questions.md"
@@ -33,7 +38,7 @@ KNOWN = {
 }
 
 
-def load_examples():
+def load_examples() -> list[Item]:
     text = QUESTIONS.read_text(encoding="utf-8")
     blocks = re.findall(r"```json\n(.*?)\n```", text, flags=re.DOTALL)
     return [json.loads(block) for block in blocks]
@@ -42,19 +47,19 @@ def load_examples():
 EXAMPLES = load_examples()
 
 
-def referenced_ids(ir):
+def referenced_ids(ir: IR) -> set[Reference]:
     """IR이 온톨로지에서 가리키는 id를 (종류, id) 쌍으로 모은다."""
-    refs = set()
+    refs: set[Reference] = set()
 
-    def dimension(ref: DimensionRef):
+    def dimension(ref: DimensionRef) -> None:
         if ref.id is not None:
             refs.add(("dimension", ref.id))
             if ref.grain is not None:
                 refs.add(("time_grain", f"{ref.id}/{ref.grain}"))
-        else:
+        elif ref.elapsed is not None:
             refs.update({("dimension", ref.elapsed.start), ("dimension", ref.elapsed.end)})
 
-    def condition(item):
+    def condition(item: Filter) -> None:
         if isinstance(item, DimensionFilter):
             dimension(item.dimension)
         elif isinstance(item, TimeRangeFilter):
@@ -79,7 +84,7 @@ def referenced_ids(ir):
     return refs
 
 
-def test_every_question_has_an_example():
+def test_every_question_has_an_example() -> None:
     text = QUESTIONS.read_text(encoding="utf-8")
     listed = re.findall(r"^\| (Q\d+) \|", text, flags=re.MULTILINE)
     example_ids = [example["id"] for example in EXAMPLES]
@@ -87,16 +92,17 @@ def test_every_question_has_an_example():
     assert listed == example_ids
 
 
-def parse_needs(needs):
-    return {tuple(item.split(":", 1)) for item in needs}
+def parse_needs(needs: list[str]) -> set[Reference]:
+    pairs = (item.partition(":") for item in needs)
+    return {(kind, name) for kind, _, name in pairs}
 
 
-def missing_ids(irs):
-    refs = set().union(*(referenced_ids(ir) for ir in irs))
+def missing_ids(irs: list[IR]) -> set[Reference]:
+    refs = {ref for ir in irs for ref in referenced_ids(ir)}
     return {(kind, name) for kind, name in refs if name not in KNOWN[kind]}
 
 
-def needs_mismatch(irs, needs):
+def needs_mismatch(irs: list[IR], needs: list[str]) -> dict[str, set[Reference]]:
     missing, listed = missing_ids(irs), parse_needs(needs)
     return {"needs에 없다": missing - listed, "needs에만 있다": listed - missing}
 
@@ -105,7 +111,7 @@ NO_MISMATCH = {"needs에 없다": set(), "needs에만 있다": set()}
 
 
 @pytest.mark.parametrize("example", EXAMPLES, ids=[e["id"] for e in EXAMPLES])
-def test_example_needs_list_exactly_the_missing_ids(example):
+def test_example_needs_list_exactly_the_missing_ids(example: Item) -> None:
     assert needs_mismatch([IR.model_validate(example["ir"])], example["needs"]) == NO_MISMATCH
 
 
@@ -131,11 +137,11 @@ EVERY_PLACE_IDS = {
 }
 
 
-def test_referenced_ids_cover_every_place():
+def test_referenced_ids_cover_every_place() -> None:
     assert referenced_ids(IR.model_validate(EVERY_PLACE)) == EVERY_PLACE_IDS
 
 
-def test_needs_mismatch_finds_both_sides():
+def test_needs_mismatch_finds_both_sides() -> None:
     every_place = [IR.model_validate(EVERY_PLACE)]
     needs = sorted(f"{kind}:{name}" for kind, name in EVERY_PLACE_IDS)
     assert needs_mismatch(every_place, needs) == NO_MISMATCH
@@ -152,7 +158,7 @@ MONTH = {"id": "purchase_date", "grain": "month"}
 ELAPSED = {"start": "first_purchase_date", "end": "purchase_date", "unit": "month"}
 
 
-def dimension_filter(dimension, op, value=None):
+def dimension_filter(dimension: Item, op: str, value: Any = None) -> Item:
     item = {"kind": "dimension", "dimension": dimension, "op": op}
     if value is not None:
         item["value"] = value
@@ -278,7 +284,7 @@ INVALID = {
 
 
 @pytest.mark.parametrize("ir", INVALID.values(), ids=INVALID.keys())
-def test_invalid_ir_is_rejected(ir):
+def test_invalid_ir_is_rejected(ir: Item) -> None:
     with pytest.raises(ValidationError):
         IR.model_validate(ir)
 
@@ -293,7 +299,7 @@ def test_invalid_ir_is_rejected(ir):
     ("quarter", "month", False),
     ("year", "quarter", False),
 ])
-def test_change_unit_matches_grain(grain, unit, allowed):
+def test_change_unit_matches_grain(grain: str, unit: str, allowed: bool) -> None:
     ir = {
         "metrics": [{"id": "order_count", "calc": {
             "type": "change", "time_dimension": "purchase_date", "shift": 1, "unit": unit,
@@ -307,24 +313,24 @@ def test_change_unit_matches_grain(grain, unit, allowed):
             IR.model_validate(ir)
 
 
-def test_between_leaves_string_order_to_the_database():
+def test_between_leaves_string_order_to_the_database() -> None:
     IR.model_validate({"metrics": METRIC, "filters": [dimension_filter(STATE, "between", ["SP", "RJ"])]})
 
 
-def test_running_total_along_elapsed():
+def test_running_total_along_elapsed() -> None:
     IR.model_validate({
         "metrics": [{"id": "product_revenue", "calc": {"type": "running_total", "along": "months"}}],
         "dimensions": [{"elapsed": ELAPSED, "name": "months"}],
     })
 
 
-def test_json_schema_builds():
+def test_json_schema_builds() -> None:
     """LLM 어댑터가 출력 스키마로 넘길 JSON 스키마를 만들 수 있어야 한다."""
     schema = IR.model_json_schema()
     assert {"MetricFilter", "Change", "DimensionRef"} <= schema["$defs"].keys()
 
 
-def listed_forms():
+def listed_forms() -> dict[str, set[str]]:
     section = QUESTIONS.read_text(encoding="utf-8").split("## 2.")[1].split("## 3.")[0]
     listed = {}
     for form, questions in re.findall(r"^\| ([^|]+?) \| (Q[^|]+?) \|", section, flags=re.MULTILINE):
@@ -336,7 +342,7 @@ def listed_forms():
     return listed
 
 
-def test_ir_forms_match_section_2():
+def test_ir_forms_match_section_2() -> None:
     listed = listed_forms()
     for example in EXAMPLES:
         forms = ir_forms(IR.model_validate(example["ir"])) - {BASIC}

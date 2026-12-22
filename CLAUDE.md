@@ -12,7 +12,9 @@ Olist 브라질 이커머스 데이터로 온톨로지 기반 한국어 text-to-
 uv sync                          # 의존성 설치 (Python 3.12)
 uv run python src/load_data.py   # data/raw/*.csv → data/database.duckdb의 bronze 스키마
 uv run python -m text_to_sql.build   # sql/ → silver와 gold를 모두 다시 만들고 검사
-uv run ruff check                # lint(노트북 제외)
+uv run ruff check                # lint와 빠진 타입 선언(노트북 제외)
+uv run pyright                   # src/와 tests/ 타입 검사
+uv run pyright -p .claude        # hook과 하네스 스크립트 타입 검사
 uv run pytest -q                 # 온톨로지와 sql/을 DB와 대조(silver와 gold까지 만든 DB 필요)
 ```
 
