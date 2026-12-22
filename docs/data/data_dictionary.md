@@ -89,7 +89,7 @@ NULL 칸에 "있음"이 없으면 지금 데이터에 NULL이 없다.
 | `customer_unique_id` | VARCHAR | | 실제 고객 식별자 |
 | `customer_zip_code_prefix` | VARCHAR | | 배송지 우편번호 앞 5자리 |
 | `customer_state` | VARCHAR | | 배송지 주(`SP` 같은 두 글자) |
-| `customer_city` | VARCHAR | | 배송지 도시 |
+| `customer_city` | VARCHAR | | 배송지 도시(정규화하고 교정한 이름) |
 
 ### silver.products
 
@@ -111,7 +111,7 @@ NULL 칸에 "있음"이 없으면 지금 데이터에 NULL이 없다.
 | --- | --- | --- | --- |
 | `seller_id` | VARCHAR | | 판매자 식별자 |
 | `seller_zip_code_prefix` | VARCHAR | | 사업장 우편번호 앞 5자리 |
-| `seller_city` | VARCHAR | | 사업장 도시 |
+| `seller_city` | VARCHAR | | 사업장 도시(정규화하고 교정한 이름) |
 | `seller_state` | VARCHAR | | 사업장 주 |
 
 ### 카테고리 번역
@@ -193,7 +193,7 @@ NULL은 비교할 값이 없다는 뜻이다. 시각 비교는 한쪽 시각이 
 | `customer_id` | VARCHAR | | 고객 레코드 식별자 |
 | `customer_unique_id` | VARCHAR | | 실제 고객 식별자 |
 | `customer_state` | VARCHAR | | 배송지 주 |
-| `customer_city` | VARCHAR | | 배송지 도시 |
+| `customer_city` | VARCHAR | | 배송지 도시(정규화하고 교정한 이름) |
 | `order_purchase_timestamp` | TIMESTAMP | | 주문한 시각 |
 | `order_delivered_customer_date` | TIMESTAMP | 있음 | 고객에게 배송된 시각. 배송 완료인데 값이 없는 주문이 8건 있다 |
 | `order_estimated_delivery_date` | TIMESTAMP | | 배송 예정일 |

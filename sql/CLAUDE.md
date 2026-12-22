@@ -5,7 +5,7 @@
 ## 정제를 바꾸는 순서
 
 1. 노트북에서는 `SELECT`로 조사만 한다. silver와 gold를 바꾸는 문장은 이 폴더의 파일에 적는다.
-2. 해당 파일을 고친다. 도시명 교정은 `silver/08_city_corrections.sql`에, 카테고리 번역은 `silver/07_category_translation.sql`에 행을 더한다. 교정표의 `original_city`에는 `geolocation`의 `normalized_city` 값을 적는다. `customers`는 이 값을 정규화하지 않은 원본 도시명과 비교하므로, 하이픈이나 작은따옴표가 든 이름은 교정되지 않는다.
+2. 해당 파일을 고친다. 도시명 교정은 `silver/06_city_corrections.sql`에, 카테고리 번역은 `silver/07_category_translation.sql`에 행을 더한다. 도시명은 `geolocation`, `customers`, `sellers` 모두 `silver.normalize_city`로 정규화한 뒤 교정표와 비교하므로, `original_city`와 `canonical_city`에는 정규화한 이름을 적는다. 교정표에는 데이터 안에서 같은 도시의 이름이 갈리는 것만 넣고, 지역 이름을 상위 도시로 바꾸지 않는다. 이름의 방향은 공식 지명을 따른다.
 3. 쓰기 연결로 다시 만든다. `conn_db()`는 읽기 전용으로 열어 다른 프로세스와 동시에 읽을 수 있지만 쓰지는 못한다. 쓰기 연결은 다른 프로세스가 DB를 열고 있으면 열리지 않으므로, 노트북의 연결을 닫고 연다.
 
    ```python

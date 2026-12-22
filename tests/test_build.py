@@ -93,11 +93,14 @@ VIOLATIONS = [
         "primary_key",
     ),
     (
-        "08_city_corrections.sql",
-        "'sao paulo'",
-        "'são paulo'",
+        "06_city_corrections.sql",
+        "'07097', 'adamantina'",
+        "'07097', 'são paulo'",
         "unapplied_city_correction",
     ),
+    ("08_sellers.sql", "cr.validation_status = 'verified'", "FALSE", "split_city_name"),
+    ("09_customers.sql", "cr.validation_status = 'verified'", "FALSE", "split_city_name"),
+    ("10_geolocation.sql", "cr.validation_status = 'verified'", "FALSE", "split_city_name"),
     (
         "07_category_translation.sql",
         "'portateis_cozinha_e_preparadores_de_alimentos'",
@@ -135,8 +138,21 @@ def test_failed_check_rolls_back(
     assert con.execute("FROM silver.orders").fetchall() == [(1,)]
 
 
+@pytest.mark.parametrize(("raw", "expected"), [
+    ("São Paulo", "sao paulo"),
+    ("santa barbara d'oeste", "santa barbara doeste"),
+    ("santa barbara d´oeste", "santa barbara doeste"),
+    ("santa barbara d`oeste", "santa barbara doeste"),
+    ("mogi-mirim", "mogi mirim"),
+    (" sao  paulo - sp ", "sao paulo sp"),
+])
+def test_city_names_are_normalized(con: duckdb.DuckDBPyConnection, raw: str, expected: str) -> None:
+    con.execute((SQL_DIR / "silver" / "00_normalize_city.sql").read_text(encoding="utf-8"))
+    assert con.execute("SELECT silver.normalize_city(?)", [raw]).fetchall() == [(expected,)]
+
+
 def test_duplicate_city_correction_fails(con: duckdb.DuckDBPyConnection, sql_dir: Path) -> None:
-    path = sql_dir / "silver" / "08_city_corrections.sql"
+    path = sql_dir / "silver" / "06_city_corrections.sql"
     replace(path, "'19870', 'florinia'", "'07097', 'adamantina'")
     with pytest.raises(duckdb.ConstraintException):
         build(con, sql_dir)

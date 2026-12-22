@@ -381,3 +381,28 @@ FROM zips;
 
 - 정규화 뒤에 남은 나머지 차이는 교정하지 않았다.
 - `silver.customers`에는 같은 교정 규칙을 `customer_city`에 바로 적용했다. `florinia` 1건이 `florinea`로 바뀌었고, 원본 도시명은 `bronze.customers`에 있다.
+
+### 9.1 갈리는 도시명 추가 교정
+
+**대상 테이블:** `geolocation`, `customers`, `sellers`  
+**확인한 날:** 2026-12-22
+
+**확인한 내용**
+
+- 정규화 뒤에도 같은 도시가 여러 이름으로 갈렸다. 철자 차이(`paraty`와 `parati`), 옛 이름(`embu`와 `embu das artes`), 띄어쓰기 차이(`santa barbara doeste`와 `santa barbara d oeste`), 뒤에 붙은 주 이름(`sao paulo sp`), 약어(`sbc`)가 있었다.
+- 공식 지명은 IBGE의 시와 구역 목록(`https://servicodados.ibge.gov.br/api/v1/localidades/municipios`, `.../distritos`)으로 확인했다.
+- `quixada`와 `quixaba`(56828), `buritirama`와 `buritirana`(65935), `maracana`와 `maracaja`(88915), `caraiba`와 `carnaiba`(56820)는 다른 지명일 수 있어 좌표를 비교했다. 같은 우편번호 안에서 두 이름의 점 중앙값이 0.88km, 0.37km, 0.22km, 0.17km 떨어져 있고, 해당 주의 공식 목록에는 뒤쪽 이름만 있다.
+
+**처리 방침**
+
+- `customers`와 `sellers`의 도시명도 `geolocation`과 같은 규칙으로 정규화하고 교정표를 적용한다. 원본은 `bronze`에 있다.
+- 데이터 안에서 이름이 갈리는 것만 공식 지명으로 합친다. 공식 지명과 달라도 표기가 하나뿐인 이름과 지역 이름(`taguatinga`, `papucaia`, `novo diamantino`)은 그대로 둔다.
+- 도시명은 우편번호의 도시와 다르지만 표기가 틀린 것은 아닌 판매자(`sao paulo`로 적은 `osasco` 등)는 교정하지 않는다.
+
+| 테이블 | 교정 규칙이 적용된 행 | 도시 이름 수(주별, 앞 → 뒤) |
+|---|---:|---|
+| `geolocation` | 1,097 | |
+| `customers` | 79 | 4,310 → 4,296 |
+| `sellers` | 56 | 636 → 585 |
+
+교정 규칙은 171개를 더했다. 위 행 수에는 앞의 규칙 3개가 적용된 행도 들어 있다. 정규화만으로 표기가 바뀐 행은 `customers` 450행, `sellers` 10행이다. `gold.fact_orders`에서는 519개 주문의 도시명이 바뀌었고 다른 컬럼은 그대로다.
