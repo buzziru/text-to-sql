@@ -23,7 +23,13 @@ def state_file(cwd="."):
     return root / "_workspace" / "test_handoff" / f"{git('branch', '--show-current', cwd=cwd)}.txt"
 
 
-def handed_commits(cwd="."):
+def patch_id(commit, cwd="."):
+    diff = subprocess.run(["git", "show", commit], cwd=cwd, capture_output=True, check=True).stdout
+    result = subprocess.run(["git", "patch-id", "--stable"], cwd=cwd, input=diff, capture_output=True, check=True)
+    return result.stdout.decode().split()[0]
+
+
+def handed_patches(cwd="."):
     path = state_file(cwd)
     return set(path.read_text(encoding="utf-8").split()) if path.exists() else set()
 
@@ -44,7 +50,7 @@ def units(cwd="."):
 
 
 def problems(cwd="."):
-    handed = handed_commits(cwd)
+    handed = handed_patches(cwd)
     found = []
     for commit, subject, mark in units(cwd):
         if mark is None:
@@ -52,7 +58,7 @@ def problems(cwd="."):
                 f"{commit[:7]} {subject}: 커밋 메시지에 `테스트: 맡김`이나 `테스트: 없음(이유)` 줄이 없다."
                 " `git commit --amend`로 더한다."
             )
-        elif mark == "맡김" and commit not in handed:
+        elif mark == "맡김" and patch_id(commit, cwd) not in handed:
             found.append(f"{commit[:7]} {subject}: `테스트: 맡김`인데 `test-author`를 부르지 않았다.")
     return found
 
@@ -88,7 +94,8 @@ def check(event):
             return [message] if message else []
         path = state_file(cwd)
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text("\n".join(sorted(handed_commits(cwd) | set(handed_in(prompt, cwd)))) + "\n", encoding="utf-8")
+        patches = handed_patches(cwd) | {patch_id(commit, cwd) for commit in handed_in(prompt, cwd)}
+        path.write_text("\n".join(sorted(patches)) + "\n", encoding="utf-8")
         return []
     if tool == "Agent" and agent == "code-evaluator" and name == "PreToolUse":
         return problems(cwd)

@@ -46,7 +46,10 @@ def send(repo, name, tool=None, **tool_input):
     ("src/a.py", "feat: a\n\n테스트: 맡김" + CLAUDE, True),
     ("src/a.py", "feat: a\n\n테스트: 없음(이름만 바꿈)" + CLAUDE, False),
     ("src/a.py", "사용자 커밋", False),
+    ("sql/gold/a.sql", "feat: a" + CLAUDE, True),
+    ("ontology/metrics/a.yaml", "feat: a" + CLAUDE, True),
     ("docs/a.md", "docs: a" + CLAUDE, False),
+    ("eval/dev.jsonl", "feat: a" + CLAUDE, False),
     ("ontology/CLAUDE.md", "docs: a" + CLAUDE, False),
 ])
 def test_unit_without_mark_or_handoff_is_blocked_at_every_point(repo, path, message, blocked):
@@ -63,6 +66,9 @@ def test_calling_test_author_with_the_commit_clears_it(repo):
     assert not send(repo, "PreToolUse", "Agent", **call)
     assert send(repo, "Stop")
     send(repo, "PostToolUse", "Agent", **call)
+    assert not send(repo, "Stop")
+    hook.git("commit", "-q", "--amend", "-m", "feat: 제목 고침\n\n테스트: 맡김" + CLAUDE, cwd=repo.cwd)
+    assert hook.git("rev-parse", "HEAD", cwd=repo.cwd) != commit
     assert not send(repo, "Stop")
     repo("src/b.py", "feat: b\n\n테스트: 맡김" + CLAUDE)
     assert len(send(repo, "Stop")) == 1
