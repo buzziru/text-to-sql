@@ -4,28 +4,28 @@ import re
 import tokenize
 from collections.abc import Iterator
 from pathlib import Path
-from typing import NamedTuple
+from typing import Any, NamedTuple
 
+import conftest
 import pytest
 
-TESTS = Path(__file__).resolve().parent
-ROOT = TESTS.parent
+ROOT = Path(__file__).resolve().parent.parent
 CODE = [p for folder in ("src", "tests", ".claude/hooks", ".claude/harness") for p in (ROOT / folder).rglob("*.py")]
-UNCHECKED = {"Any", "typing.Any", "object"}
 SWITCH_OFF = re.compile(r"#\s*(type:\s*ignore|pyright:|ruff:|noqa|flake8:)", re.I)
 BYPASSES = {"cast", "no_type_check"}
 
-
-def parametrize_call(node: ast.expr) -> ast.Call | None:
-    if isinstance(node, ast.Call) and ast.unparse(node.func).endswith("mark.parametrize"):
-        return node
-    return None
+type Item = dict[str, Any]
+type MixedAlias = tuple[str, Item]
 
 
-def argument_names(call: ast.Call) -> list[str]:
-    names = call.args[0] if call.args else next(k.value for k in call.keywords if k.arg == "argnames")
-    value: str | list[str] | tuple[str, ...] = ast.literal_eval(names)
-    return [name.strip() for name in value.split(",")] if isinstance(value, str) else list(value)
+class Typed(NamedTuple):
+    a: str
+    b: Item
+
+
+class Loose(NamedTuple):
+    a: str
+    b: Any
 
 
 def switched_off(source: str) -> Iterator[int]:
@@ -37,54 +37,6 @@ def switched_off(source: str) -> Iterator[int]:
             yield node.lineno
         if isinstance(node, ast.Attribute) and node.attr in BYPASSES and ast.unparse(node.value) == "typing":
             yield node.lineno
-
-
-def problems(source: str) -> Iterator[str]:
-    tree = ast.parse(source)
-    marks: dict[str, ast.Call] = {}
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Assign) and (call := parametrize_call(node.value)):
-            marks |= {ast.unparse(target): call for target in node.targets}
-    for node in ast.walk(tree):
-        if isinstance(node, ast.ClassDef) and any(ast.unparse(b).endswith("NamedTuple") for b in node.bases):
-            for field in node.body:
-                if isinstance(field, ast.AnnAssign) and ast.unparse(field.annotation) in UNCHECKED:
-                    yield f"{node.name}.{ast.unparse(field.target)}"
-        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
-            arguments = node.args.posonlyargs + node.args.args + node.args.kwonlyargs
-            types = {a.arg: ast.unparse(a.annotation) for a in arguments if a.annotation}
-            for decorator in node.decorator_list:
-                if call := parametrize_call(decorator) or marks.get(ast.unparse(decorator)):
-                    used = {types[name] for name in argument_names(call)}
-                    if len(used) > 1 or used & UNCHECKED:
-                        yield node.name
-
-
-@pytest.mark.parametrize("path", sorted(TESTS.glob("test_*.py")), ids=lambda path: path.stem)
-def test_cases_declare_one_type_per_value(path: Path) -> None:
-    assert list(problems(path.read_text(encoding="utf-8"))) == []
-
-
-class Source(NamedTuple):
-    text: str
-    found: list[str]
-
-
-@pytest.mark.parametrize("case", [
-    Source('@pytest.mark.parametrize("a, b", [("x", 1)])\ndef test_x(a: str, b: int) -> None: ...', ["test_x"]),
-    Source('@pytest.mark.parametrize(("a", "b"), [("x", 1)])\ndef test_x(a: str, b: int) -> None: ...', ["test_x"]),
-    Source('@pytest.mark.parametrize("a", ["x", 1])\ndef test_x(a: Any) -> None: ...', ["test_x"]),
-    Source(
-        'each = pytest.mark.parametrize("a, b", [("x", 1)])\n@each\ndef test_x(a: str, b: int) -> None: ...',
-        ["test_x"],
-    ),
-    Source("class Case(NamedTuple):\n    a: str\n    b: Any", ["Case.b"]),
-    Source("class Case(NamedTuple):\n    a: object", ["Case.a"]),
-    Source('@pytest.mark.parametrize("a, b", [("x", "y")])\ndef test_x(a: str, b: str) -> None: ...', []),
-    Source('@pytest.mark.parametrize("case", [Case("x", 1)])\ndef test_x(case: Case, tmp_path: Path) -> None: ...', []),
-])
-def test_untyped_cases_are_found(case: Source) -> None:
-    assert list(problems(case.text)) == case.found
 
 
 @pytest.mark.parametrize("path", CODE, ids=lambda path: path.relative_to(ROOT).as_posix())
@@ -111,3 +63,53 @@ class Bypass(NamedTuple):
 ])
 def test_switched_off_checks_are_found(case: Bypass) -> None:
     assert list(switched_off(case.text)) == case.lines
+
+
+class Declaration(NamedTuple):
+    hints: dict[str, object]
+    found: list[str]
+
+
+@pytest.mark.parametrize("case", [
+    Declaration({"a": str, "b": int}, ["a, b"]),
+    Declaration({"a": tuple[str, int]}, ["a"]),
+    Declaration({"a": MixedAlias}, ["a"]),
+    Declaration({"a": Any}, ["a"]),
+    Declaration({"a": object}, ["a"]),
+    Declaration({"a": Loose}, ["a.b"]),
+    Declaration({"a": str, "b": str}, []),
+    Declaration({"a": tuple[str | int, ...]}, []),
+    Declaration({"a": Item}, []),
+    Declaration({"a": Typed}, []),
+])
+def test_untyped_cases_are_found(case: Declaration) -> None:
+    assert conftest.untyped_cases(case.hints, case.hints) == case.found
+
+
+MARKS = """
+import pytest
+
+mixed = pytest.mark.parametrize("a, b", [("x", 1)])
+
+def each(values):
+    return pytest.mark.parametrize("a", values)
+
+"""
+
+
+@pytest.mark.parametrize("test", [
+    '@pytest.mark.parametrize(("a", "b"), [("x", 1)])\ndef test_x(a: str, b: int) -> None: ...',
+    '@pytest.mark.parametrize(argnames="a, b", argvalues=[("x", 1)])\ndef test_x(a: str, b: int) -> None: ...',
+    "@mixed\ndef test_x(a: str, b: int) -> None: ...",
+    "@each(['x', 1])\ndef test_x(a: object) -> None: ...",
+])
+def test_collection_stops_however_the_mark_is_written(pytester: pytest.Pytester, test: str) -> None:
+    pytester.makeconftest(Path(conftest.__file__).read_text(encoding="utf-8"))
+    pytester.makepyfile(MARKS + test)
+    pytester.runpytest().assert_outcomes(errors=1)
+
+
+def test_typed_cases_are_collected(pytester: pytest.Pytester) -> None:
+    pytester.makeconftest(Path(conftest.__file__).read_text(encoding="utf-8"))
+    pytester.makepyfile(MARKS + "@each(['x', 'y'])\ndef test_x(a: str) -> None: ...")
+    pytester.runpytest().assert_outcomes(passed=2)

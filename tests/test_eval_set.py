@@ -4,7 +4,7 @@ import re
 from collections import defaultdict
 from collections.abc import Iterator
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 import duckdb
 import pytest
@@ -18,7 +18,14 @@ from text_to_sql.ontology import load_ontology
 
 type Item = dict[str, Any]
 type Rows = list[tuple[Any, ...]]
-type Pair = tuple[str, int, Item, str]
+
+
+class Pair(NamedTuple):
+    id: str
+    position: int
+    ir: Item
+    sql: str
+
 
 EVAL = Path(__file__).resolve().parent.parent / "eval"
 SETS = {
@@ -26,7 +33,7 @@ SETS = {
     for name in ("test", "dev")
 }
 ROWS = [row for rows in SETS.values() for row in rows]
-PAIRS = [(row["id"], i, ir, row["sql"][i]) for row in ROWS for i, ir in enumerate(row["ir"])]
+PAIRS = [Pair(row["id"], i, ir, row["sql"][i]) for row in ROWS for i, ir in enumerate(row["ir"])]
 ADDITIVE = {"SUM", "COUNT"}
 
 
@@ -116,7 +123,7 @@ def test_gold_sql_reads_ontology_sources(row: Item) -> None:
     assert used <= ONTOLOGY_TABLES
 
 
-@pytest.mark.parametrize("pair", PAIRS, ids=[f"{p[0]}-{p[1]}" for p in PAIRS])
+@pytest.mark.parametrize("pair", PAIRS, ids=[f"{p.id}-{p.position}" for p in PAIRS])
 def test_sql_columns_follow_ir(pair: Pair, con: duckdb.DuckDBPyConnection) -> None:
     _, _, ir, sql = pair
     model = IR.model_validate(ir)
@@ -127,7 +134,7 @@ def test_sql_columns_follow_ir(pair: Pair, con: duckdb.DuckDBPyConnection) -> No
         assert len(keys) == len(set(keys)), "차원 값 조합이 겹친다"
 
 
-@pytest.mark.parametrize("pair", PAIRS, ids=[f"{p[0]}-{p[1]}" for p in PAIRS])
+@pytest.mark.parametrize("pair", PAIRS, ids=[f"{p.id}-{p.position}" for p in PAIRS])
 def test_partitions_add_up_to_total(pair: Pair, con: duckdb.DuckDBPyConnection) -> None:
     _, _, ir, sql = pair
     model = IR.model_validate(ir)
@@ -150,7 +157,7 @@ def test_partitions_add_up_to_total(pair: Pair, con: duckdb.DuckDBPyConnection) 
         pytest.skip("나눠 더할 수 있는 지표가 없다")
 
 
-@pytest.mark.parametrize("pair", PAIRS, ids=[f"{p[0]}-{p[1]}" for p in PAIRS])
+@pytest.mark.parametrize("pair", PAIRS, ids=[f"{p.id}-{p.position}" for p in PAIRS])
 def test_shares_add_up_to_one(pair: Pair, con: duckdb.DuckDBPyConnection) -> None:
     _, _, ir, sql = pair
     model = IR.model_validate(ir)

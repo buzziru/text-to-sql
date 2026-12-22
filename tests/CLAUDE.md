@@ -4,7 +4,7 @@
 
 | 층 | 막는 문제 | 방법 |
 | --- | --- | --- |
-| 정적 | 문법, 쓰지 않는 import, 스타일, 빠진 타입 선언, 서로 맞지 않는 타입 | ruff와 pyright(명령은 `.claude/harness/config.json`의 `check`). 테스트를 쓰지 않는다 |
+| 정적 | 문법, 쓰지 않는 import, 스타일, 빠진 타입 선언, 서로 맞지 않는 타입 | ruff와 pyright(명령은 `.claude/harness/config.json`의 `check`). 두 도구가 보지 못하는 타입 규칙만 `tests/conftest.py`와 `tests/test_type_rules.py`로 보고, 그 밖에는 테스트를 쓰지 않는다 |
 | 형식 | 입력 구조가 틀림 | 모델 검증(IR은 `src/text_to_sql/ir.py`, 온톨로지 YAML은 `src/text_to_sql/ontology.py`) |
 | 동작 | 함수가 입력에 맞는 출력을 내지 않음 | 입력과 기대 출력 대조 |
 | 참조 | 파일 사이에서 가리킨 id, 컬럼, 테이블이 없음 | 이름 목록 대조, DB 카탈로그 |
@@ -16,7 +16,7 @@
 
 - 새 테스트를 쓰기 전에 이미 있는 테스트, `sql/checks/`, 모델 검증으로 막을 수 있는지 본다. 막을 수 있으면 그 테스트의 입력이나 대상을 넓히고 새로 쓰지 않는다.
 - 모델이 있는 대상의 형식은 모델 검증으로만 본다. 모델과 같은 것을 손으로 쓴 assert로 다시 검사하지 않는다.
-- 입력과 기대 결과의 타입은 코드로 선언한다. pyright는 `parametrize`의 값이 테스트 함수의 매개변수 타입과 맞는지 보지 않으므로, 한 사례의 값이 여럿이고 타입이 섞이면 필드마다 타입을 적은 `NamedTuple`로 선언한다(`tests/test_ontology_models.py`의 `Violation`). 사례의 필드와 매개변수에 `Any`나 `object`를 쓰지 않는다. `tests/test_type_rules.py`가 이 규칙을 어긴 곳과, 저장소 코드에서 검사를 끄는 주석(`type: ignore`, `noqa` 등)과 `cast`를 찾는다. 검사에 걸리면 끄지 않고 타입이나 코드를 고친다.
+- 입력과 기대 결과의 타입은 코드로 선언한다. pyright는 `parametrize`의 값이 테스트 함수의 매개변수 타입과 맞는지 보지 않으므로, 한 사례의 값이 여럿이고 타입이 섞이면 필드마다 타입을 적은 `NamedTuple`로 선언한다(`tests/test_ontology_models.py`의 `Violation`). 사례의 필드나 매개변수의 타입을 통째로 `Any`나 `object`로 적지 않는다(`dict[str, Any]`는 쓸 수 있다). 어긴 사례가 있으면 `tests/conftest.py`가 테스트 수집을 멈춘다. 저장소 코드에서 검사를 끄는 주석(`type: ignore`, `noqa` 등)과 `cast`는 `tests/test_type_rules.py`가 찾는다. 검사에 걸리면 끄지 않고 타입이나 코드를 고친다.
 - 검산은 구현과 다른 경로로 계산한다(다른 원천 테이블, 부분의 합과 전체 같은 항등식, 행 단위 재계산). 구현과 헬퍼나 SQL 생성 방식을 공유하면 검산이 아니라 연결 검사다.
 - 기대값은 정본에서 끌어내거나 독립 경로로 계산한다. 노트북 수치는 기대값으로 쓰지 않는다. 노트북은 데이터를 파악하며 기준을 정한 기록이다.
 - 산출물을 막는 검사를 새로 만들면 위반을 넣어 실패하는지 보는 테스트를 함께 둔다.
