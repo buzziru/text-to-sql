@@ -30,7 +30,7 @@ PAIRS = [(row["id"], i, ir, row["sql"][i]) for row in ROWS for i, ir in enumerat
 ADDITIVE = {"SUM", "COUNT"}
 
 
-def source_tables(node: Any) -> set[str]:
+def source_tables(node: object) -> set[str]:
     if isinstance(node, dict):
         found = {node["table"]} if isinstance(node.get("table"), str) else set()
         return found.union(*(source_tables(v) for v in node.values()))
@@ -53,7 +53,7 @@ def match_key(ir: Item) -> str:
     model = IR.model_validate(ir)
     dims = {d.ref: d.model_dump(mode="json", exclude={"name"}, exclude_none=True) for d in model.dimensions}
 
-    def resolve(ref: str) -> Any:
+    def resolve(ref: str) -> str | Item:
         return dims.get(ref, ref)
 
     metrics = []

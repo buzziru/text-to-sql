@@ -33,7 +33,6 @@ extend-exclude = ["notebooks"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "ANN"]
-ignore = ["ANN401"]
 
 [tool.ruff.lint.isort]
 known-first-party = ["text_to_sql", "review_diffs", "stale_terms", "test_handoff"]

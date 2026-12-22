@@ -245,7 +245,7 @@ def test_observation_end_date_is_last_purchase_date(con: duckdb.DuckDBPyConnecti
     assert REFERENCE_DATES["observation_end_date"] == last
 
 
-def descriptions(node: Any) -> Iterator[str]:
+def descriptions(node: object) -> Iterator[str]:
     if isinstance(node, dict):
         for key, value in node.items():
             if key == "description":
@@ -260,7 +260,7 @@ def descriptions(node: Any) -> Iterator[str]:
 CONDITIONS = [" ".join(rule["condition"].split()) for rule in RULES.values()]
 
 
-def copied_facts(doc: Any) -> list[str]:
+def copied_facts(doc: object) -> list[str]:
     found = []
     for text in descriptions(doc):
         text = " ".join(text.split())

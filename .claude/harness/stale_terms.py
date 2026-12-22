@@ -5,7 +5,6 @@ import subprocess
 import tarfile
 from collections.abc import Iterator
 from pathlib import Path
-from typing import Any
 
 import yaml
 
@@ -39,7 +38,7 @@ def files_in_worktree() -> Files:
     return {p: Path(p).read_text(encoding="utf-8") for p in set(listed) if is_target(p) and Path(p).is_file()}
 
 
-def names(node: Any, owner: str | None = None) -> Iterator[Name]:
+def names(node: object, owner: str | None = None) -> Iterator[Name]:
     if isinstance(node, list):
         for item in node:
             yield from names(item, owner)

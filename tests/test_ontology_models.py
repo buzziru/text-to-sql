@@ -40,7 +40,7 @@ DEFINITIONS = [Definition(name, id_, item) for name in SECTIONS for id_, item in
 each_definition = pytest.mark.parametrize("case", DEFINITIONS, ids=[f"{d.section}-{d.id}" for d in DEFINITIONS])
 
 
-def key_paths(node: Any, path: KeyPath = ()) -> Iterator[KeyPath]:
+def key_paths(node: object, path: KeyPath = ()) -> Iterator[KeyPath]:
     if isinstance(node, dict):
         for key, value in node.items():
             yield (*path, key)

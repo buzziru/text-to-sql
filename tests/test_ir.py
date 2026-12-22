@@ -13,6 +13,7 @@ from text_to_sql.ir import (
     DimensionRef,
     Filter,
     MetricFilter,
+    Scalar,
     SegmentFilter,
     TimeRangeFilter,
 )
@@ -158,7 +159,7 @@ MONTH = {"id": "purchase_date", "grain": "month"}
 ELAPSED = {"start": "first_purchase_date", "end": "purchase_date", "unit": "month"}
 
 
-def dimension_filter(dimension: Item, op: str, value: Any = None) -> Item:
+def dimension_filter(dimension: Item, op: str, value: Scalar | list[Scalar] | None = None) -> Item:
     item = {"kind": "dimension", "dimension": dimension, "op": op}
     if value is not None:
         item["value"] = value

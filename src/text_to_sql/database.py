@@ -1,5 +1,5 @@
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal, overload
 
 import duckdb
 import pandas as pd
@@ -15,7 +15,17 @@ def execute(con: duckdb.DuckDBPyConnection, sql: str) -> duckdb.DuckDBPyConnecti
     return con.execute(sql)
 
 
-def query(con: duckdb.DuckDBPyConnection, sql: str, fetch_method: str = "fetchdf") -> Any:
+@overload
+def query(
+    con: duckdb.DuckDBPyConnection, sql: str, fetch_method: Literal["fetchdf"] = "fetchdf"
+) -> pd.DataFrame: ...
+@overload
+def query(con: duckdb.DuckDBPyConnection, sql: str, fetch_method: Literal["fetchall"]) -> list[tuple[Any, ...]]: ...
+@overload
+def query(con: duckdb.DuckDBPyConnection, sql: str, fetch_method: Literal["fetchone"]) -> tuple[Any, ...] | None: ...
+@overload
+def query(con: duckdb.DuckDBPyConnection, sql: str, fetch_method: Literal["fetchnumpy"]) -> dict[str, Any]: ...
+def query(con: duckdb.DuckDBPyConnection, sql: str, fetch_method: str = "fetchdf") -> object:
     result = con.execute(sql)
 
     fetch_methods = {

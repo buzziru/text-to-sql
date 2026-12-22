@@ -28,7 +28,7 @@ class _Model(BaseModel):
 
     @model_validator(mode="before")
     @classmethod
-    def _no_empty_values(cls, data: Any) -> Any:
+    def _no_empty_values(cls, data: object) -> object:
         if isinstance(data, dict) and (empty := [key for key, value in data.items() if value is None]):
             raise ValueError(f"값이 빈 키: {empty}")
         return data
