@@ -24,7 +24,8 @@ def refusal(event: dict[str, Any], max_chars: int) -> str | None:
     if size <= max_chars:
         return None
     narrow = (
-        "Read는 노트북에서 offset과 limit을 무시하므로, 스크립트로 필요한 셀만 출력하거나"
+        "Read는 노트북에서 offset과 limit을 무시하므로, "
+        "`.claude/harness/look.py`의 `--find`와 `--show`로 필요한 셀만 출력하거나"
         if notebook
         else "줄 번호를 찾아 offset과 limit으로 필요한 곳만 읽거나"
     )
