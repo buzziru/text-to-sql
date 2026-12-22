@@ -6,19 +6,7 @@ WITH normalized AS (
         geolocation_lng,
         geolocation_city,
         geolocation_state,
-        LOWER(
-            REGEXP_REPLACE(
-                REGEXP_REPLACE(
-                    strip_accents(TRIM(geolocation_city)),
-                    '[''’]',
-                    '',
-                    'g'
-                ),
-                '[-\s]+',
-                ' ',
-                'g'
-            )
-        ) AS normalized_city
+        silver.normalize_city(geolocation_city) AS normalized_city
     FROM bronze.geolocation
 )
 SELECT

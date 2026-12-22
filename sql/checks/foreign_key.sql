@@ -30,4 +30,16 @@ UNION ALL
 
 SELECT 'order_reviews.order_id' AS foreign_key, order_id AS missing_value
 FROM silver.order_reviews
-ANTI JOIN silver.orders USING (order_id);
+ANTI JOIN silver.orders USING (order_id)
+
+UNION ALL
+
+SELECT 'customers.customer_zip_code_prefix' AS foreign_key, customer_zip_code_prefix AS missing_value
+FROM silver.customers
+ANTI JOIN gold.dim_locations ON zip_code_prefix = customer_zip_code_prefix
+
+UNION ALL
+
+SELECT 'sellers.seller_zip_code_prefix' AS foreign_key, seller_zip_code_prefix AS missing_value
+FROM silver.sellers
+ANTI JOIN gold.dim_locations ON zip_code_prefix = seller_zip_code_prefix;

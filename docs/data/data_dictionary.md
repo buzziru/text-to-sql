@@ -21,6 +21,7 @@
 | [`gold.dim_customers`](#golddim_customers) | 배송 완료 주문이 있는 고객 | `customer_unique_id` | `customer_unique_id` → fact_orders |
 | [`gold.customer_rfm`](#goldcustomer_rfm) | 2017년 이후 첫 구매한 고객의 RFM 점수와 세그먼트 | `customer_unique_id` | `customer_unique_id` → dim_customers |
 | [`gold.dim_sellers`](#golddim_sellers) | 2017년 이후 배송 완료 주문에서 판 판매자 | `seller_id` | `seller_id` → sellers |
+| [`gold.dim_locations`](#golddim_locations) | 우편번호 앞자리 | `zip_code_prefix` | `zip_code_prefix` → customers의 `customer_zip_code_prefix`, sellers의 `seller_zip_code_prefix` |
 
 쿼리할 때 틀리기 쉬운 점:
 
@@ -89,7 +90,7 @@ NULL 칸에 "있음"이 없으면 지금 데이터에 NULL이 없다.
 | `customer_unique_id` | VARCHAR | | 실제 고객 식별자 |
 | `customer_zip_code_prefix` | VARCHAR | | 배송지 우편번호 앞 5자리 |
 | `customer_state` | VARCHAR | | 배송지 주(`SP` 같은 두 글자) |
-| `customer_city` | VARCHAR | | 배송지 도시 |
+| `customer_city` | VARCHAR | | 배송지 도시(정규화하고 교정한 이름) |
 
 ### silver.products
 
@@ -111,7 +112,7 @@ NULL 칸에 "있음"이 없으면 지금 데이터에 NULL이 없다.
 | --- | --- | --- | --- |
 | `seller_id` | VARCHAR | | 판매자 식별자 |
 | `seller_zip_code_prefix` | VARCHAR | | 사업장 우편번호 앞 5자리 |
-| `seller_city` | VARCHAR | | 사업장 도시 |
+| `seller_city` | VARCHAR | | 사업장 도시(정규화하고 교정한 이름) |
 | `seller_state` | VARCHAR | | 사업장 주 |
 
 ### 카테고리 번역
@@ -193,7 +194,7 @@ NULL은 비교할 값이 없다는 뜻이다. 시각 비교는 한쪽 시각이 
 | `customer_id` | VARCHAR | | 고객 레코드 식별자 |
 | `customer_unique_id` | VARCHAR | | 실제 고객 식별자 |
 | `customer_state` | VARCHAR | | 배송지 주 |
-| `customer_city` | VARCHAR | | 배송지 도시 |
+| `customer_city` | VARCHAR | | 배송지 도시(정규화하고 교정한 이름) |
 | `order_purchase_timestamp` | TIMESTAMP | | 주문한 시각 |
 | `order_delivered_customer_date` | TIMESTAMP | 있음 | 고객에게 배송된 시각. 배송 완료인데 값이 없는 주문이 8건 있다 |
 | `order_estimated_delivery_date` | TIMESTAMP | | 배송 예정일 |
@@ -255,3 +256,13 @@ NULL은 비교할 값이 없다는 뜻이다. 시각 비교는 한쪽 시각이 
 | `product_amount` | DECIMAL(38,2) | | 판 상품 가격의 합 |
 | `revenue_decile` | BIGINT | | 매출 십분위. 1이 매출 상위 10% |
 | `longest_streak_month_count` | BIGINT | | 판매 실적이 끊기지 않고 이어진 가장 긴 개월 수 |
+
+### gold.dim_locations
+
+| 컬럼 | 타입 | NULL | 의미 |
+| --- | --- | --- | --- |
+| `zip_code_prefix` | VARCHAR | | 우편번호 앞 5자리 |
+| `city` | VARCHAR | | 우편번호의 대표 도시 |
+| `state` | VARCHAR | | 우편번호의 대표 주 |
+| `latitude` | DOUBLE | 있음 | 우편번호 구역의 대표 위도. 고객이나 판매자의 주소가 아니다 |
+| `longitude` | DOUBLE | 있음 | 우편번호 구역의 대표 경도. 고객이나 판매자의 주소가 아니다 |
