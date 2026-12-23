@@ -114,7 +114,7 @@ attributes:
   - id: average_distance_km
     name: Average Distance (km)
     description: >
-      고객과 판매자 사이의 거리(km). 두 우편번호 앞자리의 대표 좌표 사이를 직선으로 잰 값이라 실제 배송 경로의 길이와 다르다.
+      고객과 판매자 사이의 거리(km). 두 우편번호 앞자리의 대표 좌표 사이를 지표면을 따라 잰 최단 거리라 실제 배송 경로의 길이와 다르다.
       주문 상품마다 잰 거리의 평균이고, 거리를 잴 수 없는 상품은 빼고 평균한다. 모든 상품의 거리를 잴 수 없는 주문은 값이 없다.
     source:
       table: gold.fact_orders

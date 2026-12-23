@@ -205,7 +205,7 @@ NULL은 비교할 값이 없다는 뜻이다. 시각 비교는 한쪽 시각이 
 | `review_score` | DOUBLE | 있음 | 리뷰 점수. 리뷰가 둘 이상이면 평균이라 정수가 아닐 수 있다 |
 | `uses_credit_card` | BOOLEAN | 있음 | 신용카드로 결제한 적이 있는지. 결제 기록이 없으면 NULL |
 | `seller_count` | BIGINT | | 주문에 상품을 판 판매자 수 |
-| `average_distance_km` | DOUBLE | 있음 | 고객과 판매자 사이의 직선거리(km). 주문 상품마다 잰 거리의 평균이고, 좌표가 없는 상품은 뺀다 |
+| `average_distance_km` | DOUBLE | 있음 | 고객과 판매자 사이의 지표면 최단 거리(km). 주문 상품마다 잰 거리의 평균이고, 좌표가 없는 상품은 뺀다 |
 
 ### gold.fact_order_items
 
@@ -216,7 +216,7 @@ NULL은 비교할 값이 없다는 뜻이다. 시각 비교는 한쪽 시각이 
 | `order_id` | VARCHAR | | 주문 식별자 |
 | `order_item_id` | BIGINT | | 주문 안의 상품 순번 |
 | `seller_id` | VARCHAR | | 판매자 식별자 |
-| `distance_km` | DOUBLE | 있음 | 고객과 판매자의 우편번호 대표 좌표 사이 직선거리(km). 좌표가 없으면 NULL |
+| `distance_km` | DOUBLE | 있음 | 고객과 판매자의 우편번호 대표 좌표 사이 지표면 최단 거리(km). 좌표가 없으면 NULL |
 | `shipped_within_state` | BOOLEAN | | 고객의 배송지 주와 판매자의 주가 같은지 |
 
 ### gold.dim_customers
