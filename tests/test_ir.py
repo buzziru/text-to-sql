@@ -166,128 +166,229 @@ def dimension_filter(dimension: Item, op: str, value: Scalar | list[Scalar] | No
     return item
 
 
+class Invalid(NamedTuple):
+    message: str
+    ir: Item
+
+
 INVALID = {
-    "지표가 없다": {"metrics": []},
-    "모르는 필드": {"metrics": METRIC, "group_by": ["customer_state"]},
-    "조건에 kind가 없다": {"metrics": METRIC, "filters": [{"rule": "repeat_customer"}]},
-    "id와 elapsed를 함께 쓴다": {
-        "metrics": METRIC, "dimensions": [{"id": "purchase_date", "elapsed": ELAPSED, "name": "e"}]},
-    "id도 elapsed도 없다": {"metrics": METRIC, "filters": [dimension_filter({"grain": "month"}, "=", 1)]},
-    "elapsed에 grain을 쓴다": {
-        "metrics": METRIC, "dimensions": [{"elapsed": ELAPSED, "grain": "month", "name": "e"}]},
-    "dimensions의 elapsed에 name이 없다": {"metrics": METRIC, "dimensions": [{"elapsed": ELAPSED}]},
-    "bins가 오름차순이 아니다": {
-        "metrics": METRIC, "dimensions": [{"id": "customer_purchase_count", "bins": [3, 2]}]},
-    "bins가 비었다": {"metrics": METRIC, "dimensions": [{"id": "customer_purchase_count", "bins": []}]},
-    "grain과 bins를 함께 쓴다": {
-        "metrics": METRIC, "dimensions": [{"id": "purchase_date", "grain": "month", "bins": [1]}]},
-    "조건에 bins를 쓴다": {
+    "지표가 없다": Invalid("metrics\n  List should have at least 1 item after validation, not 0", {"metrics": []}),
+    "모르는 필드": Invalid(
+        "group_by\n  Extra inputs are not permitted",
+        {"metrics": METRIC, "group_by": ["customer_state"]}),
+    "조건에 kind가 없다": Invalid(
+        "Unable to extract tag using discriminator 'kind'",
+        {"metrics": METRIC, "filters": [{"rule": "repeat_customer"}]}),
+    "id와 elapsed를 함께 쓴다": Invalid(
+        "id와 elapsed 가운데 하나만 쓴다",
+        {
+        "metrics": METRIC, "dimensions": [{"id": "purchase_date", "elapsed": ELAPSED, "name": "e"}]}),
+    "id도 elapsed도 없다": Invalid(
+        "id와 elapsed 가운데 하나만 쓴다",
+        {"metrics": METRIC, "filters": [dimension_filter({"grain": "month"}, "=", 1)]}),
+    "elapsed에 grain을 쓴다": Invalid(
+        "elapsed에는 grain을 쓰지 않는다",
+        {
+        "metrics": METRIC, "dimensions": [{"elapsed": ELAPSED, "grain": "month", "name": "e"}]}),
+    "dimensions의 elapsed에 name이 없다": Invalid(
+        "dimensions의 elapsed 차원에는 참조할 name을 붙인다",
+        {"metrics": METRIC, "dimensions": [{"elapsed": ELAPSED}]}),
+    "bins가 오름차순이 아니다": Invalid(
+        "bins는 비어 있지 않은 오름차순 경계 목록이다",
+        {
+        "metrics": METRIC, "dimensions": [{"id": "customer_purchase_count", "bins": [3, 2]}]}),
+    "bins가 비었다": Invalid(
+        "bins는 비어 있지 않은 오름차순 경계 목록이다",
+        {"metrics": METRIC, "dimensions": [{"id": "customer_purchase_count", "bins": []}]}),
+    "grain과 bins를 함께 쓴다": Invalid(
+        "grain과 bins를 함께 쓰지 않는다",
+        {
+        "metrics": METRIC, "dimensions": [{"id": "purchase_date", "grain": "month", "bins": [1]}]}),
+    "조건에 bins를 쓴다": Invalid(
+        "조건에는 bins를 쓰지 않는다",
+        {
         "metrics": METRIC,
-        "filters": [dimension_filter({"id": "customer_purchase_count", "bins": [2]}, ">", 1)]},
-    "between에 값이 하나다": {"metrics": METRIC, "filters": [dimension_filter(STATE, "between", [1])]},
-    "in에 빈 목록": {"metrics": METRIC, "filters": [dimension_filter(STATE, "in", [])]},
-    "in에 값 하나": {"metrics": METRIC, "filters": [dimension_filter(STATE, "in", "SP")]},
-    "is_null에 값": {"metrics": METRIC, "filters": [dimension_filter(STATE, "is_null", "SP")]},
-    "=에 목록": {"metrics": METRIC, "filters": [dimension_filter(STATE, "=", ["SP"])]},
-    "=에 값이 없다": {"metrics": METRIC, "filters": [dimension_filter(STATE, "=")]},
-    "시간 범위에 날짜와 last를 함께 쓴다": {"metrics": METRIC, "filters": [{
+        "filters": [dimension_filter({"id": "customer_purchase_count", "bins": [2]}, ">", 1)]}),
+    "between에 값이 하나다": Invalid(
+        "between의 value는 [하한, 상한] 두 값이다",
+        {"metrics": METRIC, "filters": [dimension_filter(STATE, "between", [1])]}),
+    "in에 빈 목록": Invalid(
+        "in의 value는 값이 하나 이상 든 목록이다",
+        {"metrics": METRIC, "filters": [dimension_filter(STATE, "in", [])]}),
+    "in에 값 하나": Invalid(
+        "in의 value는 값이 하나 이상 든 목록이다",
+        {"metrics": METRIC, "filters": [dimension_filter(STATE, "in", "SP")]}),
+    "is_null에 값": Invalid(
+        "is_null에는 value를 쓰지 않는다",
+        {"metrics": METRIC, "filters": [dimension_filter(STATE, "is_null", "SP")]}),
+    "=에 목록": Invalid(
+        "=의 value는 값 하나다",
+        {"metrics": METRIC, "filters": [dimension_filter(STATE, "=", ["SP"])]}),
+    "=에 값이 없다": Invalid("=의 value는 값 하나다", {"metrics": METRIC, "filters": [dimension_filter(STATE, "=")]}),
+    "시간 범위에 날짜와 last를 함께 쓴다": Invalid(
+        "start·end와 last 가운데 한쪽만 쓴다",
+        {"metrics": METRIC, "filters": [{
         "kind": "time_range", "dimension": "purchase_date", "start": "2018-01-01",
-        "last": {"n": 3, "unit": "month"}}]},
-    "시간 범위가 비었다": {"metrics": METRIC, "filters": [
-        {"kind": "time_range", "dimension": "purchase_date"}]},
-    "start가 end보다 늦다": {"metrics": METRIC, "filters": [{
-        "kind": "time_range", "dimension": "purchase_date", "start": "2018-02-01", "end": "2018-01-01"}]},
-    "last가 0": {"metrics": METRIC, "filters": [
-        {"kind": "time_range", "dimension": "purchase_date", "last": {"n": 0, "unit": "month"}}]},
-    "지표 조건에 in": {"metrics": METRIC, "filters": [{
-        "kind": "metric", "metric": "order_count", "per": "customer", "op": "in", "value": [1, 2]}]},
-    "having에 in": {
+        "last": {"n": 3, "unit": "month"}}]}),
+    "시간 범위가 비었다": Invalid(
+        "start·end와 last 가운데 한쪽만 쓴다",
+        {"metrics": METRIC, "filters": [
+        {"kind": "time_range", "dimension": "purchase_date"}]}),
+    "start가 end보다 늦다": Invalid(
+        "start는 end보다 앞이다",
+        {"metrics": METRIC, "filters": [{
+        "kind": "time_range", "dimension": "purchase_date", "start": "2018-02-01", "end": "2018-01-01"}]}),
+    "last가 0": Invalid(
+        "last.n\n  Input should be greater than or equal to 1",
+        {"metrics": METRIC, "filters": [
+        {"kind": "time_range", "dimension": "purchase_date", "last": {"n": 0, "unit": "month"}}]}),
+    "지표 조건에 in": Invalid(
+        "지표 조건에는 비교 연산자와 between만 쓴다",
+        {"metrics": METRIC, "filters": [{
+        "kind": "metric", "metric": "order_count", "per": "customer", "op": "in", "value": [1, 2]}]}),
+    "having에 in": Invalid(
+        "having에는 비교 연산자와 between만 쓴다",
+        {
         "metrics": METRIC, "dimensions": [STATE],
-        "having": [{"metric": "order_count", "op": "in", "value": [1, 2]}]},
-    "참조 이름이 겹친다": {"metrics": METRIC, "dimensions": [MONTH, {"id": "purchase_date", "grain": "year"}]},
-    "지표와 차원의 참조 이름이 겹친다": {
-        "metrics": [{"id": "order_count", "name": "customer_state"}], "dimensions": [STATE]},
-    "order_by가 모르는 이름": {"metrics": METRIC, "order_by": [{"by": "product_revenue"}]},
-    "limit에 order_by가 없다": {"metrics": METRIC, "dimensions": [STATE], "limit": {"n": 3}},
-    "limit.n이 0": {
+        "having": [{"metric": "order_count", "op": "in", "value": [1, 2]}]}),
+    "참조 이름이 겹친다": Invalid(
+        "참조 이름이 겹친다: ['purchase_date']",
+        {"metrics": METRIC, "dimensions": [MONTH, {"id": "purchase_date", "grain": "year"}]}),
+    "지표와 차원의 참조 이름이 겹친다": Invalid(
+        "참조 이름이 겹친다: ['customer_state']",
+        {
+        "metrics": [{"id": "order_count", "name": "customer_state"}], "dimensions": [STATE]}),
+    "order_by가 모르는 이름": Invalid(
+        "order_by.by 'product_revenue'가 지표나 차원의 참조 이름이 아니다",
+        {"metrics": METRIC, "order_by": [{"by": "product_revenue"}]}),
+    "limit에 order_by가 없다": Invalid(
+        "limit에는 order_by가 있어야 결과가 정해진다",
+        {"metrics": METRIC, "dimensions": [STATE], "limit": {"n": 3}}),
+    "limit.n이 0": Invalid(
+        "limit.n\n  Input should be greater than or equal to 1",
+        {
         "metrics": METRIC, "dimensions": [STATE],
-        "order_by": [{"by": "order_count"}], "limit": {"n": 0}},
-    "limit.per가 모르는 이름": {
+        "order_by": [{"by": "order_count"}], "limit": {"n": 0}}),
+    "limit.per가 모르는 이름": Invalid(
+        "limit.per에 IR의 차원이 아닌 이름이 있다: ['product_category']",
+        {
         "metrics": METRIC, "dimensions": [STATE, MONTH],
-        "order_by": [{"by": "order_count"}], "limit": {"n": 3, "per": ["product_category"]}},
-    "limit.per가 차원을 모두 덮는다": {
+        "order_by": [{"by": "order_count"}], "limit": {"n": 3, "per": ["product_category"]}}),
+    "limit.per가 차원을 모두 덮는다": Invalid(
+        "limit.per에는 IR의 차원 가운데 일부만 적는다",
+        {
         "metrics": METRIC, "dimensions": [STATE],
-        "order_by": [{"by": "order_count"}], "limit": {"n": 3, "per": ["customer_state"]}},
-    "share.within이 모르는 이름": {
+        "order_by": [{"by": "order_count"}], "limit": {"n": 3, "per": ["customer_state"]}}),
+    "share.within이 모르는 이름": Invalid(
+        "share.within에 IR의 차원이 아닌 이름이 있다: ['x']",
+        {
         "metrics": [{"id": "order_count", "calc": {"type": "share", "within": ["x"]}}],
-        "dimensions": [STATE, MONTH]},
-    "share.within이 차원을 모두 덮는다": {
+        "dimensions": [STATE, MONTH]}),
+    "share.within이 차원을 모두 덮는다": Invalid(
+        "share.within에는 IR의 차원 가운데 일부만 적는다",
+        {
         "metrics": [{"id": "order_count", "calc": {"type": "share", "within": ["customer_state"]}}],
-        "dimensions": [STATE]},
-    "차원 없이 share": {"metrics": [{"id": "order_count", "calc": {"type": "share"}}]},
-    "running_total.along이 시간 차원이 아니다": {
+        "dimensions": [STATE]}),
+    "차원 없이 share": Invalid(
+        "share.within에는 IR의 차원 가운데 일부만 적는다",
+        {"metrics": [{"id": "order_count", "calc": {"type": "share"}}]}),
+    "running_total.along이 시간 차원이 아니다": Invalid(
+        "running_total.along은 day~year grain의 시간 차원이나 elapsed다",
+        {
         "metrics": [{"id": "order_count", "calc": {"type": "running_total", "along": "customer_state"}}],
-        "dimensions": [STATE]},
-    "running_total.along이 요일": {
+        "dimensions": [STATE]}),
+    "running_total.along이 요일": Invalid(
+        "running_total.along은 day~year grain의 시간 차원이나 elapsed다",
+        {
         "metrics": [{"id": "order_count", "calc": {"type": "running_total", "along": "purchase_date"}}],
-        "dimensions": [{"id": "purchase_date", "grain": "day_of_week"}]},
-    "running_total.along이 모르는 이름": {
+        "dimensions": [{"id": "purchase_date", "grain": "day_of_week"}]}),
+    "running_total.along이 모르는 이름": Invalid(
+        "running_total.along 'purchase_date'가 IR의 차원이 아니다",
+        {
         "metrics": [{"id": "order_count", "calc": {"type": "running_total", "along": "purchase_date"}}],
-        "dimensions": [STATE]},
-    "change.shift가 0": {
+        "dimensions": [STATE]}),
+    "change.shift가 0": Invalid(
+        "shift\n  Input should be greater than or equal to 1",
+        {
         "metrics": [{"id": "order_count", "calc": {
             "type": "change", "time_dimension": "purchase_date", "shift": 0, "unit": "month",
             "output": "previous"}}],
-        "dimensions": [MONTH]},
-    "change의 시간 범위에 끝이 없다": {
+        "dimensions": [MONTH]}),
+    "change의 시간 범위에 끝이 없다": Invalid(
+        "change.time_dimension이 dimensions에도, 시작과 끝이 있는 시간 범위에도 없어 앞당길 기간이 없다",
+        {
         "metrics": [{"id": "order_count", "calc": {
             "type": "change", "time_dimension": "purchase_date", "shift": 1, "unit": "year",
             "output": "previous"}}],
-        "filters": [{"kind": "time_range", "dimension": "purchase_date", "start": "2018-01-01"}]},
-    "between의 하한이 상한보다 크다": {
-        "metrics": METRIC, "filters": [dimension_filter({"id": "order_total_amount"}, "between", [100, 10])]},
-    "between의 하한이 상한보다 큰 int와 float": {
-        "metrics": METRIC, "filters": [dimension_filter({"id": "order_total_amount"}, "between", [100, 10.5])]},
-    "between에 수와 문자열을 섞는다": {
-        "metrics": METRIC, "filters": [dimension_filter({"id": "order_total_amount"}, "between", [10, "100"])]},
-    "moving_average.along이 시간 차원이 아니다": {
+        "filters": [{"kind": "time_range", "dimension": "purchase_date", "start": "2018-01-01"}]}),
+    "between의 하한이 상한보다 크다": Invalid(
+        "between의 하한이 상한보다 크다",
+        {
+        "metrics": METRIC, "filters": [dimension_filter({"id": "order_total_amount"}, "between", [100, 10])]}),
+    "between의 하한이 상한보다 큰 int와 float": Invalid(
+        "between의 하한이 상한보다 크다",
+        {
+        "metrics": METRIC, "filters": [dimension_filter({"id": "order_total_amount"}, "between", [100, 10.5])]}),
+    "between에 수와 문자열을 섞는다": Invalid(
+        "between의 두 값은 모두 수이거나 모두 문자열이다",
+        {
+        "metrics": METRIC, "filters": [dimension_filter({"id": "order_total_amount"}, "between", [10, "100"])]}),
+    "moving_average.along이 시간 차원이 아니다": Invalid(
+        "moving_average.along은 day~year grain의 시간 차원이나 elapsed다",
+        {
         "metrics": [{"id": "order_count", "calc": {
             "type": "moving_average", "along": "customer_state", "n": 3}}],
-        "dimensions": [STATE]},
-    "moving_average.n이 1": {
+        "dimensions": [STATE]}),
+    "moving_average.n이 1": Invalid(
+        "moving_average.n\n  Input should be greater than or equal to 2",
+        {
         "metrics": [{"id": "order_count", "calc": {
             "type": "moving_average", "along": "purchase_date", "n": 1}}],
-        "dimensions": [MONTH]},
-    "order_by에 같은 이름이 두 번": {
+        "dimensions": [MONTH]}),
+    "order_by에 같은 이름이 두 번": Invalid(
+        "order_by에 같은 이름이 두 번 있다",
+        {
         "metrics": METRIC, "dimensions": [STATE],
-        "order_by": [{"by": "order_count"}, {"by": "order_count", "direction": "desc"}]},
-    "limit.per에 같은 이름이 두 번": {
+        "order_by": [{"by": "order_count"}, {"by": "order_count", "direction": "desc"}]}),
+    "limit.per에 같은 이름이 두 번": Invalid(
+        "limit.per에 같은 이름이 두 번 있다",
+        {
         "metrics": METRIC, "dimensions": [STATE, MONTH],
-        "order_by": [{"by": "order_count"}], "limit": {"n": 3, "per": ["customer_state", "customer_state"]}},
-    "change의 시간 차원이 어디에도 없다": {
+        "order_by": [{"by": "order_count"}], "limit": {"n": 3, "per": ["customer_state", "customer_state"]}}),
+    "change의 시간 차원이 어디에도 없다": Invalid(
+        "change.time_dimension이 dimensions에도, 시작과 끝이 있는 시간 범위에도 없어 앞당길 기간이 없다",
+        {
         "metrics": [{"id": "order_count", "calc": {
             "type": "change", "time_dimension": "purchase_date", "shift": 1, "unit": "year",
             "output": "previous"}}],
-        "dimensions": [STATE]},
-    "change의 시간 차원이 요일": {
+        "dimensions": [STATE]}),
+    "change의 시간 차원이 요일": Invalid(
+        "change는 day~year grain으로 나눈 시간 차원에만 쓴다",
+        {
         "metrics": [{"id": "order_count", "calc": {
             "type": "change", "time_dimension": "purchase_date", "shift": 1, "unit": "month",
             "output": "previous"}}],
-        "dimensions": [{"id": "purchase_date", "grain": "day_of_week"}]},
-    "change의 시간 차원이 두 번": {
+        "dimensions": [{"id": "purchase_date", "grain": "day_of_week"}]}),
+    "change의 시간 차원이 두 번": Invalid(
+        "change.time_dimension이 dimensions에 두 번 있어 비교할 행이 정해지지 않는다",
+        {
         "metrics": [{"id": "order_count", "calc": {
             "type": "change", "time_dimension": "purchase_date", "shift": 1, "unit": "month",
             "output": "previous"}}],
-        "dimensions": [MONTH, {"id": "purchase_date", "grain": "year", "name": "year"}]},
-    "차원 없이 having": {"metrics": METRIC, "having": [{"metric": "order_count", "op": ">", "value": 1}]},
-    "차원 없이 totals": {"metrics": METRIC, "totals": True},
+        "dimensions": [MONTH, {"id": "purchase_date", "grain": "year", "name": "year"}]}),
+    "차원 없이 having": Invalid(
+        "having과 totals는 결과를 차원으로 나눌 때만 쓴다",
+        {"metrics": METRIC, "having": [{"metric": "order_count", "op": ">", "value": 1}]}),
+    "차원 없이 totals": Invalid(
+        "having과 totals는 결과를 차원으로 나눌 때만 쓴다",
+        {"metrics": METRIC, "totals": True}),
 }
 
 
-@pytest.mark.parametrize("ir", INVALID.values(), ids=INVALID.keys())
-def test_invalid_ir_is_rejected(ir: Item) -> None:
-    with pytest.raises(ValidationError):
-        IR.model_validate(ir)
+@pytest.mark.parametrize("case", INVALID.values(), ids=INVALID.keys())
+def test_invalid_ir_is_rejected(case: Invalid) -> None:
+    with pytest.raises(ValidationError, match=re.escape(case.message)):
+        IR.model_validate(case.ir)
 
 
 class GrainUnit(NamedTuple):
@@ -316,7 +417,8 @@ def test_change_unit_matches_grain(case: GrainUnit) -> None:
     if case.allowed:
         IR.model_validate(ir)
     else:
-        with pytest.raises(ValidationError):
+        message = f"{case.grain} grain으로 나눈 결과는 {case.unit} 단위로 앞당겨 비교하지 못한다"
+        with pytest.raises(ValidationError, match=message):
             IR.model_validate(ir)
 
 
