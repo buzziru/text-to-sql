@@ -24,25 +24,3 @@ metrics:
 
     default_filters:
       - rule: valid_order
-
-  - id: overpaid_order_count
-    name: Overpaid Order Count
-    aliases:
-      - 초과 결제 주문 수
-      - 과다 결제 주문 수
-
-    description: >
-      초과 결제 주문의 수.
-
-    aggregation: COUNT_DISTINCT
-
-    grain:
-      concept: order
-      attribute: order_id
-
-    source:
-      table: gold.fact_orders
-      column: order_id
-
-    default_filters:
-      - rule: overpaid_order

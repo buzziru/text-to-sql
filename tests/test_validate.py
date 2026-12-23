@@ -4,9 +4,27 @@ from typing import NamedTuple
 
 import pytest
 
-from text_to_sql.ir import IR, DimensionRef, Having, MetricFilter, MetricRef, Op, Params, SegmentFilter
+from text_to_sql.ir import (
+    IR,
+    Calc,
+    Change,
+    DimensionRef,
+    Elapsed,
+    Grain,
+    Having,
+    MetricFilter,
+    MetricRef,
+    Minus,
+    MovingAverage,
+    Op,
+    Params,
+    PeriodUnit,
+    RunningTotal,
+    SegmentFilter,
+    Subtrahend,
+)
 from text_to_sql.ontology import load_ontology
-from text_to_sql.validate import ir_params_problems
+from text_to_sql.validate import ir_calc_problems, ir_params_problems
 
 ONTOLOGY = load_ontology()
 
@@ -44,6 +62,19 @@ def nested_segment_filter(rule: str, params: Params) -> IR:
     return IR(metrics=[MetricRef(id="order_count")], filters=[outer])
 
 
+def calc_minus(metric: str, params: Params) -> IR:
+    minus = Minus(type="minus", metric=metric, params=params)
+    return IR(metrics=[MetricRef(id="customer_count", calc=[minus])])
+
+
+def metric_filter_minus(metric: str, params: Params) -> IR:
+    condition = MetricFilter(
+        kind="metric", metric="order_item_count", minus=Subtrahend(metric=metric, params=params),
+        per="customer", op=Op.GTE, value=1,
+    )
+    return IR(metrics=[MetricRef(id="order_count")], filters=[condition])
+
+
 class Boundary(NamedTuple):
     days: int
     accepted: bool
@@ -72,6 +103,8 @@ PLACES = [
     Place(segment_filter, "repeat_within", "repeat_customer"),
     Place(nested_segment_filter, "repeat_within", "repeat_customer"),
     Place(metric_filter, "repeat_customer_count_within", "order_count"),
+    Place(calc_minus, "repeat_customer_count_within", "order_count"),
+    Place(metric_filter_minus, "repeat_customer_count_within", "order_count"),
 ]
 
 
@@ -84,3 +117,83 @@ def test_params_are_checked_in_every_place(case: Place) -> None:
     assert len(missing) == 1, missing
     unexpected = list(ir_params_problems(case.build(case.without_params, {"days": MIN_DAYS}), ONTOLOGY))
     assert len(unexpected) == 1, unexpected
+
+
+class Along(NamedTuple):
+    label: str
+    dimension: DimensionRef
+    accepted: bool
+
+
+MONTHS_SINCE_FIRST = Elapsed(start="first_purchase_date", end="purchase_date", unit=PeriodUnit.MONTH)
+
+ALONG = [
+    Along("시간 차원, grain 있음", DimensionRef(id="purchase_date", grain=Grain.MONTH), True),
+    Along("시간 차원, grain 없음", DimensionRef(id="purchase_date"), True),
+    Along("수치 차원", DimensionRef(id="seller_revenue_decile"), True),
+    Along("구간으로 묶은 수치 차원", DimensionRef(id="delivery_distance", bins=[100, 500]), True),
+    Along("elapsed", DimensionRef(elapsed=MONTHS_SINCE_FIRST, name="months"), True),
+    Along("문자열 차원", DimensionRef(id="product_category"), False),
+    Along("bins를 붙인 문자열 차원", DimensionRef(id="product_category", bins=[3]), False),
+]
+
+
+@pytest.mark.parametrize("case", ALONG, ids=lambda case: case.label)
+def test_running_total_needs_ordered_dimension(case: Along) -> None:
+    along = case.dimension.ref
+    metric = MetricRef(id="product_revenue", calc=[RunningTotal(type="running_total", along=along)])
+    problems = list(ir_calc_problems(IR(metrics=[metric], dimensions=[case.dimension]), ONTOLOGY))
+    if case.accepted:
+        assert problems == []
+    else:
+        assert len(problems) == 1, problems
+        assert along in problems[0] and "누적" in problems[0] and "shown" not in problems[0]
+
+
+class Shown(NamedTuple):
+    label: str
+    metric: str
+    calc: list[Calc]
+    rejected: str | None
+
+
+def minus(metric: str) -> list[Calc]:
+    return [Minus(type="minus", metric=metric)]
+
+
+SHOWN = [
+    Shown("SUM", "product_revenue", [], None),
+    Shown("COUNT", "order_item_count", [], None),
+    Shown("COUNT_DISTINCT", "customer_count", [], None),
+    Shown("AVG", "average_review_score", [], "average_review_score"),
+    Shown("RATIO", "average_order_value", [], "average_order_value"),
+    Shown("MEDIAN", "median_days_to_second_purchase", [], "median_days_to_second_purchase"),
+    Shown("SUM에서 SUM을 뺌", "product_revenue", minus("freight_amount"), None),
+    Shown("SUM에서 AVG를 뺌", "product_revenue", minus("average_review_score"), "average_review_score"),
+    Shown("SUM에서 RATIO를 뺌", "product_revenue", minus("average_order_value"), "average_order_value"),
+    Shown("running_total", "product_revenue", [RunningTotal(type="running_total", along="purchase_date")], None),
+    Shown("비우는 AVG", "average_review_score", [
+        RunningTotal(type="running_total", along="purchase_date"),
+    ], None),
+    Shown("moving_average", "product_revenue", [
+        MovingAverage(type="moving_average", along="purchase_date", n=3),
+    ], None),
+    Shown("change", "product_revenue", [
+        Change(type="change", time_dimension="purchase_date", shift=1, unit=PeriodUnit.MONTH, output="pct_change"),
+    ], None),
+]
+
+
+@pytest.mark.parametrize("case", SHOWN, ids=lambda case: case.label)
+def test_shown_totals_need_addable_metrics(case: Shown) -> None:
+    ir = IR(
+        metrics=[MetricRef(id=case.metric, calc=case.calc)],
+        dimensions=[DimensionRef(id="purchase_date", grain=Grain.MONTH)],
+        totals="shown",
+    )
+    problems = list(ir_calc_problems(ir, ONTOLOGY))
+    if case.rejected is None:
+        assert problems == []
+    else:
+        assert len(problems) == 1, problems
+        assert case.rejected in problems[0] and "shown" in problems[0] and "누적" not in problems[0]
