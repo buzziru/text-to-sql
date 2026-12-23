@@ -836,6 +836,11 @@ class IR(_Model):
             if follows and None in calc.split_by.values():
                 raise ValueError("다른 계산 뒤에 뺄 지표는 결과의 모든 차원으로 나눈다")
             same_rows = placed_contents(calc.split(self.dimensions)) == placed_contents(metric.split(self.dimensions))
+            if calc is not metric.calc[0] and isinstance(divide := metric.calc[0], Divide):
+                moved = divide.model_copy(update={"split_by": divide.split_by | calc.split_by})
+                same_rows = same_rows and placed_contents(moved.split(self.dimensions)) == placed_contents(
+                    divide.split(self.dimensions)
+                )
             if same_rows and (calc.metric, calc.params, calc.filters, calc.each) == (
                 metric.id, metric.params, metric.filters, metric.each
             ):

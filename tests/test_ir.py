@@ -542,6 +542,12 @@ INVALID = {
         "같은 지표를 같은 조건으로 minus하면 늘 같은 값이다",
         {"metrics": [*METRIC, {"id": "order_count", "name": "b", "filters": [LATE], "calc": [
             {"type": "minus", "metric": "order_count", "filters": [LATE]}]}]}),
+    "비율에서 같은 비율을 뺀다": Invalid(
+        "같은 지표를 같은 조건으로 minus하면 늘 같은 값이다",
+        {"metrics": [{"id": "order_count", "calc": [
+            {"type": "divide", "metric": "customer_count", "split_by": {"customer_state": None}},
+            {"type": "minus", "metric": "order_count"}]}],
+         "dimensions": [STATE]}),
     "개체별 집계 차원의 filters에 개체별 지표 조건": Invalid(
         "개체별 집계 차원의 filters에는 개체별 지표 조건을 쓰지 않는다",
         {"metrics": METRIC, "dimensions": [SELLERS | {"filters": [HAS_ITEM]}]}),
@@ -611,6 +617,11 @@ VALID: dict[str, Item] = {
         "metrics": [{"id": "order_count", "calc": [
             {"type": "divide", "metric": "customer_count"},
             {"type": "minus", "metric": "order_count", "split_by": {"customer_state": None}}]}],
+        "dimensions": [STATE]},
+    "나눌 지표를 나누지 않은 비율에서 나눈 비율을 뺀다": {
+        "metrics": [{"id": "order_count", "calc": [
+            {"type": "divide", "metric": "customer_count", "split_by": {"customer_state": None}},
+            {"type": "minus", "metric": "order_count", "split_by": {"customer_state": "customer_state"}}]}],
         "dimensions": [STATE]},
     "비율을 앞 기간의 비율과 비교한다": {
         "metrics": [{"id": "order_count", "calc": [
