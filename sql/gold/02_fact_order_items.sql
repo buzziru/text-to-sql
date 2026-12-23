@@ -2,7 +2,10 @@ CREATE OR REPLACE TABLE gold.fact_order_items AS
 SELECT
     oi.order_id,
     oi.order_item_id,
+    oi.product_id,
     oi.seller_id,
+    oi.price,
+    oi.freight_value,
     -- 지구 평균 반지름 6,371km로 구한 두 대표 좌표 사이의 지표면 최단 거리(haversine)
     2 * 6371 * ASIN(SQRT(
         POWER(SIN(RADIANS(sl.latitude - cl.latitude) / 2), 2)

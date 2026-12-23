@@ -6,6 +6,7 @@ from pathlib import Path
 type PathLike = str | Path
 
 AGENT_DIFFS = {"code-evaluator": "outputs.diff", "pr-reviewer": "rest.diff"}
+UNREVIEWED = "docs/retrospectives/"
 
 
 def git(*args: str, cwd: PathLike = ".") -> str:
@@ -20,6 +21,14 @@ def main_root(cwd: PathLike = ".") -> Path:
 
 def is_output(path: str, outputs: list[str]) -> bool:
     return Path(path).name != "CLAUDE.md" and any(path.startswith(o) for o in outputs)
+
+
+def split_files(files: list[str], outputs: list[str]) -> dict[str, list[str]]:
+    reviewed = [f for f in files if not f.startswith(UNREVIEWED)]
+    return {
+        "outputs.diff": [f for f in reviewed if is_output(f, outputs)],
+        "rest.diff": [f for f in reviewed if not is_output(f, outputs)],
+    }
 
 
 def last_evaluated_commit(findings_dir: Path) -> str | None:
@@ -45,13 +54,9 @@ def make(cwd: PathLike = ".", base: str | None = None) -> None:
     outputs = json.loads((worktree / ".claude" / "harness" / "config.json").read_text(encoding="utf-8"))["outputs"]
     base = pick_base(base, root / "_workspace" / "findings" / task) or git("merge-base", "origin/main", "HEAD", cwd=cwd)
     files = git("diff", "--name-only", f"{base}..{head}", cwd=cwd).splitlines()
-    groups = {
-        "outputs.diff": [f for f in files if is_output(f, outputs)],
-        "rest.diff": [f for f in files if not is_output(f, outputs)],
-    }
     out = review_dir(root, task, head)
     out.mkdir(parents=True, exist_ok=True)
-    for name, paths in groups.items():
+    for name, paths in split_files(files, outputs).items():
         diff = git("diff", f"{base}..{head}", "--", *paths, cwd=cwd) if paths else ""
         (out / name).write_text(diff + "\n", encoding="utf-8")
         print(f"{(out / name).as_posix()} ({len(paths)} files, base {base[:12]})")

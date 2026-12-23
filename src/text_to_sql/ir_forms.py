@@ -5,8 +5,12 @@ from collections.abc import Iterable, Iterator
 from text_to_sql.ir import (
     IR,
     Change,
+    ColumnHaving,
     DimensionFilter,
     DimensionHaving,
+    DimensionRef,
+    Divide,
+    EntityDimension,
     Filter,
     Grain,
     Having,
@@ -27,6 +31,7 @@ CALC_FORMS = {
     MovingAverage: "이동평균",
     Change: "기간 비교",
     Minus: "지표 빼기",
+    Divide: "지표 나누기",
 }
 
 
@@ -37,11 +42,34 @@ def flat_filters(filters: Iterable[Filter]) -> Iterator[Filter]:
             yield from flat_filters(item.filters)
 
 
+def operands(ir: IR) -> list[Minus | Divide]:
+    return [calc for metric in ir.metrics for calc in metric.calc if isinstance(calc, (Minus, Divide))]
+
+
+def all_filters(ir: IR) -> Iterator[Filter]:
+    """IR, 지표와 피연산자, 개체별 집계 차원에 걸린 조건을 안쪽 조건까지 모두 낸다."""
+    entities = [d for d in ir.dimensions if isinstance(d, EntityDimension)]
+    for owner in (ir, *ir.metrics, *operands(ir), *entities):
+        yield from flat_filters(owner.filters)
+
+
 def ir_forms(ir: IR) -> set[str]:
-    filters = list(flat_filters(ir.filters))
-    refs = ir.dimensions + [f.dimension for f in filters if isinstance(f, DimensionFilter)]
+    filters = list(all_filters(ir))
+    dimensions = [d for d in ir.dimensions if isinstance(d, DimensionRef)]
+    refs = dimensions + [f.dimension for f in filters if isinstance(f, DimensionFilter)]
+    measures = [*ir.metrics, *operands(ir)]
     forms = set()
-    if sum(ref.grain is not None or ref.elapsed is not None for ref in ir.dimensions) > 1:
+    if any(measure.filters for measure in measures):
+        forms.add("지표별 조건")
+    if any(measure.split_by for measure in measures):
+        forms.add("지표별 차원")
+    if any(measure.each is not None for measure in measures):
+        forms.add("기간별 재집계")
+    if len(dimensions) < len(ir.dimensions):
+        forms.add("개체별 집계 차원")
+    if any(isinstance(h, ColumnHaving) for h in ir.having):
+        forms.add("계산한 값 조건")
+    if sum(ref.grain is not None or ref.elapsed is not None for ref in dimensions) > 1:
         forms.add("차원별 grain")
     if any(ref.grain in EXTRACTED_GRAINS for ref in refs):
         forms.add("날짜에서 뽑은 grain")
@@ -58,7 +86,7 @@ def ir_forms(ir: IR) -> set[str]:
         forms.add("계산 잇기")
     if any(isinstance(f, SegmentFilter) for f in filters):
         forms.add("집단 조건")
-    if any(ref.bins is not None for ref in ir.dimensions):
+    if any(ref.bins is not None for ref in dimensions):
         forms.add("구간")
     if any(isinstance(h, Having) for h in ir.having):
         forms.add("having")

@@ -9,7 +9,7 @@ from pathlib import Path
 import yaml
 
 TEXT_SUFFIXES = (".md", ".yaml", ".jsonl", ".json", ".py", ".sql")
-RECORDS = ("notebooks/", "docs/data/data_quality.md", ".claude/harness/CHANGELOG.md")
+RECORDS = ("notebooks/", "docs/data/data_quality.md", "docs/retrospectives/", ".claude/harness/CHANGELOG.md")
 MAX_LINES = 10
 
 type Files = dict[str, str]

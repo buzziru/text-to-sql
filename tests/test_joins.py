@@ -9,6 +9,7 @@ from text_to_sql.ir import (
     DimensionFilter,
     DimensionRef,
     Elapsed,
+    EntityDimension,
     Filter,
     MetricFilter,
     Op,
@@ -251,7 +252,7 @@ class DefaultRules(NamedTuple):
 
 @pytest.mark.parametrize("case", [
     DefaultRules("repeat_customer_count_within", {"observable": {"days": 45}, "repeat_within": {"days": 45}}),
-    DefaultRules("product_revenue", {"valid_order": {}}),
+    DefaultRules("payment_amount", {"valid_order": {}}),
 ])
 def test_params_reach_only_default_rules_that_take_them(case: DefaultRules) -> None:
     result = plan_joins(case.metric, [], [], ONTOLOGY, params={"days": 45})
@@ -261,7 +262,7 @@ def test_params_reach_only_default_rules_that_take_them(case: DefaultRules) -> N
 
 def test_default_filters_and_prerequisite_rules_are_joined() -> None:
     late = SegmentFilter(kind="segment", rule="late_delivery")
-    result = plan("product_revenue", filters=[late])
+    result = plan("payment_amount", filters=[late])
     assert result.row_filters == [VALID_ORDER, late]
     assert {join.right.table for join in result.joins} == {"silver.orders", "gold.fact_orders"}
 
@@ -271,6 +272,16 @@ def test_per_concept_is_treated_as_a_grouping() -> None:
     assert plan("order_count", per="seller").distinct_key == ("order_id",)
     assert plan_joins("payment_amount", [], [], ONTOLOGY, "seller") == Rejection("payment_amount", {"seller": (ITEM,)})
     assert len(plan("order_count", filters=[condition]).exists_filters) == 1
+
+    by_order = EntityDimension(metric="seller_count", per="order", name="group")
+    by_seller = EntityDimension(metric="order_count", per="seller", name="group")
+    payment_by_order = plan_joins("payment_amount", [by_order], [], ONTOLOGY)
+    assert isinstance(payment_by_order, JoinPlan)
+    assert payment_by_order.distinct_key is None
+    assert plan_joins("payment_amount", [by_seller], [], ONTOLOGY) == Rejection("payment_amount", {"group": (ITEM,)})
+    orders_by_seller = plan_joins("order_count", [by_seller], [], ONTOLOGY)
+    assert isinstance(orders_by_seller, JoinPlan)
+    assert orders_by_seller.distinct_key == ("order_id",)
 
 
 def test_time_range_filter_reaches_dimension_source() -> None:

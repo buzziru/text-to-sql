@@ -1,7 +1,7 @@
 from collections import Counter, defaultdict
 from collections.abc import Iterator
 from math import asin, cos, dist, radians, sin
-from statistics import mean, median
+from statistics import median
 from typing import NamedTuple
 
 import duckdb
@@ -107,7 +107,7 @@ def test_coordinates_are_the_median_of_points_in_brazil(con: duckdb.DuckDBPyConn
         assert built[zip_code] == pytest.approx(expected)
 
 
-def test_average_distance_is_the_mean_over_measurable_items(
+def test_distance_is_measured_between_customer_and_seller(
     con: duckdb.DuckDBPyConnection, delivered_items: list[SilverItem]
 ) -> None:
     points: dict[str, Point] = {
@@ -117,25 +117,15 @@ def test_average_distance_is_the_mean_over_measurable_items(
         ).fetchall()
         if lat is not None and lng is not None
     }
-    distances: defaultdict[str, list[float]] = defaultdict(list)
-    for item in delivered_items:
-        if item.customer_zip in points and item.seller_zip in points:
-            distances[item.order_id].append(surface_distance_km(points[item.customer_zip], points[item.seller_zip]))
-    built = dict(con.execute("SELECT order_id, average_distance_km FROM gold.fact_orders").fetchall())
-    assert built.keys() == {item.order_id for item in delivered_items}
-    measured = {order: value for order, value in built.items() if value is not None}
-    assert measured.keys() == distances.keys()
-    assert measured == pytest.approx({order: mean(found) for order, found in distances.items()}, abs=1e-6)
-
-
-def test_seller_count_matches_silver_items(
-    con: duckdb.DuckDBPyConnection, delivered_items: list[SilverItem]
-) -> None:
-    sellers: defaultdict[str, set[str]] = defaultdict(set)
-    for item in delivered_items:
-        sellers[item.order_id].add(item.seller_id)
-    built = dict(con.execute("SELECT order_id, seller_count FROM gold.fact_orders").fetchall())
-    assert built == {order: len(found) for order, found in sellers.items()}
+    distances = {
+        (item.order_id, item.order_item_id): surface_distance_km(points[item.customer_zip], points[item.seller_zip])
+        for item in delivered_items
+        if item.customer_zip in points and item.seller_zip in points
+    }
+    rows = con.execute("SELECT order_id, order_item_id, distance_km FROM gold.fact_order_items").fetchall()
+    built = {(order, item): distance for order, item, distance in rows}
+    assert built.keys() == {(item.order_id, item.order_item_id) for item in delivered_items}
+    assert {key: value for key, value in built.items() if value is not None} == pytest.approx(distances, abs=1e-6)
 
 
 def test_shipped_within_state_matches_silver_states(

@@ -8,8 +8,12 @@ from text_to_sql.ir import (
     IR,
     Calc,
     Change,
+    Dimension,
     DimensionRef,
+    Divide,
+    Each,
     Elapsed,
+    EntityDimension,
     Grain,
     Having,
     MetricFilter,
@@ -22,6 +26,7 @@ from text_to_sql.ir import (
     RunningTotal,
     SegmentFilter,
     Subtrahend,
+    TimeRangeFilter,
 )
 from text_to_sql.ontology import load_ontology
 from text_to_sql.validate import ir_calc_problems, ir_params_problems
@@ -75,6 +80,39 @@ def metric_filter_minus(metric: str, params: Params) -> IR:
     return IR(metrics=[MetricRef(id="order_count")], filters=[condition])
 
 
+def measure_filter(rule: str, params: Params) -> IR:
+    condition = SegmentFilter(kind="segment", rule=rule, params=params)
+    return IR(metrics=[MetricRef(id="order_count", filters=[condition]), MetricRef(id="customer_count")])
+
+
+def calc_minus_filter(rule: str, params: Params) -> IR:
+    condition = SegmentFilter(kind="segment", rule=rule, params=params)
+    minus = Minus(type="minus", metric="order_count", filters=[condition])
+    return IR(metrics=[MetricRef(id="customer_count", calc=[minus])])
+
+
+def calc_divide(metric: str, params: Params) -> IR:
+    divide = Divide(type="divide", metric=metric, params=params)
+    return IR(metrics=[MetricRef(id="customer_count", calc=[divide])])
+
+
+def calc_divide_filter(rule: str, params: Params) -> IR:
+    condition = SegmentFilter(kind="segment", rule=rule, params=params)
+    divide = Divide(type="divide", metric="order_count", filters=[condition])
+    return IR(metrics=[MetricRef(id="customer_count", calc=[divide])])
+
+
+def entity_dimension(metric: str, params: Params) -> IR:
+    dimension = EntityDimension(metric=metric, params=params, per="customer", name="group")
+    return IR(metrics=[MetricRef(id="order_count")], dimensions=[dimension])
+
+
+def entity_dimension_filter(rule: str, params: Params) -> IR:
+    condition = SegmentFilter(kind="segment", rule=rule, params=params)
+    dimension = EntityDimension(metric="order_count", per="customer", filters=[condition], name="group")
+    return IR(metrics=[MetricRef(id="order_count")], dimensions=[dimension])
+
+
 class Boundary(NamedTuple):
     days: int
     accepted: bool
@@ -105,6 +143,12 @@ PLACES = [
     Place(metric_filter, "repeat_customer_count_within", "order_count"),
     Place(calc_minus, "repeat_customer_count_within", "order_count"),
     Place(metric_filter_minus, "repeat_customer_count_within", "order_count"),
+    Place(measure_filter, "repeat_within", "repeat_customer"),
+    Place(calc_minus_filter, "repeat_within", "repeat_customer"),
+    Place(calc_divide, "repeat_customer_count_within", "order_count"),
+    Place(calc_divide_filter, "repeat_within", "repeat_customer"),
+    Place(entity_dimension, "repeat_customer_count_within", "order_count"),
+    Place(entity_dimension_filter, "repeat_within", "repeat_customer"),
 ]
 
 
@@ -121,7 +165,7 @@ def test_params_are_checked_in_every_place(case: Place) -> None:
 
 class Along(NamedTuple):
     label: str
-    dimension: DimensionRef
+    dimension: Dimension
     accepted: bool
 
 
@@ -131,8 +175,9 @@ ALONG = [
     Along("시간 차원, grain 있음", DimensionRef(id="purchase_date", grain=Grain.MONTH), True),
     Along("시간 차원, grain 없음", DimensionRef(id="purchase_date"), True),
     Along("수치 차원", DimensionRef(id="seller_revenue_decile"), True),
-    Along("구간으로 묶은 수치 차원", DimensionRef(id="delivery_distance", bins=[100, 500]), True),
+    Along("구간으로 묶은 수치 차원", DimensionRef(id="recency_days", bins=[100, 500]), True),
     Along("elapsed", DimensionRef(elapsed=MONTHS_SINCE_FIRST, name="months"), True),
+    Along("개체의 등급", EntityDimension(metric="order_count", per="customer", ntile=4, name="grade"), True),
     Along("문자열 차원", DimensionRef(id="product_category"), False),
     Along("bins를 붙인 문자열 차원", DimensionRef(id="product_category", bins=[3]), False),
 ]
@@ -155,6 +200,7 @@ class Shown(NamedTuple):
     metric: str
     calc: list[Calc]
     rejected: str | None
+    each: Each | None = None
 
 
 def minus(metric: str) -> list[Calc]:
@@ -181,14 +227,26 @@ SHOWN = [
     Shown("change", "product_revenue", [
         Change(type="change", time_dimension="purchase_date", shift=1, unit=PeriodUnit.MONTH, output="pct_change"),
     ], None),
+    Shown("행마다 되풀이되는 값을 뺌", "product_revenue", [
+        Minus(type="minus", metric="freight_amount", split_by={"purchase_date": None}),
+    ], "product_revenue"),
+    Shown("COUNT를 나눔", "order_item_count", [Divide(type="divide", metric="customer_count")], "order_item_count"),
+    Shown("하루 평균", "product_revenue", [], "product_revenue",
+          Each(id="purchase_date", grain=Grain.DAY, stat="avg")),
+    Shown("하루 중앙값", "product_revenue", [], "product_revenue",
+          Each(id="purchase_date", grain=Grain.DAY, stat="median")),
+    Shown("비우는 running_total에서 AVG를 뺌", "product_revenue", [
+        RunningTotal(type="running_total", along="purchase_date"), *minus("average_review_score"),
+    ], None),
 ]
 
 
 @pytest.mark.parametrize("case", SHOWN, ids=lambda case: case.label)
 def test_shown_totals_need_addable_metrics(case: Shown) -> None:
     ir = IR(
-        metrics=[MetricRef(id=case.metric, calc=case.calc)],
+        metrics=[MetricRef(id=case.metric, calc=case.calc, each=case.each)],
         dimensions=[DimensionRef(id="purchase_date", grain=Grain.MONTH)],
+        filters=[TimeRangeFilter(kind="time_range", dimension="purchase_date", start=START, end=END)],
         totals="shown",
     )
     problems = list(ir_calc_problems(ir, ONTOLOGY))

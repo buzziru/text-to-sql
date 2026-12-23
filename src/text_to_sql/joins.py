@@ -8,8 +8,9 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 
 from text_to_sql.ir import (
+    Dimension,
     DimensionFilter,
-    DimensionRef,
+    EntityDimension,
     Filter,
     MetricFilter,
     Op,
@@ -100,7 +101,7 @@ def base_metrics(metric: str, ontology: Ontology) -> list[str]:
 
 def plan_joins(
     metric: str,
-    dimensions: Iterable[DimensionRef],
+    dimensions: Iterable[Dimension],
     filters: Iterable[Filter],
     ontology: Ontology,
     per: str | None = None,
@@ -108,7 +109,8 @@ def plan_joins(
 ) -> JoinPlan | Rejection:
     """비율이 아닌 지표 하나의 조인 계획을 만든다. 지표의 `default_filters`도 필터로 넣는다.
 
-    `per`는 지표를 개체마다 집계할 때(`MetricFilter`) 그 개체의 개념이다.
+    `dimensions`와 `filters`는 그 지표에 걸리는 것이다(`Measure.split`으로 바꾼 차원, IR과 지표의 조건).
+    `per`는 지표를 개체마다 집계할 때(`MetricFilter`, `EntityDimension`) 그 개체의 개념이다.
     `params`는 지표가 받는 파라미터의 값이고, 그 파라미터를 받는 `default_filters`에 넘긴다.
     """
     item = ontology.metrics[metric]
@@ -261,7 +263,9 @@ def _source_nodes(dimension: str, ontology: Ontology) -> list[Node]:
     return [Node(source["concept"], _attribute_source(source["concept"], source["attribute"], ontology)["table"])]
 
 
-def _dimension_nodes(ref: DimensionRef, ontology: Ontology) -> list[Node]:
+def _dimension_nodes(ref: Dimension, ontology: Ontology) -> list[Node]:
+    if isinstance(ref, EntityDimension):
+        return [_identity_node(ref.per, ontology)]
     ids = [ref.id] if ref.elapsed is None else [ref.elapsed.start, ref.elapsed.end]
     return [node for dimension in ids if dimension is not None for node in _source_nodes(dimension, ontology)]
 

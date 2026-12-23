@@ -4,6 +4,10 @@
 나눌 수 있는지, 차원이 그 grain을 허용하는지는 3단계의 검증기가 온톨로지와
 대조해 본다. 이 스키마가 다룰 질문 형태와 예시 IR은 `docs/ir_questions.md`에 있다.
 
+거절은 뜻이 정해지지 않는 IR과 어떤 질문에도 맞는 답이 되지 않는 IR(늘 비거나 늘 같은 값)에만 한다. 이
+검사는 질문을 보지 못하므로, 뜻이 분명하지만 잘못 쓰기 쉬운 IR과 적는 방식만 다른 IR은 거절하지 않고 설명으로
+안내한다.
+
 참조 이름(ref): 지표와 차원은 `name`이 있으면 그 값으로, 없으면 `id`로 서로를
 가리킨다(`order_by.by`, `limit.per`, `having.dimension`, `calc.within`, `calc.along`). 한 IR 안에서
 참조 이름은 겹치지 않아야 한다. 같은 차원을 grain만 바꿔 두 번 쓰거나 `dimensions`에
@@ -12,6 +16,7 @@
 
 from __future__ import annotations
 
+import math
 from datetime import date
 from enum import StrEnum
 from itertools import pairwise
@@ -45,6 +50,16 @@ class Grain(StrEnum):
 TRUNCATING_GRAINS = frozenset(
     {Grain.DAY, Grain.WEEK, Grain.MONTH, Grain.QUARTER, Grain.YEAR}
 )
+
+COARSER_GRAINS = {
+    Grain.DAY: frozenset(
+        {Grain.WEEK, Grain.MONTH, Grain.QUARTER, Grain.YEAR, Grain.DAY_OF_WEEK, Grain.MONTH_OF_YEAR}
+    ),
+    Grain.WEEK: frozenset[Grain](),
+    Grain.MONTH: frozenset({Grain.QUARTER, Grain.YEAR, Grain.MONTH_OF_YEAR}),
+    Grain.QUARTER: frozenset({Grain.YEAR}),
+    Grain.YEAR: frozenset[Grain](),
+}
 
 
 class PeriodUnit(StrEnum):
@@ -104,6 +119,11 @@ def check_value(op: Op, value: Scalar | list[Scalar] | None) -> None:
         raise ValueError(f"{op}의 value는 값 하나다")
 
 
+def check_bins(bins: list[float]) -> None:
+    if not bins or any(a >= b for a, b in pairwise(bins)):
+        raise ValueError("bins는 비어 있지 않은 오름차순 경계 목록이다")
+
+
 class Elapsed(_Model):
     """두 시간 차원 사이에 흐른 기간을 `unit` 단위의 정수로 센 값.
 
@@ -143,8 +163,7 @@ class DimensionRef(_Model):
         if self.bins is not None:
             if self.grain is not None:
                 raise ValueError("grain과 bins를 함께 쓰지 않는다")
-            if not self.bins or any(a >= b for a, b in pairwise(self.bins)):
-                raise ValueError("bins는 비어 있지 않은 오름차순 경계 목록이다")
+            check_bins(self.bins)
         return self
 
     @property
@@ -218,8 +237,7 @@ class SegmentFilter(_Model):
 class Subtrahend(_Model):
     """앞에 적은 지표에서 뺄 다른 지표.
 
-    두 지표를 따로 집계한 뒤 뺀다. `absolute`이면 차이의 절댓값이다. 값이 없는 개수 지표는 0으로 채워 빼고,
-    그 밖의 지표는 한쪽 값이 없으면 차이도 비운다.
+    두 지표를 따로 집계한 뒤 뺀다. `absolute`이면 차이의 절댓값이다.
     """
 
     metric: str
@@ -229,6 +247,9 @@ class Subtrahend(_Model):
 
 class MetricFilter(_Model):
     """개체마다 지표를 집계해 조건을 만족하는 개체만 남긴다.
+
+    집계할 행이 없는 개체의 개수 지표는 0이고, 그 밖의 지표는 비어 조건을 만족하지 않는다. 6~8월에
+    주문이 없는 판매자는 `filters`에 6~8월을 두고 order_count = 0으로 적는다.
 
     "2018년에 두 번 이상 주문한 고객"은 per customer, metric order_count, >= 2이고 `filters`에
     2018년 범위를 둔다. `filters`는 이 개체별 집계에만 걸리고, 바깥 IR의 filters는 여기에
@@ -253,6 +274,7 @@ class MetricFilter(_Model):
         if self.op not in COMPARISON_OPS:
             raise ValueError("지표 조건에는 비교 연산자와 between만 쓴다")
         check_value(self.op, self.value)
+        check_conflict(self.filters)
         return self
 
 
@@ -263,11 +285,199 @@ Filter = Annotated[
 MetricFilter.model_rebuild()
 
 
+type Bound = tuple[float, int]
+
+UNBOUNDED: tuple[Bound, Bound] = ((-math.inf, 0), (math.inf, 0))
+
+
+def number_range(op: Op, value: Scalar | list[Scalar]) -> tuple[Bound, Bound]:
+    """크기 비교를 만족하는 수의 하한과 상한. 둘째 값은 경계를 뺀 하한이면 1, 뺀 상한이면 -1이다."""
+    numbers = [v for v in (value if isinstance(value, list) else [value]) if isinstance(v, (int, float))]
+    low, high = UNBOUNDED
+    if not numbers:
+        return low, high
+    if op in (Op.GT, Op.GTE):
+        low = (numbers[0], int(op == Op.GT))
+    elif op in (Op.LT, Op.LTE):
+        high = (numbers[0], -int(op == Op.LT))
+    elif op == Op.BETWEEN:
+        low, high = (numbers[0], 0), (numbers[1], 0)
+    return low, high
+
+
+def check_conflict(filters: list[Filter]) -> None:
+    """한 차원에 함께 만족할 수 없는 값이나 겹치지 않는 범위를 건 조건을 거절한다.
+
+    조건은 한 행이 모두 만족해야 하므로 카테고리가 A이면서 B인 행은 없고, 결과는 늘 비거나 0이다. 한
+    주문에 A와 B가 모두 있거나 한 고객이 두 기간에 모두 샀다는 뜻이면 값이나 기간마다 `MetricFilter`를
+    하나씩 둔다. 기준일을 모르므로 `last`는 비교하지 않고, 문자열의 크기 순서는 DB가 정하므로 크기 비교는
+    수만 본다. 빈 값 조건과 문자열은 함께 만족할 수 있다. 빈 값을 온톨로지의 `null_label`로 보기 때문이다.
+    """
+    allowed: dict[str, set[Scalar]] = {}
+    excluded: dict[str, set[Scalar]] = {}
+    bounds: dict[str, tuple[Bound, Bound]] = {}
+    null_ops: dict[str, set[Op]] = {}
+    ranges: dict[str, tuple[date, date]] = {}
+    for f in filters:
+        if isinstance(f, TimeRangeFilter):
+            start, end = ranges.get(f.dimension, (date.min, date.max))
+            start, end = max(start, f.start or date.min), min(end, f.end or date.max)
+            if start >= end:
+                raise ValueError(
+                    f"겹치지 않는 날짜 범위를 함께 걸었다: {f.dimension}. "
+                    "한 개체가 두 기간에 모두 있다는 뜻이면 기간마다 개체별 지표 조건을 둔다"
+                )
+            ranges[f.dimension] = (start, end)
+        if not isinstance(f, DimensionFilter):
+            continue
+        key = f.dimension.model_dump_json(exclude={"name"})
+        if f.value is None:
+            null_ops.setdefault(key, set()).add(f.op)
+            continue
+        values = set(f.value) if isinstance(f.value, list) else {f.value}
+        if f.op in (Op.EQ, Op.IN):
+            allowed[key] = allowed.get(key, values) & values
+        elif f.op in (Op.NE, Op.NOT_IN):
+            excluded.setdefault(key, set()).update(values)
+        else:
+            low, high = bounds.get(key, UNBOUNDED)
+            new_low, new_high = number_range(f.op, f.value)
+            bounds[key] = (max(low, new_low), min(high, new_high))
+    for key in allowed.keys() | bounds.keys() | null_ops.keys():
+        low, high = bounds.get(key, UNBOUNDED)
+        nulls = null_ops.get(key, set())
+        left = allowed.get(key, set()) - excluded.get(key, set())
+        if (
+            low > high
+            or len(nulls) > 1
+            or (Op.IS_NULL in nulls and key in bounds)
+            or (Op.IS_NULL in nulls and key in allowed and not any(isinstance(v, str) for v in left))
+            or (key in allowed and not any(isinstance(v, str) or low <= (v, 0) <= high for v in left))
+        ):
+            raise ValueError(
+                f"한 행이 함께 만족할 수 없는 조건이다: {key}. "
+                "한 개체에 두 값이 모두 있다는 뜻이면 값마다 개체별 지표 조건을 둔다"
+            )
+
+
+def dimension_contents(dimensions: list[Dimension]) -> list[str]:
+    return [d.model_dump_json(exclude={"name"}) for d in dimensions]
+
+
+def check_distinct(dimensions: list[Dimension]) -> None:
+    """이름만 다른 같은 차원을 거절한다. 두 열이 늘 같은 값이라 서로 다른 행의 짝이 되지 않는다."""
+    contents = dimension_contents(dimensions)
+    repeated = [d.ref for d, content in zip(dimensions, contents, strict=True) if contents.count(content) > 1]
+    if repeated:
+        raise ValueError(f"내용이 같은 차원이 두 번 있다: {repeated}. 한 개체 안의 짝은 IR로 적지 못한다")
+
+
+class EntityDimension(_Model):
+    """개체마다 지표를 집계한 값으로 결과를 나누는 차원.
+
+    주문의 판매자 수별 배송 일수는 per order, metric seller_count다. `filters`는 `MetricFilter`처럼
+    이 개체별 집계에만 걸리고, 바깥 IR의 `filters`는 여기에 걸리지 않는다. 집계할 행이 없는 개체의
+    값은 `MetricFilter`와 같다. 다만 `top_percent`와 `ntile`에서는 개수 지표도 그 개체를 순위에서 빼고 "값
+    없음"으로 남긴다. 개체 속성이 온톨로지 차원으로 있으면 `DimensionRef`를 쓴다.
+
+    `bins`는 `DimensionRef`처럼 값을 구간으로 묶는다. `top_percent`는 값이 큰 개체부터 그 비율까지면
+    참, 나머지면 거짓이다. 집계할 행이 있는 개체 수에 비율을 곱해 올림한 수만큼 고르고, 값이 같으면
+    식별자 순서로 고른다. `ntile`은 값이 큰 개체부터 개체 수가 같은 n개
+    등급으로 나눈 번호이고 1이 가장 크다. 개체 수가 나누어떨어지지 않으면 앞 등급부터 하나씩 더 넣고, 값이
+    같으면 식별자 순서로 나눈다. 셋은 함께 쓰지 않고, 셋 다 없으면 값
+    그대로 나눈다.
+    개체를 고르기만 할 때는 `MetricFilter`를 쓴다. `filters`에는 `MetricFilter`를 쓰지 않는다. 지표로 고른 개체
+    안에서 다시 순위를 매기는 두 단계의 집계는 아직 다루지 않는다.
+    """
+
+    metric: str
+    params: Params = {}
+    per: str
+    filters: list[Filter] = []
+    bins: list[float] | None = None
+    top_percent: float | None = Field(default=None, gt=0, lt=100)
+    ntile: int | None = Field(default=None, ge=2)
+    name: str
+
+    @model_validator(mode="after")
+    def _check(self) -> Self:
+        if self.bins is not None:
+            if self.top_percent is not None:
+                raise ValueError("bins와 top_percent를 함께 쓰지 않는다")
+            check_bins(self.bins)
+        if self.ntile is not None and (self.bins is not None or self.top_percent is not None):
+            raise ValueError("ntile은 bins, top_percent와 함께 쓰지 않는다")
+        if any(isinstance(f, MetricFilter) for f in self.filters):
+            raise ValueError("개체별 집계 차원의 filters에는 개체별 지표 조건을 쓰지 않는다")
+        check_conflict(self.filters)
+        return self
+
+    @property
+    def ref(self) -> str:
+        return self.name
+
+
+Dimension = DimensionRef | EntityDimension
+
+
+class Each(_Model):
+    """지표를 시간 차원의 기간마다 집계한 뒤 그 값들을 `stat`으로 다시 집계한다.
+
+    월평균 매출은 grain month, stat avg다. 시간 범위에 걸친 기간을 모두 세고, 집계할 행이 없는 기간의
+    개수와 합 지표는 0이다. 그 밖의 지표는 그 기간을 뺀다. `skip_empty`이면 개수와 합 지표도 집계할 행이
+    없는 기간을 뺀다(판매가 있던 달만 센 월평균). 결과를 같은 시간 차원의 더 큰 단위로 나눴으면
+    행마다 거기에 드는 기간만 센다(연도별 월평균, 요일별 하루 평균). 같은 시간 차원에 다른 조건을 걸었으면
+    그 조건을 만족하는 날이 하루라도 있는 기간만 센다(평일 조건이면 하루 평균은 평일만, 월평균은 모든 달).
+    기간이 통째로 들지 않는 단위로는 나누지 않는다(월평균을 날짜별로, 주평균을 월별로).
+    그 시간 차원에는 시작과 끝이 있는 범위가 IR이나 지표의 `filters`에 있어야 한다.
+    """
+
+    id: str
+    grain: Literal[Grain.DAY, Grain.WEEK, Grain.MONTH, Grain.QUARTER, Grain.YEAR]
+    stat: Literal["avg", "median", "min", "max"]
+    skip_empty: bool = False
+
+
+class Measure(_Model):
+    """지표 하나를 집계하는 조건. 지표마다 따로 집계해 결과의 차원값으로 결합한다.
+
+    `filters`는 IR의 `filters`에 더해 이 지표에만 건다(전체 리뷰 수 옆의 1~2점 리뷰 수). 모든 지표에
+    거는 조건은 IR의 `filters`에 적는다. `Having`까지 좁히지 않으려는 조건은 지표마다 적는다.
+
+    `split_by`는 이 지표만 결과의 차원과 다른 차원으로 나눈다. 키는 `dimensions`의 참조 이름이고 값은
+    대신 쓸 차원의 id다. `{"customer_state": "seller_state"}`이면 고객 주로 나눈 행에 판매자 주로 나눈
+    값을 놓는다. `grain`과 `bins`는 결과의 차원을 따른다. 값이 `null`이면 그 차원으로 나누지 않은 값을
+    모든 행에 놓는다(주별 비율 옆의 전국 비율). IR의 `filters`는 달리 나눈 지표에도 그대로 걸린다. 고객
+    주를 SP로 좁히면 판매자 주로 나눈 값도 SP 고객의 주문만 세고, 나누지 않은 비율도 전국이 아니라 SP의 비율이
+    된다. 결과 행만 고르려면 `DimensionHaving`을, 한 지표만 좁히려면 그 지표의 `filters`를 쓴다.
+
+    결합할 때 어느 한 지표에만 있는 차원값도 행으로 남긴다. 값이 없는 개수와 합 지표는 0으로 채우고, 그
+    밖의 지표는 비운다. `null`로 나누지 않은 지표는 행을 더하지 않는다.
+    """
+
+    params: Params = {}
+    filters: list[Filter] = []
+    split_by: dict[str, str | None] = {}
+    each: Each | None = None
+
+    def split(self, dimensions: list[Dimension]) -> list[Dimension]:
+        """결과의 차원을 이 지표가 실제로 나누는 차원으로 바꾼다."""
+        result: list[Dimension] = []
+        for dimension in dimensions:
+            if dimension.ref not in self.split_by:
+                result.append(dimension)
+                continue
+            target = self.split_by[dimension.ref]
+            if target is not None:
+                result.append(dimension.model_copy(update={"id": target, "name": dimension.ref}))
+        return result
+
+
 class Share(_Model):
     """지표 값을 더 넓은 묶음의 같은 지표 값으로 나눈 비율.
 
     분모는 `within`에 적은 차원으로만 나눠 지표를 다시 집계한 값이다. `within`이 비어 있으면
-    전체다. 분모에도 IR의 `filters`가 걸리고, `having`과 `limit`은 걸리지 않는다. 고객 수처럼
+    전체다. 분모에도 IR의 `filters`와 그 지표의 `filters`가 걸리고, `having`과 `limit`은 걸리지 않는다. 고객 수처럼
     겹쳐 세지 않는 지표도 분모를 다시 세므로, 주(state)별 비중의 합은 100%를 넘을 수 있다.
     코호트 리텐션은 within에 코호트 차원을 두어 코호트 크기로 나눈다.
     """
@@ -279,8 +489,8 @@ class Share(_Model):
 class RunningTotal(_Model):
     """`along` 차원의 순서로 앞 행까지 더한 누적값. 나머지 차원마다 따로 누적한다.
 
-    `along`은 시간 차원, `elapsed`, 수치 차원(판매자 매출 십분위) 가운데 하나고, 값이 작은 행부터
-    더한다. 값이 없는 행은 마지막에 더한다.
+    `along`은 시간 차원(시간대, 요일 같은 단위도 된다), `elapsed`, 수치 차원(판매자 매출 십분위), `top_percent`가 아닌
+    `EntityDimension` 가운데 하나고, 값이 작은 행부터 더한다. 값이 없는 행은 마지막에 더한다.
     """
 
     type: Literal["running_total"]
@@ -304,8 +514,11 @@ class Change(_Model):
     """`time_dimension`의 시간을 `shift` `unit`만큼 앞당겨 같은 지표를 다시 잰 값과 비교한다.
 
     결과를 그 시간 차원으로 나눴으면 행마다 비교하고(월별 매출의 전월 대비), 나누지 않았으면
-    그 차원에 걸린 범위를 통째로 앞당긴다(올해 1~8월과 작년 1~8월). 이때 범위에는 시작과 끝이 모두 있어야
-    한다. 비교 기간의 값은 IR의 시간 범위 밖에 있어도 가져온다. 시간 차원으로 나눴으면 `unit`은 앞당긴 시점이 그 grain의
+    그 차원에 걸린 범위(IR이나 지표의 `filters`)를 통째로 앞당긴다(올해 1~8월과 작년 1~8월). 이때 범위에는
+    시작과 끝이 모두 있어야 한다. 이 경우 비교 기간에만 있는 차원값도 행으로 남긴다(8월에 판매가 없어진
+    판매자의 7월 대비 매출). 지표마다 기간을 `filters`로 나눠 적지 않고 이 계산을 쓴다.
+
+    비교 기간의 값은 IR의 시간 범위 밖에 있어도 가져온다. 시간 차원으로 나눴으면 `unit`은 앞당긴 시점이 그 grain의
     시작 시점이 되는 단위만 쓴다(월별 결과에 day나 week는 쓰지 않는다).
     """
 
@@ -316,27 +529,49 @@ class Change(_Model):
     output: Literal["previous", "difference", "pct_change"]
 
 
-class Minus(Subtrahend):
+class Minus(Measure):
     """같은 결과 행에서 다른 지표를 뺀다. 앞에 계산이 있으면 두 지표에 모두 그 계산을 한 뒤 뺀다.
 
-    상품 매출 구성비와 배송비 구성비의 차이는 `share` 뒤에 `minus`를 둔다.
+    `absolute`이면 차이의 절댓값이다. 한쪽 값이 비면 차이도 비운다. `filters`, `split_by`, `each`는 뺄
+    지표에만 걸리고, 앞에 적은 지표의 것은 뺄 지표에 걸리지 않는다. 상품 매출 구성비와 배송비 구성비의 차이는
+    `share` 뒤에 `minus`를 둔다.
     """
 
     type: Literal["minus"]
+    metric: str
+    absolute: bool = False
+
+
+class Divide(Measure):
+    """같은 결과 행에서 다른 지표로 나눈다. 나눌 값이 0이거나 한쪽 값이 비면 결과도 비운다.
+
+    `filters`, `split_by`, `each`는 `Minus`처럼 나눌 지표에만 걸린다(그날 판매 수를 앞 기간의
+    하루 평균으로 나눔). 두 지표의 `filters`와 `split_by`가
+    같고 온톨로지에 그 비율 지표가 있으면 그 지표를 쓴다.
+    같은 지표를 더 넓은 묶음의 값으로 나눌 때는 `share`를 쓴다.
+    """
+
+    type: Literal["divide"]
+    metric: str
 
 
 Calc = Annotated[
-    Share | RunningTotal | MovingAverage | Change | Minus, Field(discriminator="type")
+    Share | RunningTotal | MovingAverage | Change | Minus | Divide, Field(discriminator="type")
 ]
 
-CALC_CHAINS = frozenset({(Share, RunningTotal), (Share, Change), (Share, Minus)})
+CALC_CHAINS = frozenset(
+    {(Share, RunningTotal), (Share, Change), (Share, Minus), (RunningTotal, Minus)}
+)
 
 
-class MetricRef(_Model):
+class MetricRef(Measure):
     """결과의 지표 열 하나. `calc`가 있으면 지표 값 대신 그 계산 결과가 열이 된다.
 
-    `calc`는 적은 순서대로 앞 계산의 결과에 다음 계산을 한다. 둘을 이을 때는 `share`를 먼저 두고
-    `running_total`, `change`, `minus` 가운데 하나를 잇는다. `share` 뒤의 `change`는 비교 기간에서도
+    `each`가 있으면 기간마다 다시 집계한 값에 `calc`를 한다.
+
+    `calc`는 적은 순서대로 앞 계산의 결과에 다음 계산을 한다. 둘을 이을 때는 `share` 뒤에
+    `running_total`, `change`, `minus` 가운데 하나를 두거나, `running_total` 뒤에 `minus`를 둔다.
+    `share` 뒤의 `change`는 비교 기간에서도
     비중을 구한 뒤 비교한다. 분모의 기간은 시간 범위를 통째로 앞당길 때와 `within`에 그 시간 차원이 있을 때
     함께 앞당긴다. 결과를 그 시간 차원으로 나누고 `within`에 넣지 않았으면 분모는 원래 범위의 전체 그대로다.
 
@@ -345,7 +580,6 @@ class MetricRef(_Model):
     """
 
     id: str
-    params: Params = {}
     calc: list[Calc] = []
     name: str | None = None
 
@@ -357,11 +591,31 @@ class MetricRef(_Model):
 class Having(_Model):
     """결과 행마다 집계한 지표에 거는 조건(SQL의 HAVING). 결과에 없는 지표도 쓸 수 있다.
 
-    `calc`를 하기 전의 지표 값과 비교하고, 행은 `calc`를 마친 뒤에 거른다.
+    `calc`를 하기 전의 지표 값과 비교하고, 행은 `calc`를 마친 뒤에 거른다. IR의 `filters`만 걸리고 지표
+    열의 `filters`는 걸리지 않는다.
     """
 
     metric: str
     params: Params = {}
+    op: Op
+    value: Scalar | list[Scalar]
+
+    @model_validator(mode="after")
+    def _check(self) -> Self:
+        if self.op not in COMPARISON_OPS:
+            raise ValueError("having에는 비교 연산자와 between만 쓴다")
+        check_value(self.op, self.value)
+        return self
+
+
+class ColumnHaving(_Model):
+    """결과 행마다 지표 열의 값에 거는 조건. `column`은 `metrics`의 참조 이름이다.
+
+    `calc`, `filters`, `split_by`, `each`를 모두 마친 값과 비교한다(전월보다 30% 넘게 준 판매자). 이
+    가운데 아무것도 없는 열은 `Having`으로 적는다.
+    """
+
+    column: str
     op: Op
     value: Scalar | list[Scalar]
 
@@ -411,16 +665,17 @@ class IR(_Model):
     """질문 하나를 적은 IR.
 
     `totals`는 결과 끝에 합계 행 하나를 더한다. `all`은 행 값을 더하지 않고 `filters`만 건 전체로
-    지표를 다시 집계한다. 이때 `share`는 1이다. `shown`은 `having`과 `limit`을 거쳐 결과에 남은 행의
+    지표를 다시 집계한다. 지표의 `filters`와 `each`는 그대로 걸고, `split_by`는 나눌 차원이 없어 쓰지 않는다.
+    이때 `share`는 1이다. `shown`은 `having`과 `limit`을 거쳐 결과에 남은 행의
     값을 더한다(상위 10곳의 합계). 여러 행에서 센 고객은 그만큼 더해지므로 합이 실제 고객 수보다 클 수
     있다. 두 방식 모두 `running_total`, `moving_average`, `change`를 붙인 지표는 비운다. 비우지 않는
-    평균, 중앙값, 비율 지표가 있으면 `shown`을 쓰지 않는다.
+    평균, 중앙값, 비율 지표나 `each`, `divide`, 값이 `null`인 `split_by`가 있으면 `shown`을 쓰지 않는다.
     """
 
     metrics: list[MetricRef] = Field(min_length=1)
-    dimensions: list[DimensionRef] = []
+    dimensions: list[Dimension] = []
     filters: list[Filter] = []
-    having: list[Having | DimensionHaving] = []
+    having: list[Having | ColumnHaving | DimensionHaving] = []
     order_by: list[OrderBy] = []
     limit: Limit | None = None
     totals: Literal["all", "shown"] | None = None
@@ -433,6 +688,9 @@ class IR(_Model):
         if duplicated:
             raise ValueError(f"참조 이름이 겹친다: {sorted(duplicated)}. name을 붙인다")
 
+        check_distinct(self.dimensions)
+        check_conflict(self.filters)
+
         dimensions = dict(zip(dimension_refs, self.dimensions, strict=True))
         order_refs = [order.by for order in self.order_by]
         if len(order_refs) != len(set(order_refs)):
@@ -442,10 +700,17 @@ class IR(_Model):
                 raise ValueError(f"order_by.by '{order.by}'가 지표나 차원의 참조 이름이 아니다")
         for metric in self.metrics:
             if len(metric.calc) > 1 and tuple(map(type, metric.calc)) not in CALC_CHAINS:
-                raise ValueError("calc는 하나만 쓰거나, share 뒤에 running_total, change, minus 가운데 하나를 잇는다")
+                raise ValueError(
+                    "calc는 하나만 쓰거나, share 뒤에 running_total, change, minus 가운데 하나를 잇거나, "
+                    "running_total 뒤에 minus를 잇는다"
+                )
+            self._check_split(metric, dimensions)
             for calc in metric.calc:
-                self._check_calc(calc, dimensions)
+                self._check_calc(calc, metric, dimensions)
+        self._check_measures()
         for having in self.having:
+            if isinstance(having, ColumnHaving):
+                self._check_column_having(having)
             if isinstance(having, DimensionHaving):
                 if having.dimension not in dimensions:
                     raise ValueError(f"having.dimension '{having.dimension}'이 IR의 차원이 아니다")
@@ -462,8 +727,53 @@ class IR(_Model):
         return self
 
     @staticmethod
+    def _check_split(measure: Measure, dimensions: dict[str, Dimension]) -> None:
+        for ref, target in measure.split_by.items():
+            dimension = dimensions.get(ref)
+            if dimension is None:
+                raise ValueError(f"split_by의 '{ref}'가 IR의 차원이 아니다")
+            if target is None:
+                continue
+            if not isinstance(dimension, DimensionRef) or dimension.id is None:
+                raise ValueError(f"split_by의 '{ref}'는 온톨로지 차원이 아니라 다른 차원으로 바꾸지 못한다")
+
+    def _check_measures(self) -> None:
+        """결과 행을 만들 지표가 있는지, `each`를 쓸 수 있는지, 조건이 서로 어긋나지 않는지 본다."""
+        if self.dimensions and all(None in metric.split_by.values() for metric in self.metrics):
+            raise ValueError("결과의 모든 차원으로 나누는 지표가 하나는 있어야 한다")
+        operands = [calc for metric in self.metrics for calc in metric.calc if isinstance(calc, (Minus, Divide))]
+        for measure in (*self.metrics, *operands):
+            check_distinct(measure.split(self.dimensions))
+            check_conflict([*self.filters, *measure.filters])
+            if measure.each is not None:
+                self._check_each(measure.each, measure)
+
+    def _check_each(self, each: Each, metric: Measure) -> None:
+        if not self._has_closed_range(each.id, metric):
+            raise ValueError(f"each의 '{each.id}'에 시작과 끝이 있는 시간 범위가 없어 셀 기간이 정해지지 않는다")
+        for dimension in metric.split(self.dimensions):
+            if not isinstance(dimension, DimensionRef):
+                continue
+            if dimension.elapsed is not None and each.id in (dimension.elapsed.start, dimension.elapsed.end):
+                raise ValueError(f"each의 '{each.id}'로 잰 경과 기간으로는 결과를 나누지 못한다")
+            if dimension.id == each.id and dimension.grain not in {each.grain, *COARSER_GRAINS[each.grain]}:
+                raise ValueError(f"each의 {each.grain} 기간이 통째로 들지 않는 단위로 나눈 결과다: {dimension.ref}")
+
+    def _has_closed_range(self, dimension: str, metric: Measure) -> bool:
+        return any(
+            isinstance(f, TimeRangeFilter)
+            and f.dimension == dimension
+            and (f.last is not None or (f.start is not None and f.end is not None))
+            for f in [*self.filters, *metric.filters]
+        )
+
+    def _check_column_having(self, having: ColumnHaving) -> None:
+        if having.column not in {m.ref for m in self.metrics}:
+            raise ValueError(f"having.column '{having.column}'이 IR의 지표가 아니다")
+
+    @staticmethod
     def _check_partition(
-        partition: list[str], dimensions: dict[str, DimensionRef], field: str
+        partition: list[str], dimensions: dict[str, Dimension], field: str
     ) -> None:
         if len(partition) != len(set(partition)):
             raise ValueError(f"{field}에 같은 이름이 두 번 있다")
@@ -473,8 +783,11 @@ class IR(_Model):
         if set(partition) >= dimensions.keys():
             raise ValueError(f"{field}에는 IR의 차원 가운데 일부만 적는다")
 
-    def _check_change(self, change: Change) -> None:
-        grouped = [d for d in self.dimensions if d.id == change.time_dimension]
+    def _check_change(self, change: Change, metric: MetricRef) -> None:
+        grouped = [
+            d for d in metric.split(self.dimensions)
+            if isinstance(d, DimensionRef) and d.id == change.time_dimension
+        ]
         if len(grouped) > 1:
             raise ValueError("change.time_dimension이 dimensions에 두 번 있어 비교할 행이 정해지지 않는다")
         if grouped:
@@ -486,27 +799,41 @@ class IR(_Model):
                     f"{grain} grain으로 나눈 결과는 {change.unit} 단위로 앞당겨 비교하지 못한다"
                 )
             return
-        ranged = any(
-            isinstance(f, TimeRangeFilter)
-            and f.dimension == change.time_dimension
-            and (f.last is not None or (f.start is not None and f.end is not None))
-            for f in self.filters
-        )
-        if not ranged:
+        if not self._has_closed_range(change.time_dimension, metric):
             raise ValueError(
                 "change.time_dimension이 dimensions에도, 시작과 끝이 있는 시간 범위에도 없어 앞당길 기간이 없다"
             )
 
-    def _check_calc(self, calc: Calc, dimensions: dict[str, DimensionRef]) -> None:
+    def _check_calc(self, calc: Calc, metric: MetricRef, dimensions: dict[str, Dimension]) -> None:
+        undivided = {ref for ref, target in metric.split_by.items() if target is None}
+        if (isinstance(calc, Share) and undivided) or (
+            isinstance(calc, (RunningTotal, MovingAverage)) and calc.along in undivided
+        ):
+            raise ValueError(f"split_by로 나누지 않은 차원이 있는 지표에는 {calc.type}을 쓰지 않는다")
         if isinstance(calc, Share):
             self._check_partition(calc.within, dimensions, "share.within")
         elif isinstance(calc, Change):
-            self._check_change(calc)
-        elif isinstance(calc, (RunningTotal, MovingAverage)):
+            self._check_change(calc, metric)
+        elif isinstance(calc, (Minus, Divide)):
+            self._check_split(calc, dimensions)
+            if len(metric.calc) > 1 and None in calc.split_by.values():
+                raise ValueError("다른 계산 뒤에 뺄 지표는 결과의 모든 차원으로 나눈다")
+            same_rows = dimension_contents(calc.split(self.dimensions)) == dimension_contents(
+                metric.split(self.dimensions)
+            )
+            if same_rows and (calc.metric, calc.params, calc.filters, calc.each) == (
+                metric.id, metric.params, metric.filters, metric.each
+            ):
+                raise ValueError(f"같은 지표를 같은 조건으로 {calc.type}하면 늘 같은 값이다")
+        else:
             along = dimensions.get(calc.along)
             if along is None:
                 raise ValueError(f"{calc.type}.along '{calc.along}'가 IR의 차원이 아니다")
-            if isinstance(calc, RunningTotal) and along.grain is None:
+            if isinstance(along, EntityDimension):
+                if isinstance(calc, MovingAverage) or along.top_percent is not None:
+                    raise ValueError(f"{calc.type}.along에 쓸 수 없는 차원이다: {calc.along}")
+                return
+            if isinstance(calc, RunningTotal):
                 return
             if along.elapsed is None and along.grain not in TRUNCATING_GRAINS:
                 raise ValueError(f"{calc.type}.along에 쓸 수 없는 차원이다: {calc.along}")

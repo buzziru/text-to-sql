@@ -96,3 +96,13 @@ attributes:
       table: gold.fact_order_items
       column: shipped_within_state
     data_type: boolean
+
+  - id: distance_km
+    name: Distance (km)
+    description: >
+      상품을 산 고객과 판매자 사이의 거리(km). 두 우편번호 앞자리의 대표 좌표 사이를 지표면을 따라 잰 최단 거리라 실제 배송 경로의 길이와 다르다.
+      대표 좌표가 없는 우편번호가 끼면 값이 없다.
+    source:
+      table: gold.fact_order_items
+      column: distance_km
+    data_type: number
