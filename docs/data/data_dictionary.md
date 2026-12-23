@@ -198,11 +198,11 @@ NULL은 비교할 값이 없다는 뜻이다. 시각 비교는 한쪽 시각이 
 | `customer_unique_id` | VARCHAR | | 실제 고객 식별자 |
 | `customer_state` | VARCHAR | | 배송지 주 |
 | `customer_city` | VARCHAR | | 배송지 도시(정규화하고 교정한 이름) |
-| `order_purchase_timestamp` | TIMESTAMP | | 주문한 시각 |
-| `order_approved_at` | TIMESTAMP | 있음 | 결제가 승인된 시각 |
-| `order_delivered_carrier_date` | TIMESTAMP | 있음 | 배송업체에 넘긴 시각. 승인보다 빠른 주문이 있다 |
-| `order_delivered_customer_date` | TIMESTAMP | 있음 | 고객에게 배송된 시각. 판매자가 여럿인 주문은 먼저 도착한 상품의 시각일 수 있다. 배송 완료인데 값이 없는 주문이 8건 있다 |
-| `order_estimated_delivery_date` | TIMESTAMP | | 배송 예정일 |
+| `purchased_at` | TIMESTAMP | | 주문한 시각 |
+| `approved_at` | TIMESTAMP | 있음 | 결제가 승인된 시각 |
+| `handed_to_carrier_at` | TIMESTAMP | 있음 | 배송업체에 넘긴 시각. 승인보다 빠른 주문이 있다 |
+| `delivered_at` | TIMESTAMP | 있음 | 고객에게 배송된 시각. 판매자가 여럿인 주문은 먼저 도착한 상품의 시각일 수 있다. 배송 완료인데 값이 없는 주문이 8건 있다 |
+| `estimated_delivery_date` | DATE | | 배송 예정일 |
 | `product_amount` | DECIMAL(38,2) | 있음 | 상품 가격의 합 |
 | `freight_amount` | DECIMAL(38,2) | 있음 | 배송비의 합 |
 | `order_total_amount` | DECIMAL(38,2) | 있음 | 상품 가격과 배송비의 합. 결제 금액과 다를 수 있다 |

@@ -7,7 +7,7 @@ seller_items AS (
     SELECT
         i.seller_id,
         p.start_date,
-        DATE_TRUNC('month', f.order_purchase_timestamp)::DATE AS order_month
+        DATE_TRUNC('month', f.purchased_at)::DATE AS order_month
     FROM gold.fact_orders f
 
     INNER JOIN silver.order_items i
@@ -16,7 +16,7 @@ seller_items AS (
     CROSS JOIN params p
 
     WHERE f.order_status = 'delivered'
-        AND f.order_purchase_timestamp >= p.start_date
+        AND f.purchased_at >= p.start_date
 ),
 
 streaks AS (

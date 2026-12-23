@@ -43,12 +43,12 @@
 
 ## 컬럼 이름
 
-silver는 원본 컬럼 이름을 그대로 두고, 새로 만드는 컬럼에도 이 규칙을 적용하지 않는다. gold에서 새로 만드는 컬럼은 아래 꼴로 짓는다.
+silver는 원본 컬럼 이름을 그대로 두고, 새로 만드는 컬럼에도 이 규칙을 적용하지 않는다. gold에서 새로 만드는 컬럼은 아래 꼴로 짓는다. 시각과 날짜는 silver에서 그대로 가져오는 컬럼도 이 꼴로 이름을 바꾼다.
 
 | 값 | 꼴 | 예 |
 | --- | --- | --- |
 | 시각(TIMESTAMP) | `<사건>_at` | `first_purchase_at` |
-| 날짜(DATE) | `<사건>_date` | 아직 없음 |
+| 날짜(DATE) | `<사건>_date` | `estimated_delivery_date` |
 | 개수 | `<세는 대상>_count` | `purchase_date_count` |
 | 그 테이블 한 행의 금액 | `<무엇>_amount` | `product_amount`, `order_total_amount` |
 | 여부(BOOLEAN) | 상태를 나타내는 구 | `shipped_within_state`, `first_order_late` |

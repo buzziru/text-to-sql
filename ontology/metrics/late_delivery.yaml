@@ -64,8 +64,8 @@ metrics:
     source:
       table: gold.fact_orders
       column:
-        - order_estimated_delivery_date
-        - order_delivered_customer_date
+        - estimated_delivery_date
+        - delivered_at
       operation: days_between
 
     default_filters:
@@ -91,8 +91,8 @@ metrics:
     source:
       table: gold.fact_orders
       column:
-        - order_purchase_timestamp
-        - order_delivered_customer_date
+        - purchased_at
+        - delivered_at
       operation: days_between
 
     default_filters:

@@ -2,23 +2,23 @@ CREATE OR REPLACE TABLE gold.dim_customers AS
 WITH first_orders AS (
     SELECT
         customer_unique_id,
-        CAST(order_delivered_customer_date AS DATE) > CAST(order_estimated_delivery_date AS DATE)
+        CAST(delivered_at AS DATE) > estimated_delivery_date
             AS first_order_late,
         review_score AS first_order_review_score
     FROM gold.fact_orders
     WHERE order_status = 'delivered'
     QUALIFY ROW_NUMBER() OVER (
         PARTITION BY customer_unique_id
-        ORDER BY order_purchase_timestamp, order_id
+        ORDER BY purchased_at, order_id
     ) = 1
 ),
 
 customers AS (
     SELECT
         customer_unique_id,
-        MIN(order_purchase_timestamp) AS first_purchase_at,
-        MAX(order_purchase_timestamp) AS last_purchase_at,
-        COUNT(DISTINCT CAST(order_purchase_timestamp AS DATE)) AS purchase_date_count
+        MIN(purchased_at) AS first_purchase_at,
+        MAX(purchased_at) AS last_purchase_at,
+        COUNT(DISTINCT CAST(purchased_at AS DATE)) AS purchase_date_count
     FROM gold.fact_orders
     WHERE order_status = 'delivered'
     GROUP BY customer_unique_id
@@ -27,14 +27,14 @@ customers AS (
 second_purchases AS (
     SELECT
         f.customer_unique_id,
-        MIN(f.order_purchase_timestamp) AS second_purchase_at
+        MIN(f.purchased_at) AS second_purchase_at
     FROM gold.fact_orders f
 
     INNER JOIN customers c
         ON f.customer_unique_id = c.customer_unique_id
 
     WHERE f.order_status = 'delivered'
-        AND CAST(f.order_purchase_timestamp AS DATE) > CAST(c.first_purchase_at AS DATE)
+        AND CAST(f.purchased_at AS DATE) > CAST(c.first_purchase_at AS DATE)
     GROUP BY f.customer_unique_id
 )
 

@@ -262,7 +262,7 @@ def test_first_order_late_matches_late_delivery_rule(con: duckdb.DuckDBPyConnect
         f" SELECT customer_unique_id, {RULES['late_delivery']['condition']} AS late"
         f" FROM gold.fact_orders WHERE {RULES['valid_order']['condition']}"
         " QUALIFY ROW_NUMBER() OVER (PARTITION BY customer_unique_id"
-        " ORDER BY order_purchase_timestamp, order_id) = 1"
+        " ORDER BY purchased_at, order_id) = 1"
         ") f USING (customer_unique_id)"
         " WHERE d.first_order_late IS DISTINCT FROM f.late"
     )[0]
@@ -272,7 +272,7 @@ def test_first_order_late_matches_late_delivery_rule(con: duckdb.DuckDBPyConnect
 def test_observation_end_date_is_last_purchase_date(con: duckdb.DuckDBPyConnection) -> None:
     last = fetch_row(
         con,
-        "SELECT MAX(order_purchase_timestamp)::DATE FROM gold.fact_orders"
+        "SELECT MAX(purchased_at)::DATE FROM gold.fact_orders"
         f" WHERE {RULES['valid_order']['condition']}"
     )[0]
     assert REFERENCE_DATES["observation_end_date"] == last
