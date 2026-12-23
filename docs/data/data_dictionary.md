@@ -231,9 +231,7 @@ NULL은 비교할 값이 없다는 뜻이다. 시각 비교는 한쪽 시각이 
 | `first_purchase_month` | DATE | | 첫 주문 월의 1일. 첫 구매월 코호트 |
 | `last_purchase_at` | TIMESTAMP | | 마지막 주문 시각 |
 | `purchase_date_count` | BIGINT | | 주문한 날짜 수. 같은 날 여러 주문은 하루로 센다 |
-| `order_count` | BIGINT | | 주문 수 |
 | `product_amount_sum` | DECIMAL(38,2) | | `product_amount`의 합 |
-| `order_total_amount_sum` | DECIMAL(38,2) | | `order_total_amount`의 합 |
 | `second_purchase_at` | TIMESTAMP | 있음 | 첫 주문 날짜 다음 날 이후의 첫 주문 시각. 재구매하지 않았으면 NULL |
 | `first_order_late` | BOOLEAN | 있음 | 첫 주문이 배송 예정일보다 늦게 왔는지. 첫 주문일에 주문이 여럿이면 가장 이른 주문 |
 | `first_order_review_score` | DOUBLE | 있음 | 첫 주문의 리뷰 점수 |
