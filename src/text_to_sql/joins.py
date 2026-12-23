@@ -6,6 +6,7 @@ fan-out은 지표의 한 행이 조인 상대의 여러 행과 짝지어져 복�
 
 from collections.abc import Iterable
 from dataclasses import dataclass
+from typing import Any
 
 from text_to_sql.ir import (
     Dimension,
@@ -19,6 +20,7 @@ from text_to_sql.ir import (
     Params,
     SegmentFilter,
     TimeRangeFilter,
+    ValueAggregate,
 )
 from text_to_sql.ontology import Ontology, rule_parameters
 
@@ -126,8 +128,20 @@ def releases_orders(metric: str, ontology: Ontology) -> bool:
     )
 
 
+def _value_item(value: ValueAggregate, ontology: Ontology) -> dict[str, Any]:
+    """차원값의 집계를 지표 정의와 같은 꼴로 만든다. 개체가 주문 하나에 속하면 배송 완료 주문만 세는 것이 기본이다."""
+    (order,) = _filter_nodes(VALID_ORDER, ontology)
+    in_one_order = not any(step.fans_out for step in _path(value.per, order.concept, ontology))
+    return {
+        "aggregation": value.aggregate.upper(),
+        "grain": {"concept": value.per, "attribute": ontology.concepts[value.per]["identity"]["attribute"]},
+        "source": {"table": _identity_node(value.per, ontology).table},
+        "default_filters": [{"rule": VALID_ORDER.rule}] if in_one_order else [],
+    }
+
+
 def plan_joins(
-    metric: str,
+    metric: str | ValueAggregate,
     dimensions: Iterable[Dimension],
     filters: Iterable[Filter],
     ontology: Ontology,
@@ -135,14 +149,14 @@ def plan_joins(
     params: Params | None = None,
     orders: OrderScope = "delivered",
 ) -> JoinPlan | Rejection:
-    """비율이 아닌 지표 하나의 조인 계획을 만든다. 지표의 `default_filters`도 필터로 넣는다.
+    """비율이 아닌 지표나 차원값의 집계 하나의 조인 계획을 만든다. 지표의 `default_filters`도 필터로 넣는다.
 
     `dimensions`와 `filters`는 그 지표에 걸리는 것이다(`Measure.split`으로 바꾼 차원, IR과 지표의 조건).
     `per`는 지표를 개체마다 집계할 때(`MetricFilter`, `EntityDimension`) 그 개체의 개념이다.
     `params`는 지표가 받는 파라미터의 값이고, 그 파라미터를 받는 `default_filters`에 넘긴다.
     `orders`가 `all`이면 `default_filters`에서 배송 완료 조건을 뺀다. `releases_orders`인 지표에만 쓴다.
     """
-    item = ontology.metrics[metric]
+    item = _value_item(metric, ontology) if isinstance(metric, ValueAggregate) else ontology.metrics[metric]
     grain = item["grain"]["concept"]
     grouped = {ref.ref: _dimension_nodes(ref, ontology) for ref in dimensions}
     if per is not None:
@@ -156,11 +170,15 @@ def plan_joins(
     }
     fan_outs = {name: relationships for name, relationships in fan_outs.items() if relationships}
     if fan_outs and item["aggregation"] in ADDITIVE:
-        return Rejection(metric, fan_outs)
+        return Rejection(metric if isinstance(metric, str) else metric.ref, fan_outs)
 
     outer = _Joins(Node(grain, item["source"]["table"]), ontology)
     for nodes in grouped.values():
         for node in nodes:
+            outer.reach(node)
+
+    if isinstance(metric, ValueAggregate):
+        for node in _dimension_nodes(metric.of, ontology):
             outer.reach(node)
 
     values = params or {}
