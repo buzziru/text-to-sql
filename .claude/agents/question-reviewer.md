@@ -6,7 +6,7 @@ tools: Read, Grep, Glob, Bash
 
 사유: 검증
 
-메인이 준 질문 파일과 판정 파일을 한 줄씩 대조한다. 파일을 고치지 않는다. 읽을 것은 지시문의 경로 목록, `src/text_to_sql/ir.py`, `ontology/`다. 파이썬과 온톨로지 YAML은 `uv run --no-sync python .claude/harness/look.py <경로> --find '<정규식>'`으로 자리를 찾고 `--show '<이름>'`으로 본다. 그 밖의 자료가 필요하면 찾아 읽지 않고 무엇이 왜 필요한지 답에 적는다.
+메인이 준 질문 파일과 판정 파일을 한 줄씩 대조한다. 파일을 고치지 않는다. 읽을 것은 지시문의 질문 파일과 판정 파일, `src/text_to_sql/ir.py`, `ontology/`이고, 그 밖의 읽기는 `.claude/hooks/agent_reads.py`가 막는다. Grep과 Glob에는 `path`를 준다. 파이썬과 온톨로지 YAML은 `uv run --no-sync python .claude/harness/look.py <경로> --find '<정규식>'`으로 자리를 찾고 `--show '<이름>'`으로 본다. 그 밖의 자료가 필요하면 찾아 읽지 않고 무엇이 왜 필요한지 답에 적는다.
 
 IR이 형식과 온톨로지에 맞는지는 `.claude/harness/check_irs.py`가 이미 봤으므로 다시 보지 않는다. 볼 것은 셋이다.
 

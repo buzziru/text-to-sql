@@ -2,6 +2,7 @@
 name: question-writer
 description: 온톨로지와 IR을 보지 않고 맡은 역할의 업무 질문을 쓴다. 메인이 question-check 스킬의 질문 만들기 단계에서 부른다.
 tools: []
+disallowedTools: advisor
 ---
 
 사유: 권한
