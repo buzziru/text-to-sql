@@ -1,0 +1,24 @@
+metrics:
+  - id: payment_count
+    name: Payment Count
+    aliases:
+      - 결제 건수
+      - 결제 횟수
+
+    description: >
+      결제 기록의 수. 한 주문을 여러 수단으로 나눠 내면 나눈 만큼 센다.
+
+    aggregation: COUNT
+
+    grain:
+      concept: payment
+      attribute:
+        - order_id
+        - payment_sequential
+
+    source:
+      table: silver.order_payments
+      column: payment_sequential
+
+    default_filters:
+      - rule: valid_order

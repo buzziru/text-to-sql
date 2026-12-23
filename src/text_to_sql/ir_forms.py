@@ -6,6 +6,7 @@ from text_to_sql.ir import (
     IR,
     Change,
     ColumnHaving,
+    Counted,
     DimensionFilter,
     DimensionHaving,
     DimensionRef,
@@ -21,6 +22,7 @@ from text_to_sql.ir import (
     SegmentFilter,
     Share,
     TimeRangeFilter,
+    ValueAggregate,
 )
 
 BASIC = "기본"
@@ -59,6 +61,11 @@ def ir_forms(ir: IR) -> set[str]:
     refs = dimensions + [f.dimension for f in filters if isinstance(f, DimensionFilter)]
     measures = [*ir.metrics, *operands(ir)]
     forms = set()
+    if any(isinstance(metric, ValueAggregate) for metric in ir.metrics):
+        forms.add("차원값의 집계")
+    counted = [*measures, *ir.having, *ir.dimensions, *filters]
+    if any(isinstance(scope, Counted) and scope.orders == "all" for scope in counted):
+        forms.add("모든 상태의 주문")
     if any(measure.filters for measure in measures):
         forms.add("지표별 조건")
     if any(measure.split_by for measure in measures):
