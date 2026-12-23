@@ -995,7 +995,7 @@ Q29는 관측 기간과 관계없이 재구매한 고객 수를 세므로 Q29의
 ### Q71 결제 금액이 주문 금액보다 0.01헤알 넘게 큰 주문 가운데 신용카드를 쓴 주문의 비율은?
 
 ```json
-{"id": "Q71", "needs": ["dimension:payment_type", "metric:payment_count"], "ir": {
+{"id": "Q71", "needs": ["dimension:payment_type"], "ir": {
   "metrics": [
     {"id": "order_count"},
     {"id": "order_count", "name": "share", "calc": [{"type": "share"}]}

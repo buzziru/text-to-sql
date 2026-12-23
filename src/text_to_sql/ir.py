@@ -636,9 +636,10 @@ class ValueAggregate(Measure):
     """개체마다 하나인 차원값을 집계한 결과의 지표 열.
 
     승인부터 인계까지 걸린 일수의 평균은 per order, of는 approved_date부터 carrier_date까지의 `elapsed`다.
-    `of`에는 수치 차원이나 `elapsed`를 적는다. `per`는 값을 한 번씩 셀 개체이고, 그 개체 하나에 값이 하나로
-    정해져야 한다. 같은 값도 `per`에 따라 평균이 다르다. 고객의 마지막 구매 후 경과일은 per customer면 고객
-    평균이고 per order면 주문이 많은 고객을 그만큼 더 센 평균이다.
+    `of`에는 수치 차원이나 `elapsed`를 `bins`와 `grain` 없이 적는다. `per`는 값을 한 번씩 셀 개체이고, 그 개체
+    하나에 값이 하나로 정해져야 한다. 같은 값도 `per`에 따라 평균이 다르다. 고객의 마지막 구매 후 경과일은 per
+    customer면 고객 평균이고 per order면 주문이 많은 고객을 그만큼 더 센 평균이다. `orders`는 `per`가 주문이나 상품
+    항목일 때만 `all`로 둔다.
 
     값이 없는 개체는 빼고 센다. 두 시점의 순서가 뒤바뀐 기간은 음수로 두고 함께 집계한다. 같은 뜻의 지표가
     있으면 그 지표를 쓰고, 개체마다 지표를 집계한 값으로 나누거나 거르려면 `EntityDimension`이나 `MetricFilter`를 쓴다.
@@ -755,7 +756,7 @@ class IR(_Model):
     이때 `share`는 1이다. `shown`은 `having`과 `limit`을 거쳐 결과에 남은 행의
     값을 더한다(상위 10곳의 합계). 여러 행에서 센 고객은 그만큼 더해지므로 합이 실제 고객 수보다 클 수
     있다. 두 방식 모두 `running_total`, `moving_average`, `change`를 붙인 지표는 비운다. 비우지 않는
-    평균, 중앙값, 비율 지표나 `each`, `divide`, 값이 `null`인 `split_by`가 있으면 `shown`을 쓰지 않는다.
+    평균, 중앙값, 비율 지표, 차원값의 집계나 `each`, `divide`, 값이 `null`인 `split_by`가 있으면 `shown`을 쓰지 않는다.
     """
 
     metrics: list[ResultMetric] = Field(min_length=1)
