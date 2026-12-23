@@ -29,4 +29,5 @@ metrics:
         - freight_value
       operation: add
 
-    default_filters: []
+    default_filters:
+      - rule: valid_order

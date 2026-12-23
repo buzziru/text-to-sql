@@ -2,6 +2,7 @@ CREATE OR REPLACE TABLE gold.fact_order_items AS
 SELECT
     oi.order_id,
     oi.order_item_id,
+    o.order_status,
     oi.product_id,
     oi.seller_id,
     oi.price,
@@ -28,9 +29,7 @@ LEFT JOIN gold.dim_locations cl
     ON c.customer_zip_code_prefix = cl.zip_code_prefix
 
 LEFT JOIN gold.dim_locations sl
-    ON s.seller_zip_code_prefix = sl.zip_code_prefix
-
-WHERE o.order_status = 'delivered';
+    ON s.seller_zip_code_prefix = sl.zip_code_prefix;
 
 ALTER TABLE gold.fact_order_items
 ADD PRIMARY KEY (order_id, order_item_id);

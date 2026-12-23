@@ -13,7 +13,7 @@ from text_to_sql.ir import (
 )
 from text_to_sql.ir_forms import BASIC, ir_forms
 from text_to_sql.ontology import load_ontology
-from text_to_sql.validate import Reference, missing_ids, referenced_ids
+from text_to_sql.validate import Reference, ir_order_problems, missing_ids, referenced_ids
 
 type Item = dict[str, Any]
 
@@ -87,6 +87,14 @@ def test_example_needs_list_exactly_the_missing_ids(example: Item) -> None:
     assert needs_mismatch([IR.model_validate(example["ir"])], example["needs"]) == NO_MISMATCH
 
 
+WITH_METRICS = [e for e in EXAMPLES if not any(need.startswith("metric:") for need in e["needs"])]
+
+
+@pytest.mark.parametrize("example", WITH_METRICS, ids=[e["id"] for e in WITH_METRICS])
+def test_example_counts_the_orders_it_looks_at(example: Item) -> None:
+    assert list(ir_order_problems(IR.model_validate(example["ir"]), LOADED)) == []
+
+
 EVERY_PLACE = {
     "metrics": [
         {"id": "m1", "calc": [{"type": "change", "time_dimension": "t1",
@@ -97,6 +105,8 @@ EVERY_PLACE = {
         {"id": "m6", "each": {"id": "t4", "grain": "day", "stat": "avg"},
          "calc": [{"type": "divide", "metric": "m7", "each": {"id": "t4", "grain": "week", "stat": "avg"},
                    "filters": [{"kind": "segment", "rule": "r4"}]}]},
+        {"aggregate": "avg", "per": "c3", "of": {"elapsed": {"start": "t7", "end": "t8", "unit": "day"}}, "name": "v"},
+        {"aggregate": "max", "per": "c4", "of": {"id": "d2"}, "name": "w"},
     ],
     "dimensions": [{"id": "t1", "grain": "month"},
                    {"elapsed": {"start": "t2", "end": "t3", "unit": "day"}, "name": "e"},
@@ -112,9 +122,9 @@ EVERY_PLACE = {
 
 EVERY_PLACE_IDS = {
     *(("metric", f"m{n}") for n in range(1, 9)),
-    *(("dimension", f"t{n}") for n in range(1, 7)),
+    *(("dimension", f"t{n}") for n in range(1, 9)),
     *(("rule", f"r{n}") for n in range(1, 6)),
-    ("dimension", "d1"), ("concept", "c1"), ("concept", "c2"),
+    ("dimension", "d1"), ("dimension", "d2"), *(("concept", f"c{n}") for n in range(1, 5)),
     ("time_grain", "t1/month"), ("time_grain", "t5/month"), ("time_grain", "t6/month"),
     ("time_grain", "t4/day"), ("time_grain", "t4/week"),
 }
@@ -167,6 +177,31 @@ BED = dimension_filter(CATEGORY, "=", "bed_bath_table")
 TOYS = dimension_filter(CATEGORY, "=", "toys")
 HAS_ITEM = {"kind": "metric", "metric": "order_item_count", "per": "order", "op": ">=", "value": 1}
 HAS_ORDER = {"kind": "metric", "metric": "order_count", "per": "customer", "op": ">=", "value": 1}
+CANCELED = dimension_filter({"id": "order_status"}, "=", "canceled")
+SP = dimension_filter(STATE, "=", "SP")
+RJ = dimension_filter(STATE, "=", "RJ")
+ALL_ORDERS = {"id": "order_count", "orders": "all"}
+
+
+def divide(metric: str, **fields: str | list[Item] | dict[str, None]) -> Item:
+    return {"type": "divide", "metric": metric} | fields
+
+
+def minus(metric: str, **fields: str | list[Item] | dict[str, None]) -> Item:
+    return {"type": "minus", "metric": metric} | fields
+
+
+DELIVERY_DAYS = {"elapsed": {"start": "purchase_date", "end": "delivered_date", "unit": "day"}}
+AVERAGE_DAYS: Item = {"aggregate": "avg", "per": "order", "of": DELIVERY_DAYS, "name": "days"}
+VALUE_AS_IS = "집계할 값에는 bins와 grain을 쓰지 않는다"
+
+
+def without(item: Item, key: str) -> Item:
+    return {name: value for name, value in item.items() if name != key}
+
+
+ORDERS_DIFFER = "나누어질 지표와 나눌 지표의 orders가 다르다"
+ONLY_DIVISOR = "나눌 지표에만 조건을 건 차원이 있다"
 
 
 class Invalid(NamedTuple):
@@ -429,7 +464,7 @@ INVALID = {
             {"type": "minus", "metric": "customer_count", "split_by": {"product_category": None}}]}],
         "dimensions": [STATE]}),
     "each.grain이 요일": Invalid(
-        "metrics.0.each.grain\n  Input should be",
+        "metrics.0.metric.each.grain\n  Input should be",
         {"metrics": [{"id": "order_count", "each": each("day_of_week")}], "filters": [YEARS]}),
     "having.column이 모르는 이름": Invalid(
         "having.column 'product_revenue'이 IR의 지표가 아니다",
@@ -582,6 +617,49 @@ INVALID = {
     "개체별 집계 차원 안에서 어긋난다": Invalid(
         "한 행이 함께 만족할 수 없는 조건이다",
         {"metrics": METRIC, "dimensions": [SELLERS | {"filters": [BED, TOYS]}]}),
+    "나누어질 지표만 모든 주문을 센다": Invalid(
+        ORDERS_DIFFER, {"metrics": [ALL_ORDERS | {"calc": [divide("customer_count")]}]}),
+    "나눌 지표만 모든 주문을 센다": Invalid(
+        ORDERS_DIFFER, {"metrics": [{"id": "order_count", "calc": [divide("order_count", orders="all")]}]}),
+    "divide 뒤에 뺄 지표만 배송 완료 주문을 센다": Invalid(
+        ORDERS_DIFFER,
+        {"metrics": [ALL_ORDERS | {"calc": [
+            divide("customer_count", orders="all"), minus("order_item_count")]}]}),
+    "divide 뒤에 뺄 지표만 모든 주문을 센다": Invalid(
+        ORDERS_DIFFER,
+        {"metrics": [{"id": "order_count", "calc": [
+            divide("customer_count"), minus("order_item_count", orders="all")]}]}),
+    "나눌 지표에만 차원 조건을 건다": Invalid(
+        f"{ONLY_DIVISOR}: ['customer_state']",
+        {"metrics": [{"id": "product_revenue", "calc": [divide("product_revenue", filters=[SP])]}]}),
+    "나눌 지표에만 시간 범위를 건다": Invalid(
+        f"{ONLY_DIVISOR}: ['purchase_date']",
+        {"metrics": [{"id": "order_count", "calc": [divide("customer_count", filters=[YEARS])]}]}),
+    "나눌 지표에만 주문 상태를 건다": Invalid(
+        f"{ONLY_DIVISOR}: ['order_status']",
+        {"metrics": [ALL_ORDERS | {"calc": [divide("order_count", orders="all", filters=[CANCELED])]}]}),
+    "나눌 지표에만 조건을 건 차원과 다른 차원으로 나눈다": Invalid(
+        f"{ONLY_DIVISOR}: ['customer_state']",
+        {"metrics": [{"id": "product_revenue", "calc": [divide("product_revenue", filters=[SP])]}],
+         "dimensions": [MONTH]}),
+    "divide 뒤에 뺄 지표에는 나눌 지표의 차원 조건이 없다": Invalid(
+        f"{ONLY_DIVISOR}: ['customer_state']",
+        {"metrics": [{"id": "order_count", "filters": [SP], "calc": [
+            divide("customer_count", filters=[SP]), minus("order_item_count")]}]}),
+    "차원값의 집계에 per가 없다": Invalid(
+        ".per\n  Field required", {"metrics": [without(AVERAGE_DAYS, "per")]}),
+    "차원값의 집계에 name이 없다": Invalid(
+        ".name\n  Field required", {"metrics": [without(AVERAGE_DAYS, "name")]}),
+    "집계할 수치 차원을 bins로 묶는다": Invalid(
+        VALUE_AS_IS, {"metrics": [AVERAGE_DAYS | {"of": SCORE | {"bins": [3]}}]}),
+    "집계할 경과 기간을 bins로 묶는다": Invalid(
+        VALUE_AS_IS, {"metrics": [AVERAGE_DAYS | {"of": DELIVERY_DAYS | {"bins": [7]}}]}),
+    "집계할 값에 grain을 쓴다": Invalid(VALUE_AS_IS, {"metrics": [AVERAGE_DAYS | {"of": MONTH}]}),
+    "지표 id와 aggregate를 함께 쓴다": Invalid(
+        ".id\n  Extra inputs are not permitted", {"metrics": [AVERAGE_DAYS | {"id": "order_count"}]}),
+    "차원값의 합계": Invalid(
+        ".aggregate\n  Input should be 'avg', 'median', 'min' or 'max'",
+        {"metrics": [AVERAGE_DAYS | {"aggregate": "sum"}]}),
 }
 
 
@@ -711,6 +789,33 @@ VALID: dict[str, Item] = {
         "dimensions": [STATE], "filters": [YEARS],
         "having": [{"column": f"with_{part}", "op": ">", "value": 0}
                    for part in ("calc", "filters", "split_by", "each")]},
+    "모든 주문 가운데 취소한 주문의 비율": {
+        "metrics": [ALL_ORDERS | {"filters": [CANCELED], "calc": [divide("order_count", orders="all")]}]},
+    "모든 주문에서 배송 완료 주문을 뺀다": {
+        "metrics": [ALL_ORDERS | {"calc": [minus("order_count")]}]},
+    "모든 주문의 비율끼리 뺀다": {
+        "metrics": [ALL_ORDERS | {"filters": [CANCELED], "calc": [
+            divide("order_count", orders="all"),
+            minus("order_count", orders="all", filters=[dimension_filter({"id": "order_status"}, "=", "shipped")])]}]},
+    "나누어질 지표와 나눌 지표가 같은 차원의 다른 값을 본다": {
+        "metrics": [{"id": "product_revenue", "filters": [RJ], "calc": [divide("product_revenue", filters=[SP])]}]},
+    "나누어질 지표와 나눌 지표가 다른 기간을 본다": {
+        "metrics": [{"id": "order_count", "filters": [NEXT_YEAR], "calc": [divide("order_count", filters=[YEARS])]}]},
+    "주마다 SP 매출의 몇 배인지": {
+        "metrics": [{"id": "product_revenue", "calc": [
+            divide("product_revenue", filters=[SP], split_by={"customer_state": None})]}],
+        "dimensions": [STATE]},
+    "divide 뒤에 뺄 지표에도 나눌 지표의 차원 조건을 건다": {
+        "metrics": [{"id": "order_count", "filters": [SP], "calc": [
+            divide("customer_count", filters=[SP]), minus("order_item_count", filters=[SP])]}]},
+    "경과 기간의 평균": {"metrics": [AVERAGE_DAYS]},
+    "수치 차원의 중앙값": {"metrics": [AVERAGE_DAYS | {"aggregate": "median", "of": SCORE}], "dimensions": [STATE]},
+    "차원값의 평균을 전월과 비교한다": {
+        "metrics": [AVERAGE_DAYS | {"calc": [
+            {"type": "change", "time_dimension": "purchase_date", "shift": 1, "unit": "month",
+             "output": "difference"}]}],
+        "dimensions": [MONTH]},
+    "차원값의 평균을 지표로 나눈다": {"metrics": [AVERAGE_DAYS | {"calc": [divide("average_delivery_days")]}]},
 }
 
 

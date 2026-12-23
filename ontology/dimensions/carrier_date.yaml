@@ -1,0 +1,22 @@
+id: carrier_date
+
+name: Carrier Date
+
+aliases:
+  - 인계 시점
+  - {text: 인계일, grain: day}
+  - {text: 인계 월, grain: month}
+
+source:
+  concept: order
+  attribute: delivered_carrier_date
+
+data_type: timestamp
+
+null_label: 인계 기록 없음
+
+time_grains:
+  - day
+  - month
+  - quarter
+  - year

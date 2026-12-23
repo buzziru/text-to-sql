@@ -1,0 +1,19 @@
+id: estimated_date
+
+name: Estimated Date
+
+aliases:
+  - {text: 예정일, grain: day}
+  - {text: 예정 월, grain: month}
+
+source:
+  concept: order
+  attribute: estimated_delivery_date
+
+data_type: timestamp
+
+time_grains:
+  - day
+  - month
+  - quarter
+  - year

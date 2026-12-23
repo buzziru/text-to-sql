@@ -30,6 +30,9 @@ def con() -> Iterator[duckdb.DuckDBPyConnection]:
         yield connection
 
 
+DELIVERED_FACTS = "SELECT order_id, order_item_id, {} FROM gold.fact_order_items WHERE order_status = 'delivered'"
+
+
 @pytest.fixture(scope="module")
 def delivered_items(con: duckdb.DuckDBPyConnection) -> list[SilverItem]:
     customers = {
@@ -122,7 +125,7 @@ def test_distance_is_measured_between_customer_and_seller(
         for item in delivered_items
         if item.customer_zip in points and item.seller_zip in points
     }
-    rows = con.execute("SELECT order_id, order_item_id, distance_km FROM gold.fact_order_items").fetchall()
+    rows = con.execute(DELIVERED_FACTS.format("distance_km")).fetchall()
     built = {(order, item): distance for order, item, distance in rows}
     assert built.keys() == {(item.order_id, item.order_item_id) for item in delivered_items}
     assert {key: value for key, value in built.items() if value is not None} == pytest.approx(distances, abs=1e-6)
@@ -131,7 +134,7 @@ def test_distance_is_measured_between_customer_and_seller(
 def test_shipped_within_state_matches_silver_states(
     con: duckdb.DuckDBPyConnection, delivered_items: list[SilverItem]
 ) -> None:
-    rows = con.execute("SELECT order_id, order_item_id, shipped_within_state FROM gold.fact_order_items").fetchall()
+    rows = con.execute(DELIVERED_FACTS.format("shipped_within_state")).fetchall()
     built = {(order, item): within for order, item, within in rows}
     assert built == {
         (item.order_id, item.order_item_id): item.customer_state == item.seller_state for item in delivered_items

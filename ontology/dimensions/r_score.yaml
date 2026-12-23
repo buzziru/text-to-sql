@@ -12,4 +12,6 @@ source:
 
 data_type: number
 
+aggregatable: false
+
 null_label: RFM 대상 아님

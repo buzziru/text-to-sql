@@ -1,8 +1,9 @@
 import re
 import statistics
 from collections import defaultdict
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from datetime import date, datetime
+from decimal import Decimal
 from pathlib import Path
 from typing import Any, NamedTuple
 
@@ -185,7 +186,7 @@ def test_item_amounts_match_fact_orders(con: duckdb.DuckDBPyConnection, metric: 
     item_level, order_level = fetch_row(
         con,
         f"SELECT ({metric_sql(METRICS[metric])}),"
-        f" (SELECT SUM({column}) FROM gold.fact_orders)"
+        f" (SELECT SUM({column}) FROM gold.fact_orders WHERE {RULES['valid_order']['condition']})"
     )
     assert item_level == order_level
 
@@ -232,14 +233,37 @@ def test_gold_date_check_finds_violations_per_file() -> None:
         "03_fact_orders.sql: 날짜 리터럴은 기준일 별칭으로만 쓴다"]
 
 
+def test_metrics_on_all_orders_count_valid_orders_by_default() -> None:
+    missing = [
+        id_ for id_, item in METRICS.items()
+        if item["aggregation"] != "RATIO"
+        and item["source"]["table"] != "gold.dim_customers"
+        and {"rule": "valid_order"} not in item["default_filters"]
+    ]
+    assert missing == []
+
+
+def test_facts_keep_every_order_and_item(con: duckdb.DuckDBPyConnection) -> None:
+    for fact, source, key in (
+        ("gold.fact_orders", "silver.orders", "order_id"),
+        ("gold.fact_order_items", "silver.order_items", "order_id, order_item_id"),
+    ):
+        assert con.execute(f"SELECT {key} FROM {source} EXCEPT ALL SELECT {key} FROM {fact}").fetchall() == []
+        assert con.execute(f"SELECT {key} FROM {fact} EXCEPT ALL SELECT {key} FROM {source}").fetchall() == []
+        assert con.execute(
+            f"SELECT COUNT(*) FROM {fact} f JOIN silver.orders o USING (order_id)"
+            " WHERE f.order_status IS DISTINCT FROM o.order_status"
+        ).fetchall() == [(0,)]
+
+
 def test_first_order_late_matches_late_delivery_rule(con: duckdb.DuckDBPyConnection) -> None:
     mismatched = fetch_row(
         con,
         "SELECT COUNT(*) FROM gold.dim_customers d JOIN ("
         f" SELECT customer_unique_id, {RULES['late_delivery']['condition']} AS late"
-        " FROM gold.fact_orders"
+        f" FROM gold.fact_orders WHERE {RULES['valid_order']['condition']}"
         " QUALIFY ROW_NUMBER() OVER (PARTITION BY customer_unique_id"
-        " ORDER BY order_purchase_timestamp, order_id) = 1"
+        " ORDER BY purchased_at, order_id) = 1"
         ") f USING (customer_unique_id)"
         " WHERE d.first_order_late IS DISTINCT FROM f.late"
     )[0]
@@ -247,7 +271,11 @@ def test_first_order_late_matches_late_delivery_rule(con: duckdb.DuckDBPyConnect
 
 
 def test_observation_end_date_is_last_purchase_date(con: duckdb.DuckDBPyConnection) -> None:
-    last = fetch_row(con, "SELECT MAX(order_purchase_timestamp)::DATE FROM gold.fact_orders")[0]
+    last = fetch_row(
+        con,
+        "SELECT MAX(purchased_at)::DATE FROM gold.fact_orders"
+        f" WHERE {RULES['valid_order']['condition']}"
+    )[0]
     assert REFERENCE_DATES["observation_end_date"] == last
 
 
@@ -466,6 +494,87 @@ def test_average_delivery_days_matches_silver_order_dates(con: duckdb.DuckDBPyCo
         if status == "delivered" and delivered is not None
     ]
     assert metric_value(con, "average_delivery_days") == pytest.approx(statistics.mean(days))
+
+
+class SoldItem(NamedTuple):
+    customer: str
+    seller: str
+    status: str
+    purchased_at: datetime
+    price: Decimal
+
+
+@pytest.fixture(scope="module")
+def sold_items(con: duckdb.DuckDBPyConnection) -> list[SoldItem]:
+    rows = con.execute(
+        "SELECT c.customer_unique_id, i.seller_id, o.order_status, o.order_purchase_timestamp, i.price"
+        " FROM silver.order_items i JOIN silver.orders o USING (order_id) JOIN silver.customers c USING (customer_id)"
+    ).fetchall()
+    return [SoldItem(*row) for row in rows]
+
+
+def on_or_after_start(item: SoldItem) -> bool:
+    return item.purchased_at.date() >= REFERENCE_DATES["analysis_start_date"]
+
+
+def delivered_only(items: list[SoldItem]) -> list[SoldItem]:
+    return [item for item in items if item.status == "delivered"]
+
+
+def spend_per_purchase_date(items: list[SoldItem]) -> dict[str, float]:
+    total: dict[str, Decimal] = defaultdict(Decimal)
+    days: dict[str, set[date]] = defaultdict(set)
+    for item in items:
+        total[item.customer] += item.price
+        days[item.customer].add(item.purchased_at.date())
+    earlier = {item.customer for item in items if not on_or_after_start(item)}
+    return {c: float(amount) / len(days[c]) for c, amount in total.items() if c not in earlier}
+
+
+def longest_streaks(items: list[SoldItem]) -> dict[str, float]:
+    months: dict[str, set[int]] = defaultdict(set)
+    for item in filter(on_or_after_start, items):
+        months[item.seller].add(item.purchased_at.year * 12 + item.purchased_at.month)
+    longest: dict[str, float] = {}
+    for seller, sold in months.items():
+        best = run = 0
+        for month in range(min(sold), max(sold) + 1):
+            run = run + 1 if month in sold else 0
+            best = max(best, run)
+        longest[seller] = best
+    return longest
+
+
+class DeliveredAttribute(NamedTuple):
+    concept: str
+    attribute: str
+    key: str
+    expected: Callable[[list[SoldItem]], dict[str, float]]
+
+
+DELIVERED_ATTRIBUTES = [
+    DeliveredAttribute("customer", "rfm_monetary", "customer_unique_id", spend_per_purchase_date),
+    DeliveredAttribute("seller", "longest_streak_month_count", "seller_id", longest_streaks),
+]
+
+
+def differing(actual: dict[str, float], expected: dict[str, float]) -> list[str]:
+    return [key for key in actual.keys() & expected.keys() if abs(actual[key] - expected[key]) > 1e-6]
+
+
+@pytest.mark.parametrize("case", DELIVERED_ATTRIBUTES, ids=lambda case: case.attribute)
+def test_gold_attribute_counts_only_delivered_orders(
+    con: duckdb.DuckDBPyConnection, sold_items: list[SoldItem], case: DeliveredAttribute
+) -> None:
+    source = next(a for a in CONCEPTS[case.concept]["attributes"] if a["id"] == case.attribute)["source"]
+    rows = con.execute(f"SELECT {case.key}, {source['column']} FROM {source['table']}").fetchall()
+    actual = {key: float(value) for key, value in rows if value is not None}
+    expected = case.expected(delivered_only(sold_items))
+    missing, extra = expected.keys() - actual.keys(), actual.keys() - expected.keys()
+    assert (len(missing), len(extra)) == (0, 0), f"값이 없는 {len(missing)}개, 값이 남는 {len(extra)}개"
+    wrong = differing(actual, expected)
+    assert [(key, actual[key], expected[key]) for key in wrong[:5]] == [], f"{len(wrong)}개가 다르다"
+    assert differing(case.expected(sold_items), expected) != [], "모든 상태로 구해도 값이 같아 조건을 가리지 못한다"
 
 
 def population(item: Item, key: str | list[str]) -> str:

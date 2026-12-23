@@ -20,4 +20,5 @@ metrics:
       table: gold.fact_order_items
       column: freight_value
 
-    default_filters: []
+    default_filters:
+      - rule: valid_order

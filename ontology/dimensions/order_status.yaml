@@ -1,0 +1,12 @@
+id: order_status
+
+name: Order Status
+
+aliases:
+  - 주문 상태별
+
+source:
+  concept: order
+  attribute: order_status
+
+data_type: string

@@ -7,7 +7,7 @@ description: PR을 열기 전에 평가 에이전트와 PR 전 검토 에이전�
 
 평가는 작성 맥락이 없는 평가 에이전트(`code-evaluator`)가, PR 전 검토는 `pr-reviewer`가 한다. 메인은 이 스킬대로 부르고, 결과를 읽고, 다음 라운드를 정한다. 메인이 직접 평가하거나 검토하지 않는다.
 
-부르기 전에 `.claude/rules/workflow.md`대로 범위가 닫혔는지 확인받는다. 산출물을 바꾼 작업은 평가와 PR 전 검토를 같은 커밋에서 병렬로 부른다. 산출물을 바꾸지 않은 작업은 평가 없이 PR 전 검토만 받는다. 산출물의 정의와 평가를 건너뛰는 조건은 `.claude/harness/config.json`의 `outputs`와 solo-harness `docs/formats.md` 7-3절을 따른다. 둘 다 저장소에 정해진 검사(`.claude/harness/config.json`의 `check`)를 돌린 뒤 부른다. 검사는 커밋한 뒤 `node .claude/harness/scripts/record.mjs checks`로 돌린다. PR 생성 검사는 검사를 돌리지 않고 이 기록이 head와 같은 트리인지 확인하므로, 기록 뒤에 커밋하면 다시 돌린다.
+`.claude/rules/workflow.md`대로 합의한 범위를 모두 마친 뒤 부른다. 산출물을 바꾼 작업은 평가와 PR 전 검토를 같은 커밋에서 병렬로 부른다. 산출물을 바꾸지 않은 작업은 평가 없이 PR 전 검토만 받는다. 산출물의 정의와 평가를 건너뛰는 조건은 `.claude/harness/config.json`의 `outputs`와 solo-harness `docs/formats.md` 7-3절을 따른다. 둘 다 저장소에 정해진 검사(`.claude/harness/config.json`의 `check`)를 돌린 뒤 부른다. 검사는 커밋한 뒤 `node .claude/harness/scripts/record.mjs checks`로 돌린다. PR 생성 검사는 검사를 돌리지 않고 이 기록이 head와 같은 트리인지 확인하므로, 기록 뒤에 커밋하면 다시 돌린다.
 
 ## 테스트 받기
 

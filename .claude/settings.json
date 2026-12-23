@@ -70,6 +70,10 @@
         "hooks": [
           {
             "type": "command",
+            "command": "uv run --no-sync --project \"$CLAUDE_PROJECT_DIR\" python \"$CLAUDE_PROJECT_DIR/.claude/hooks/reader_scope.py\""
+          },
+          {
+            "type": "command",
             "command": "uv run --no-sync --project \"$CLAUDE_PROJECT_DIR\" python \"$CLAUDE_PROJECT_DIR/.claude/hooks/review_diffs.py\" guard"
           },
           {

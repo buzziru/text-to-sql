@@ -15,3 +15,5 @@ data_type: string
 labels:
   true: 재구매 고객
   false: 1회 구매 고객
+
+null_label: 배송 완료 주문 없음

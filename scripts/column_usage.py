@@ -15,16 +15,19 @@ import duckdb
 ROOT = Path(__file__).resolve().parent.parent
 
 
-def texts() -> dict[str, dict[str, str]]:
+def texts(root: Path) -> dict[str, dict[str, str]]:
     def read(pattern: str) -> dict[str, str]:
-        return {path.stem: path.read_text(encoding="utf-8") for path in sorted(ROOT.glob(pattern))}
+        return {
+            path.relative_to(root).with_suffix("").as_posix(): path.read_text(encoding="utf-8")
+            for path in sorted(root.glob(pattern))
+        }
 
     return {
         "온톨로지": read("ontology/**/*.yaml"),
         "SQL": read("sql/**/*.sql"),
         "평가셋": {
             json.loads(line)["id"]: line
-            for path in sorted(ROOT.glob("eval/*.jsonl"))
+            for path in sorted(root.glob("eval/*.jsonl"))
             for line in path.read_text(encoding="utf-8").splitlines()
         },
         "테스트": read("tests/*.py"),
@@ -47,7 +50,7 @@ if __name__ == "__main__":
             "where list_contains(?, table_schema) order by table_schema, table_name, ordinal_position",
             [schemas],
         ).fetchall()
-    sources = texts()
+    sources = texts(ROOT)
     for schema, table, column in columns:
         used = places(table, column, sources)
         shown = ", ".join(f"{kind} {len(keys)}({' '.join(keys[:3])})" for kind, keys in used.items())

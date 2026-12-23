@@ -1,13 +1,26 @@
 from collections.abc import Callable, Iterable, Iterator
 from dataclasses import replace
+from itertools import chain
+from typing import NamedTuple
 
 import duckdb
 import pytest
 from test_ontology import REFERENCE_DATES, SAMPLE_PARAMS, resolve
 
 from text_to_sql.config import DB_PATH
-from text_to_sql.ir import DimensionFilter, DimensionRef, Filter, Op, Scalar, SegmentFilter
-from text_to_sql.joins import VALID_ORDER, ExistsFilter, JoinPlan, Node, Rejection, plan_joins
+from text_to_sql.ir import (
+    DimensionFilter,
+    DimensionRef,
+    Elapsed,
+    Filter,
+    Op,
+    OrderScope,
+    PeriodUnit,
+    Scalar,
+    SegmentFilter,
+    ValueAggregate,
+)
+from text_to_sql.joins import VALID_ORDER, ExistsFilter, JoinPlan, Node, Rejection, plan_joins, releases_orders
 from text_to_sql.ontology import Ontology, load_ontology
 
 type RowCount = Callable[[str], int]
@@ -28,12 +41,15 @@ def row_count() -> Iterator[RowCount]:
         yield count
 
 
-def results[Result: (JoinPlan, Rejection)](ontology: Ontology, kind: type[Result]) -> Iterator[tuple[str, str, Result]]:
+def results[Result: (JoinPlan, Rejection)](
+    ontology: Ontology, kind: type[Result], orders: OrderScope = "delivered"
+) -> Iterator[tuple[str, str, Result]]:
     for metric_id, metric in ontology.metrics.items():
-        if metric["aggregation"] == "RATIO":
+        if metric["aggregation"] == "RATIO" or (orders == "all" and not releases_orders(metric_id, ontology)):
             continue
         for dimension in ontology.dimensions:
-            result = plan_joins(metric_id, [DimensionRef(id=dimension)], [], ontology, params=SAMPLE_PARAMS)
+            ref = DimensionRef(id=dimension)
+            result = plan_joins(metric_id, [ref], [], ontology, params=SAMPLE_PARAMS, orders=orders)
             if isinstance(result, kind):
                 yield metric_id, dimension, result
 
@@ -122,7 +138,7 @@ def null_value_probe(dimension: str, plan: JoinPlan, ontology: Ontology) -> str:
 
 def unlabeled_null_dimensions(ontology: Ontology, row_count: RowCount) -> dict[str, str]:
     first_metric_with_null = {}
-    for metric, dimension, plan in results(ontology, JoinPlan):
+    for metric, dimension, plan in chain(results(ontology, JoinPlan), results(ontology, JoinPlan, "all")):
         if dimension not in first_metric_with_null and row_count(null_value_probe(dimension, plan, ontology)):
             first_metric_with_null[dimension] = metric
     assert first_metric_with_null
@@ -188,14 +204,14 @@ def exists_sql(
     return f"{keyword} (SELECT 1 FROM {clause} WHERE {' AND '.join(conditions)})"
 
 
-def planned_keys(metric: str, filters: Iterable[Filter], key: str) -> str:
-    plan = plan_joins(metric, [], filters, ONTOLOGY, params=SAMPLE_PARAMS)
+def planned_keys(metric: str, filters: Iterable[Filter], key: str, orders: OrderScope = "delivered") -> str:
+    plan = plan_joins(metric, [], filters, ONTOLOGY, params=SAMPLE_PARAMS, orders=orders)
     assert isinstance(plan, JoinPlan)
-    assert plan.exists_filters
+    assert orders == "all" or plan.exists_filters
     clause, aliases = aliased_from(plan)
     conditions = [condition_sql(item, aliases, ONTOLOGY) for item in plan.row_filters]
     conditions += [exists_sql(exists, aliases, ONTOLOGY) for exists in plan.exists_filters]
-    return f"SELECT DISTINCT t0.{key} FROM {clause} WHERE {' AND '.join(conditions)}"
+    return f"SELECT DISTINCT t0.{key} FROM {clause} WHERE {' AND '.join(['TRUE', *conditions])}"
 
 
 def planned_orders(*filters: Filter) -> str:
@@ -240,9 +256,9 @@ def test_category_filter_and_its_negation_split_all_orders(row_count: RowCount) 
     for item in (matches, differs):
         plan = plan_joins("order_count", [], [item], ONTOLOGY)
         assert isinstance(plan, JoinPlan)
-        assert plan.row_filters == []
+        assert plan.row_filters == [VALID_ORDER]
     matching, others = planned_orders(matches), planned_orders(differs)
-    total = row_count("(SELECT DISTINCT order_id FROM gold.fact_orders)")
+    total = row_count(f"({DELIVERED_ORDERS})")
     assert 0 < row_count(f"({matching})") < total
     assert row_count(f"({matching})") + row_count(f"({others})") == total
     expected = f"{DELIVERED_ORDERS} INTERSECT {orders_with_item("category = 'office_furniture'")}"
@@ -318,13 +334,17 @@ def planned_customer_values(plan: JoinPlan, dimension: str, ontology: Ontology) 
 @pytest.mark.parametrize(
     ("dimension", "expected"),
     [
-        ("customer_state", "SELECT customer_unique_id, customer_state FROM gold.fact_orders"),
+        (
+            "customer_state",
+            "SELECT customer_unique_id, customer_state FROM gold.fact_orders WHERE order_status = 'delivered'",
+        ),
         (
             "product_category",
             "SELECT f.customer_unique_id, c.product_category_name_english FROM gold.fact_orders f"
             " LEFT JOIN silver.order_items i USING (order_id)"
             " LEFT JOIN silver.products p USING (product_id)"
-            " LEFT JOIN silver.product_category_name_translation_all c USING (product_category_name)",
+            " LEFT JOIN silver.product_category_name_translation_all c USING (product_category_name)"
+            " WHERE f.order_status = 'delivered'",
         ),
     ],
 )
@@ -338,3 +358,130 @@ def test_customer_metric_plan_reaches_only_delivered_order_values(
     planned = planned_customer_values(plan, dimension, ONTOLOGY)
     assert row_count(f"({planned} EXCEPT {expected})") == 0
     assert row_count(f"({expected} EXCEPT {planned})") == 0
+
+
+ORDERS = "SELECT order_id FROM silver.orders"
+
+
+class ReleasedOrders(NamedTuple):
+    filters: list[Filter]
+    expected: str
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        pytest.param(ReleasedOrders([], ORDERS), id="조건 없음"),
+        pytest.param(
+            ReleasedOrders([where("order_status", Op.EQ, "canceled")], f"{ORDERS} WHERE order_status = 'canceled'"),
+            id="취소 상태",
+        ),
+        pytest.param(
+            ReleasedOrders(
+                [where("product_category", Op.EQ, "office_furniture")],
+                f"{ORDERS} INTERSECT {orders_with_item("category = 'office_furniture'")}",
+            ),
+            id="상품 카테고리",
+        ),
+    ],
+)
+def test_released_order_count_covers_orders_of_every_status(row_count: RowCount, case: ReleasedOrders) -> None:
+    assert row_count(f"(({case.expected}) EXCEPT ({DELIVERED_ORDERS}))") > 0
+    planned = planned_keys("order_count", case.filters, "order_id", orders="all")
+    assert_same_rows(row_count, planned, case.expected)
+
+
+def days_between(start: str, end: str) -> DimensionRef:
+    return DimensionRef(elapsed=Elapsed(start=start, end=end, unit=PeriodUnit.DAY))
+
+
+def planned_order_days(days: DimensionRef, dimensions: list[str], orders: OrderScope) -> str:
+    value = ValueAggregate(name="days", aggregate="avg", per="order", of=days, orders=orders)
+    split = [DimensionRef(id=dimension) for dimension in dimensions]
+    plan = plan_joins(value, split, [], ONTOLOGY, orders=orders)
+    assert isinstance(plan, JoinPlan)
+    assert plan.exists_filters == []
+    assert days.elapsed is not None
+    clause, aliases = aliased_from(plan)
+    sources = [value_source(d, ONTOLOGY) for d in (*dimensions, days.elapsed.start, days.elapsed.end)]
+    *columns, start, end = [f"{aliases[node]}.{column}" for node, column in sources]
+    selected = ", ".join(["t0.order_id", *columns, f"CAST({end} AS DATE) - CAST({start} AS DATE)"])
+    keyword = "SELECT" if plan.distinct_key is None else "SELECT DISTINCT"
+    conditions = [condition_sql(item, aliases, ONTOLOGY) for item in plan.row_filters]
+    return f"{keyword} {selected} FROM {clause} WHERE {' AND '.join(['TRUE', *conditions])}"
+
+
+HANDOVER_DAYS = "date_diff('day', o.order_approved_at, o.order_delivered_carrier_date)"
+HANDOVER_DAYS_BY_STATE = (
+    f"SELECT o.order_id, c.customer_state, {HANDOVER_DAYS} FROM silver.orders o"
+    " JOIN silver.customers c USING (customer_id)"
+)
+HANDOVER_DAYS_BY_ITEM = (
+    f"SELECT o.order_id, i.category, {HANDOVER_DAYS} FROM silver.orders o"
+    f" LEFT JOIN ({CATEGORIZED_ITEMS}) i USING (order_id)"
+)
+HANDOVER_DAYS_BY_CATEGORY = HANDOVER_DAYS_BY_ITEM.replace("SELECT", "SELECT DISTINCT", 1)
+
+
+def days_since_first_purchase(first_among: str) -> str:
+    purchases = "SELECT * FROM silver.orders JOIN silver.customers USING (customer_id)"
+    first = (
+        f"SELECT customer_unique_id, MIN(order_purchase_timestamp) AS first_at FROM ({purchases})"
+        f" WHERE {first_among} GROUP BY customer_unique_id"
+    )
+    return (
+        f"SELECT p.order_id, date_diff('day', f.first_at, p.order_purchase_timestamp) FROM ({purchases}) p"
+        f" JOIN ({first}) f USING (customer_unique_id) WHERE p.order_status = 'delivered'"
+    )
+
+
+class OrderDays(NamedTuple):
+    days: DimensionRef
+    dimensions: list[str]
+    orders: OrderScope
+    expected: str
+    mistakes: list[str]
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        pytest.param(
+            OrderDays(
+                days_between("approved_date", "carrier_date"),
+                ["customer_state"],
+                "delivered",
+                f"{HANDOVER_DAYS_BY_STATE} WHERE o.order_status = 'delivered'",
+                [HANDOVER_DAYS_BY_STATE],
+            ),
+            id="배송 완료 주문을 고객 주로 나눔",
+        ),
+        pytest.param(
+            OrderDays(
+                days_between("approved_date", "carrier_date"),
+                ["product_category"],
+                "all",
+                HANDOVER_DAYS_BY_CATEGORY,
+                [HANDOVER_DAYS_BY_ITEM, f"{HANDOVER_DAYS_BY_CATEGORY} WHERE o.order_status = 'delivered'"],
+            ),
+            id="모든 주문을 상품 카테고리로 나눔",
+        ),
+        pytest.param(
+            OrderDays(
+                days_between("first_purchase_date", "purchase_date"),
+                [],
+                "delivered",
+                days_since_first_purchase("order_status = 'delivered'"),
+                [days_since_first_purchase("TRUE")],
+            ),
+            id="첫 구매부터 구매까지",
+        ),
+    ],
+)
+def test_value_aggregate_plan_reads_each_order_value_once(row_count: RowCount, case: OrderDays) -> None:
+    for mistake in case.mistakes:
+        differing = [f"(({a}) EXCEPT ALL ({b}))" for a, b in ((mistake, case.expected), (case.expected, mistake))]
+        assert sum(row_count(rows) for rows in differing) > 0
+    planned = planned_order_days(case.days, case.dimensions, case.orders)
+    assert_same_rows(row_count, planned, case.expected)
+    assert row_count(f"({planned})") == row_count(f"({case.expected})")

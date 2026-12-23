@@ -20,7 +20,8 @@ metrics:
       table: gold.fact_order_items
       column: seller_id
 
-    default_filters: []
+    default_filters:
+      - rule: valid_order
 
   - id: sold_product_count
     name: Sold Product Count
@@ -43,4 +44,5 @@ metrics:
       table: gold.fact_order_items
       column: product_id
 
-    default_filters: []
+    default_filters:
+      - rule: valid_order

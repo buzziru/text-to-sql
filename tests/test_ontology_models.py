@@ -117,7 +117,7 @@ OPTIONAL: dict[str, set[str]] = {
     "concepts": {"attributes.aliases", "attributes.value_domain"},
     "relationships": set(),
     "metrics": set(),
-    "dimensions": {"description", "group_with", "labels", "null_label", "result_notes"},
+    "dimensions": {"aggregatable", "description", "group_with", "labels", "null_label", "result_notes"},
     "rules": {"applies_when", "unknown_when"},
     "constraints": {
         "applies_when", "attributes", "conditions", "conditions.tolerance", "conditions.when", "null_policy",

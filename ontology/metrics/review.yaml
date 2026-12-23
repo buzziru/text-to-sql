@@ -19,4 +19,5 @@ metrics:
       table: gold.fact_orders
       column: review_score
 
-    default_filters: []
+    default_filters:
+      - rule: valid_order

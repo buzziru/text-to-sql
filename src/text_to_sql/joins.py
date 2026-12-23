@@ -6,22 +6,27 @@ fan-out은 지표의 한 행이 조인 상대의 여러 행과 짝지어져 복�
 
 from collections.abc import Iterable
 from dataclasses import dataclass
+from typing import Any
 
 from text_to_sql.ir import (
     Dimension,
     DimensionFilter,
+    DimensionRef,
     EntityDimension,
     Filter,
     MetricFilter,
     Op,
+    OrderScope,
     Params,
     SegmentFilter,
     TimeRangeFilter,
+    ValueAggregate,
 )
 from text_to_sql.ontology import Ontology, rule_parameters
 
 ADDITIVE = frozenset({"SUM", "COUNT"})
 VALID_ORDER = SegmentFilter(kind="segment", rule="valid_order")
+RELEASABLE_GRAINS = {"order", "order_item"}
 POSITIVE_OPS = {Op.NE: Op.EQ, Op.NOT_IN: Op.IN}
 
 
@@ -99,21 +104,60 @@ def base_metrics(metric: str, ontology: Ontology) -> list[str]:
     return [base for part in ("numerator", "denominator") for base in base_metrics(item[part], ontology)]
 
 
+def value_fan_outs(value: DimensionRef, per: str, ontology: Ontology) -> list[str]:
+    """개체 하나에 값이 여럿 짝지어지는 관계의 id를 모은다. 비어 있으면 개체마다 값이 하나로 정해진다."""
+    return list(dict.fromkeys(
+        step.relationship
+        for node in _dimension_nodes(value, ontology)
+        for step in _path(per, node.concept, ontology)
+        if step.fans_out
+    ))
+
+
+def releases_orders(metric: str, ontology: Ontology) -> bool:
+    """배송 완료 조건을 풀 수 있는 지표인지 본다.
+
+    주문이나 상품 항목을 한 행으로 세고 기본 조건이 배송 완료뿐인 지표만 푼다. 고객별로 미리 계산한 값과 배송
+    기록을 쓰는 지표는 배송 완료 주문으로만 정의된다. 비율은 분자와 분모를 모두 풀 수 있어야 한다.
+    """
+    items = [ontology.metrics[base] for base in base_metrics(metric, ontology)]
+    return all(
+        item["grain"]["concept"] in RELEASABLE_GRAINS
+        and [entry["rule"] for entry in item["default_filters"]] == [VALID_ORDER.rule]
+        for item in items
+    )
+
+
+def _value_item(value: ValueAggregate, ontology: Ontology) -> dict[str, Any]:
+    """차원값의 집계를 지표 정의와 같은 꼴로 만든다. 개체가 주문 하나에 속하면 배송 완료 주문만 세는 것이 기본이다."""
+    (order,) = _filter_nodes(VALID_ORDER, ontology)
+    in_one_order = not any(step.fans_out for step in _path(value.per, order.concept, ontology))
+    return {
+        "aggregation": value.aggregate.upper(),
+        "grain": {"concept": value.per, "attribute": ontology.concepts[value.per]["identity"]["attribute"]},
+        "source": {"table": _identity_node(value.per, ontology).table},
+        "default_filters": [{"rule": VALID_ORDER.rule}] if in_one_order else [],
+    }
+
+
 def plan_joins(
-    metric: str,
+    metric: str | ValueAggregate,
     dimensions: Iterable[Dimension],
     filters: Iterable[Filter],
     ontology: Ontology,
     per: str | None = None,
     params: Params | None = None,
+    orders: OrderScope = "delivered",
 ) -> JoinPlan | Rejection:
-    """비율이 아닌 지표 하나의 조인 계획을 만든다. 지표의 `default_filters`도 필터로 넣는다.
+    """비율이 아닌 지표나 차원값의 집계 하나의 조인 계획을 만든다. 지표의 `default_filters`도 필터로 넣는다.
 
     `dimensions`와 `filters`는 그 지표에 걸리는 것이다(`Measure.split`으로 바꾼 차원, IR과 지표의 조건).
     `per`는 지표를 개체마다 집계할 때(`MetricFilter`, `EntityDimension`) 그 개체의 개념이다.
     `params`는 지표가 받는 파라미터의 값이고, 그 파라미터를 받는 `default_filters`에 넘긴다.
+    `orders`가 `all`이면 `default_filters`에서 배송 완료 조건을 뺀다. `releases_orders`인 지표에만 쓴다.
+    차원값의 집계에 적힌 `filters`와 `orders`는 읽지 않으므로 지표처럼 인자로 넘긴다.
     """
-    item = ontology.metrics[metric]
+    item = _value_item(metric, ontology) if isinstance(metric, ValueAggregate) else ontology.metrics[metric]
     grain = item["grain"]["concept"]
     grouped = {ref.ref: _dimension_nodes(ref, ontology) for ref in dimensions}
     if per is not None:
@@ -127,11 +171,15 @@ def plan_joins(
     }
     fan_outs = {name: relationships for name, relationships in fan_outs.items() if relationships}
     if fan_outs and item["aggregation"] in ADDITIVE:
-        return Rejection(metric, fan_outs)
+        return Rejection(metric if isinstance(metric, str) else metric.ref, fan_outs)
 
     outer = _Joins(Node(grain, item["source"]["table"]), ontology)
     for nodes in grouped.values():
         for node in nodes:
+            outer.reach(node)
+
+    if isinstance(metric, ValueAggregate):
+        for node in _dimension_nodes(metric.of, ontology):
             outer.reach(node)
 
     values = params or {}
@@ -140,6 +188,7 @@ def plan_joins(
             kind="segment", rule=rule, params={name: values[name] for name in rule_parameters(rule, ontology)}
         )
         for rule in (entry["rule"] for entry in item["default_filters"])
+        if orders == "delivered" or rule != VALID_ORDER.rule
     ]
     (order,) = _filter_nodes(VALID_ORDER, ontology)
     to_orders = frozenset(step.relationship for step in _path(grain, order.concept, ontology) if step.fans_out)

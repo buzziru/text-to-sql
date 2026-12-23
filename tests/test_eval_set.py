@@ -16,7 +16,13 @@ from text_to_sql.config import DB_PATH
 from text_to_sql.ir import IR, DimensionRef, MetricRef, Op, Share
 from text_to_sql.ir_forms import ir_forms
 from text_to_sql.ontology import load_ontology
-from text_to_sql.validate import ir_calc_problems, ir_params_problems, missing_ids
+from text_to_sql.validate import (
+    ir_calc_problems,
+    ir_order_problems,
+    ir_params_problems,
+    ir_value_problems,
+    missing_ids,
+)
 
 type Item = dict[str, Any]
 type Rows = list[tuple[Any, ...]]
@@ -187,6 +193,8 @@ def test_partitions_add_up_to_total(pair: Pair, con: duckdb.DuckDBPyConnection) 
     _, rows = result(con, sql)
     checked = 0
     for i, metric in enumerate(model.metrics, start=len(model.dimensions)):
+        if not isinstance(metric, MetricRef):
+            continue
         item = METRICS.get(metric.id)
         changed = metric.calc or metric.filters or metric.split_by or metric.each
         if changed or item is None or item["aggregation"] not in ADDITIVE | {"COUNT_DISTINCT"}:
@@ -402,4 +410,5 @@ def test_gold_ir_fits_ontology(pair: Pair) -> None:
     ir = IR.model_validate(pair.ir)
     if missing_ids([ir], ONTOLOGY):
         pytest.skip("온톨로지에 없는 id를 쓴다")
-    assert [*ir_params_problems(ir, ONTOLOGY), *ir_calc_problems(ir, ONTOLOGY)] == []
+    checks = [ir_params_problems, ir_calc_problems, ir_order_problems, ir_value_problems]
+    assert [problem for check in checks for problem in check(ir, ONTOLOGY)] == []

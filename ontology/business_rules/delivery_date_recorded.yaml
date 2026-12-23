@@ -6,7 +6,7 @@ description: >
   고객에게 배송된 시각이 기록된 주문. 배송 지연 여부를 판정할 수 있는 주문이다.
 
 condition: >
-  order_delivered_customer_date IS NOT NULL
+  delivered_at IS NOT NULL
 
 scope:
   concept: order

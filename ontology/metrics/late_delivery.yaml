@@ -20,6 +20,7 @@ metrics:
       column: order_id
 
     default_filters:
+      - rule: valid_order
       - rule: late_delivery
 
   - id: delivery_recorded_order_count
@@ -42,6 +43,7 @@ metrics:
       column: order_id
 
     default_filters:
+      - rule: valid_order
       - rule: delivery_date_recorded
 
   - id: average_delay_days
@@ -62,11 +64,12 @@ metrics:
     source:
       table: gold.fact_orders
       column:
-        - order_estimated_delivery_date
-        - order_delivered_customer_date
+        - estimated_delivery_date
+        - delivered_at
       operation: days_between
 
     default_filters:
+      - rule: valid_order
       - rule: late_delivery
 
   - id: average_delivery_days
@@ -88,9 +91,10 @@ metrics:
     source:
       table: gold.fact_orders
       column:
-        - order_purchase_timestamp
-        - order_delivered_customer_date
+        - purchased_at
+        - delivered_at
       operation: days_between
 
     default_filters:
+      - rule: valid_order
       - rule: delivery_date_recorded

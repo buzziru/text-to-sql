@@ -161,6 +161,7 @@ class Dimension(_Model):
     aliases: list[Text | GrainAlias]
     source: AttributeRef | RuleRef
     data_type: DataType
+    aggregatable: bool = True
     time_grains: list[Annotated[Grain, Field(strict=False)]] = []
     labels: Annotated[dict[bool, Text], Field(min_length=2)] | None = None
     null_label: Text | None = None

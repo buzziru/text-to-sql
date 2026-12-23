@@ -18,4 +18,5 @@ metrics:
       table: gold.fact_orders
       column: order_id
 
-    default_filters: []
+    default_filters:
+      - rule: valid_order

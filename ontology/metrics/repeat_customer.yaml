@@ -19,6 +19,7 @@ metrics:
       column: customer_unique_id
 
     default_filters:
+      - rule: valid_order
       - rule: repeat_customer
 
   - id: median_days_to_second_purchase
