@@ -81,7 +81,7 @@ NULL 칸에 "있음"이 없으면 지금 데이터에 NULL이 없다.
 | `review_score` | INTEGER | | 평점(1\~5) |
 | `review_comment_title` | VARCHAR | 있음 | 리뷰 제목 |
 | `review_comment_message` | VARCHAR | 있음 | 리뷰 내용 |
-| `review_created_at` | TIMESTAMP | | 리뷰가 만들어진 시각 |
+| `review_created_date` | DATE | | 리뷰가 만들어진 날 |
 | `review_answered_at` | TIMESTAMP | | 리뷰에 답변한 시각 |
 
 ### silver.customers
