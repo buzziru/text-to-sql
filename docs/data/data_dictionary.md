@@ -17,8 +17,8 @@
 | [`silver.geolocation`](#silvergeolocation) | 우편번호 앞자리의 좌표 하나 | 없음 | 우편번호 앞자리. 바로 조인하면 행이 늘어난다 |
 | [`silver.city_corrections`](#silvercity_corrections) | 도시명 교정 규칙 | `state`, `zip_code_prefix`, `original_city` | |
 | [`silver.v_order_quality`](#silverv_order_quality) | 주문(뷰) | `order_id` | `order_id` → orders |
-| [`gold.fact_orders`](#goldfact_orders) | 배송 완료 주문 | `order_id` | `order_id` → orders |
-| [`gold.fact_order_items`](#goldfact_order_items) | 배송 완료 주문의 상품 | `order_id`, `order_item_id` | `order_id` → fact_orders, `product_id` → dim_products, `seller_id` → sellers |
+| [`gold.fact_orders`](#goldfact_orders) | 모든 상태의 주문 | `order_id` | `order_id` → orders |
+| [`gold.fact_order_items`](#goldfact_order_items) | 모든 상태의 주문에 든 상품 | `order_id`, `order_item_id` | `order_id` → fact_orders, `product_id` → dim_products, `seller_id` → sellers |
 | [`gold.dim_customers`](#golddim_customers) | 배송 완료 주문이 있는 고객 | `customer_unique_id` | `customer_unique_id` → fact_orders |
 | [`gold.customer_rfm`](#goldcustomer_rfm) | 2017년 이후 첫 구매한 고객의 RFM 점수와 세그먼트 | `customer_unique_id` | `customer_unique_id` → dim_customers |
 | [`gold.dim_sellers`](#golddim_sellers) | 2017년 이후 배송 완료 주문에서 판 판매자 | `seller_id` | `seller_id` → sellers |
@@ -188,31 +188,35 @@ NULL은 비교할 값이 없다는 뜻이다. 시각 비교는 한쪽 시각이 
 
 ### gold.fact_orders
 
-`order_status = 'delivered'`인 주문만 있다. 전체 주문을 보려면 `silver.orders`를 쓴다.
+모든 상태의 주문이 있다. 배송 완료 주문만 보려면 `order_status = 'delivered'`를 건다. 상품이 기록되지 않은 주문은 금액이 NULL이다.
 
 | 컬럼 | 타입 | NULL | 의미 |
 | --- | --- | --- | --- |
 | `order_id` | VARCHAR | | 주문 식별자 |
 | `customer_id` | VARCHAR | | 고객 레코드 식별자 |
+| `order_status` | VARCHAR | | 주문 상태 |
 | `customer_unique_id` | VARCHAR | | 실제 고객 식별자 |
 | `customer_state` | VARCHAR | | 배송지 주 |
 | `customer_city` | VARCHAR | | 배송지 도시(정규화하고 교정한 이름) |
 | `order_purchase_timestamp` | TIMESTAMP | | 주문한 시각 |
+| `order_approved_at` | TIMESTAMP | 있음 | 결제가 승인된 시각 |
+| `order_delivered_carrier_date` | TIMESTAMP | 있음 | 배송업체에 넘긴 시각. 승인보다 빠른 주문이 있다 |
 | `order_delivered_customer_date` | TIMESTAMP | 있음 | 고객에게 배송된 시각. 판매자가 여럿인 주문은 먼저 도착한 상품의 시각일 수 있다. 배송 완료인데 값이 없는 주문이 8건 있다 |
 | `order_estimated_delivery_date` | TIMESTAMP | | 배송 예정일 |
-| `product_amount` | DECIMAL(38,2) | | 상품 가격의 합 |
-| `freight_amount` | DECIMAL(38,2) | | 배송비의 합 |
-| `order_total_amount` | DECIMAL(38,2) | | 상품 가격과 배송비의 합. 결제 금액과 다를 수 있다 |
+| `product_amount` | DECIMAL(38,2) | 있음 | 상품 가격의 합 |
+| `freight_amount` | DECIMAL(38,2) | 있음 | 배송비의 합 |
+| `order_total_amount` | DECIMAL(38,2) | 있음 | 상품 가격과 배송비의 합. 결제 금액과 다를 수 있다 |
 | `review_score` | DOUBLE | 있음 | 리뷰 점수. 리뷰가 둘 이상이면 평균이라 정수가 아닐 수 있다 |
 
 ### gold.fact_order_items
 
-배송 완료 주문의 상품만 있다.
+모든 상태의 주문에 든 상품이 있다. 배송 완료 주문만 보려면 `order_status = 'delivered'`를 건다.
 
 | 컬럼 | 타입 | NULL | 의미 |
 | --- | --- | --- | --- |
 | `order_id` | VARCHAR | | 주문 식별자 |
 | `order_item_id` | TINYINT | | 주문 안의 상품 순번 |
+| `order_status` | VARCHAR | | 주문 상태 |
 | `product_id` | VARCHAR | | 상품 식별자 |
 | `seller_id` | VARCHAR | | 판매자 식별자 |
 | `price` | DECIMAL(12,2) | | 상품 가격 |

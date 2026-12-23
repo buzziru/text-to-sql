@@ -218,13 +218,13 @@ def test_lone_negative_filter_on_customer_metric_looks_at_valid_orders() -> None
     assert group.filters == [late, VALID_ORDER]
 
 
-@pytest.mark.parametrize("metric, dimension", [
-    ("observable_customer_count", "rfm_segment"),
-    ("customer_count", "customer_state"),
-    ("customer_count", "product_category"),
-])
-def test_valid_order_is_not_added_without_fan_out_to_orders(metric: str, dimension: str) -> None:
-    assert VALID_ORDER not in plan(metric, [dimension]).row_filters
+def test_valid_order_is_not_added_without_fan_out_to_orders() -> None:
+    assert VALID_ORDER not in plan("observable_customer_count", ["rfm_segment"]).row_filters
+
+
+@pytest.mark.parametrize("dimension", ["customer_state", "product_category"])
+def test_default_valid_order_is_applied_once(dimension: str) -> None:
+    assert plan("customer_count", [dimension]).row_filters.count(VALID_ORDER) == 1
 
 
 def test_filter_beyond_shared_fan_out_uses_exists_from_joined_row() -> None:

@@ -10,6 +10,7 @@ amounts AS (
         customer_unique_id,
         SUM(product_amount) AS product_amount
     FROM gold.fact_orders
+    WHERE order_status = 'delivered'
     GROUP BY customer_unique_id
 ),
 

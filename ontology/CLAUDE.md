@@ -1,7 +1,7 @@
 # 온톨로지 YAML 규약
 
 - 키와 형식의 정본은 `src/text_to_sql/ontology.py`의 모델이다. 모델에 없는 키, 빠진 필수 키, 값이 빈 키, 없는 `id`를 가리키는 참조가 있으면 `load_ontology`가 실패한다. 테이블과 컬럼이 DB에 있는지는 테스트가 본다. 새 키는 모델에 먼저 더한다. 이 문서에는 키의 뜻과 쓰는 규칙만 적는다.
-- 원천은 `source.table`(`<스키마>.<테이블>`)과 `source.column`으로 적는다. 개념과 속성은 silver를 원천으로 두고, gold에만 있는 값은 gold를 원천으로 둔다. 지표는 `grain`이 주문이면 `gold.fact_orders`, 상품 항목이면 `gold.fact_order_items`, 고객이면 `gold.dim_customers`를 원천으로 둔다. 세 테이블에는 배송 완료 주문만 들어 있다. gold에 값을 더하는 기준은 `sql/CLAUDE.md`를 따른다. Customer는 identity의 id와 grain이 일치하는 `gold.dim_customers`를 원천으로 둔다.
+- 원천은 `source.table`(`<스키마>.<테이블>`)과 `source.column`으로 적는다. 개념과 속성은 silver를 원천으로 두고, gold에만 있는 값은 gold를 원천으로 둔다. 지표는 `grain`이 주문이면 `gold.fact_orders`, 상품 항목이면 `gold.fact_order_items`, 고객이면 `gold.dim_customers`를 원천으로 둔다. 두 팩트에는 모든 상태의 주문이, `gold.dim_customers`에는 배송 완료 주문만 들어 있다. gold에 값을 더하는 기준은 `sql/CLAUDE.md`를 따른다. Customer는 identity의 id와 grain이 일치하는 `gold.dim_customers`를 원천으로 둔다.
 - 설명과 별칭은 한국어로 쓴다.
 - 별칭은 그 항목의 값 하나를 가리킨다. 시간 차원의 별칭이 grain을 정하는 말(첫 구매월, 주문일)이면 문자열 대신 `{text: <별칭>, grain: <grain>}`으로 적어 그 grain을 함께 둔다. 지표의 별칭이 파라미터 값을 정하는 말(분기 내 재구매율)이면 `{text: <별칭>, params: {<파라미터>: <값>}}`으로 적는다. 둘 다 정하지 않는 말(구매 시점, N일 내 재구매율)은 문자열로 둔다.
 - 다른 개념의 같은 종류 항목과 겹칠 수 있는 말은 주체나 대상을 붙여 쓴다(`고객 도시`, `리뷰 점수`).
@@ -40,7 +40,7 @@
 - 지표의 값은 `source`의 컬럼을 `aggregation`으로 집계한 것이다. SQL 식은 적지 않는다. 컴파일러와 Power BI가 같은 정의에서 각자의 식을 만든다. 컬럼 둘을 계산한 값을 집계하면 `source.column`을 목록으로 적고 `source.operation`에 계산을 적는다. `add`는 두 컬럼의 합, `days_between`은 첫 컬럼의 날짜부터 둘째 컬럼의 날짜까지의 일수(시각은 버린다)다.
 - 지표의 원천 테이블은 `grain.attribute`와 이름이 같은 컬럼으로 그 개념에 조인한다.
 - 비율 지표의 `numerator`와 `denominator`에는 지표 `id`를 적는다. 분자와 분모를 각각 집계한 뒤 나누며, 둘 다 나눌 수 있는 차원으로만 나눈다.
-- 지표는 다른 언급이 없으면 배송 완료 주문만 센다.
+- 지표는 다른 언급이 없으면 배송 완료 주문만 센다. 두 팩트를 원천으로 두는 지표는 `default_filters`에 `valid_order`를 적는다.
 - `default_filters`에는 조건을 다시 쓰지 않고 업무 규칙의 `id`를 `rule`로 적는다. 원천 테이블이 이미 그 조건으로 걸러져 있으면 비워 둔다.
 - 규칙의 `condition`은 `scope.table`의 한 행에 거는 SQL 조건이다. 날짜는 `{analysis_start_date}`처럼 `reference_dates`의 `id`를 중괄호로 감싸 적고, 컴파일러가 값으로 바꾼다. 질문마다 바뀌는 기준값은 `{days}`처럼 `parameters`의 `id`를 같은 꼴로 적는다. 지표가 받는 파라미터는 `default_filters`의 규칙이 받는 것이고, 값은 IR이 `params`로 준다. 파라미터를 받는 규칙은 차원의 `source`와 제약의 `applies_when`에 쓰지 않는다.
 - `group_with`에는 늘 함께 나눠야 하는 차원의 `id`를 적는다. 이 차원은 컴파일러가 붙이고, IR에는 질문이 말한 차원만 적는다.

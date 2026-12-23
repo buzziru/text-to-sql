@@ -6,6 +6,7 @@ WITH first_orders AS (
             AS first_order_late,
         review_score AS first_order_review_score
     FROM gold.fact_orders
+    WHERE order_status = 'delivered'
     QUALIFY ROW_NUMBER() OVER (
         PARTITION BY customer_unique_id
         ORDER BY order_purchase_timestamp, order_id
@@ -19,6 +20,7 @@ customers AS (
         MAX(order_purchase_timestamp) AS last_purchase_at,
         COUNT(DISTINCT CAST(order_purchase_timestamp AS DATE)) AS purchase_date_count
     FROM gold.fact_orders
+    WHERE order_status = 'delivered'
     GROUP BY customer_unique_id
 ),
 
@@ -31,7 +33,8 @@ second_purchases AS (
     INNER JOIN customers c
         ON f.customer_unique_id = c.customer_unique_id
 
-    WHERE CAST(f.order_purchase_timestamp AS DATE) > CAST(c.first_purchase_at AS DATE)
+    WHERE f.order_status = 'delivered'
+        AND CAST(f.order_purchase_timestamp AS DATE) > CAST(c.first_purchase_at AS DATE)
     GROUP BY f.customer_unique_id
 )
 

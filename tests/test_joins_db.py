@@ -240,9 +240,9 @@ def test_category_filter_and_its_negation_split_all_orders(row_count: RowCount) 
     for item in (matches, differs):
         plan = plan_joins("order_count", [], [item], ONTOLOGY)
         assert isinstance(plan, JoinPlan)
-        assert plan.row_filters == []
+        assert plan.row_filters == [VALID_ORDER]
     matching, others = planned_orders(matches), planned_orders(differs)
-    total = row_count("(SELECT DISTINCT order_id FROM gold.fact_orders)")
+    total = row_count(f"({DELIVERED_ORDERS})")
     assert 0 < row_count(f"({matching})") < total
     assert row_count(f"({matching})") + row_count(f"({others})") == total
     expected = f"{DELIVERED_ORDERS} INTERSECT {orders_with_item("category = 'office_furniture'")}"
@@ -318,13 +318,17 @@ def planned_customer_values(plan: JoinPlan, dimension: str, ontology: Ontology) 
 @pytest.mark.parametrize(
     ("dimension", "expected"),
     [
-        ("customer_state", "SELECT customer_unique_id, customer_state FROM gold.fact_orders"),
+        (
+            "customer_state",
+            "SELECT customer_unique_id, customer_state FROM gold.fact_orders WHERE order_status = 'delivered'",
+        ),
         (
             "product_category",
             "SELECT f.customer_unique_id, c.product_category_name_english FROM gold.fact_orders f"
             " LEFT JOIN silver.order_items i USING (order_id)"
             " LEFT JOIN silver.products p USING (product_id)"
-            " LEFT JOIN silver.product_category_name_translation_all c USING (product_category_name)",
+            " LEFT JOIN silver.product_category_name_translation_all c USING (product_category_name)"
+            " WHERE f.order_status = 'delivered'",
         ),
     ],
 )

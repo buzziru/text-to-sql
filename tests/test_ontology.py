@@ -185,7 +185,7 @@ def test_item_amounts_match_fact_orders(con: duckdb.DuckDBPyConnection, metric: 
     item_level, order_level = fetch_row(
         con,
         f"SELECT ({metric_sql(METRICS[metric])}),"
-        f" (SELECT SUM({column}) FROM gold.fact_orders)"
+        f" (SELECT SUM({column}) FROM gold.fact_orders WHERE {RULES['valid_order']['condition']})"
     )
     assert item_level == order_level
 
@@ -232,12 +232,35 @@ def test_gold_date_check_finds_violations_per_file() -> None:
         "03_fact_orders.sql: 날짜 리터럴은 기준일 별칭으로만 쓴다"]
 
 
+def test_metrics_on_all_orders_count_valid_orders_by_default() -> None:
+    missing = [
+        id_ for id_, item in METRICS.items()
+        if item["aggregation"] != "RATIO"
+        and item["source"]["table"].startswith("gold.fact_order")
+        and {"rule": "valid_order"} not in item["default_filters"]
+    ]
+    assert missing == []
+
+
+def test_facts_keep_every_order_and_item(con: duckdb.DuckDBPyConnection) -> None:
+    for fact, source, key in (
+        ("gold.fact_orders", "silver.orders", "order_id"),
+        ("gold.fact_order_items", "silver.order_items", "order_id, order_item_id"),
+    ):
+        assert con.execute(f"SELECT {key} FROM {source} EXCEPT ALL SELECT {key} FROM {fact}").fetchall() == []
+        assert con.execute(f"SELECT {key} FROM {fact} EXCEPT ALL SELECT {key} FROM {source}").fetchall() == []
+        assert con.execute(
+            f"SELECT COUNT(*) FROM {fact} f JOIN silver.orders o USING (order_id)"
+            " WHERE f.order_status IS DISTINCT FROM o.order_status"
+        ).fetchall() == [(0,)]
+
+
 def test_first_order_late_matches_late_delivery_rule(con: duckdb.DuckDBPyConnection) -> None:
     mismatched = fetch_row(
         con,
         "SELECT COUNT(*) FROM gold.dim_customers d JOIN ("
         f" SELECT customer_unique_id, {RULES['late_delivery']['condition']} AS late"
-        " FROM gold.fact_orders"
+        f" FROM gold.fact_orders WHERE {RULES['valid_order']['condition']}"
         " QUALIFY ROW_NUMBER() OVER (PARTITION BY customer_unique_id"
         " ORDER BY order_purchase_timestamp, order_id) = 1"
         ") f USING (customer_unique_id)"
@@ -247,7 +270,11 @@ def test_first_order_late_matches_late_delivery_rule(con: duckdb.DuckDBPyConnect
 
 
 def test_observation_end_date_is_last_purchase_date(con: duckdb.DuckDBPyConnection) -> None:
-    last = fetch_row(con, "SELECT MAX(order_purchase_timestamp)::DATE FROM gold.fact_orders")[0]
+    last = fetch_row(
+        con,
+        "SELECT MAX(order_purchase_timestamp)::DATE FROM gold.fact_orders"
+        f" WHERE {RULES['valid_order']['condition']}"
+    )[0]
     assert REFERENCE_DATES["observation_end_date"] == last
 
 

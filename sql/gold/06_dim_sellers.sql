@@ -15,7 +15,8 @@ seller_items AS (
 
     CROSS JOIN params p
 
-    WHERE f.order_purchase_timestamp >= p.start_date
+    WHERE f.order_status = 'delivered'
+        AND f.order_purchase_timestamp >= p.start_date
 ),
 
 streaks AS (
