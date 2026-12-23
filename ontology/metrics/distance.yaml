@@ -1,0 +1,24 @@
+metrics:
+  - id: average_distance_km
+    name: Average Distance (km)
+    aliases:
+      - 평균 배송 거리
+      - 고객과 판매자의 평균 거리
+      - 고객과 판매자 사이 평균 거리
+
+    description: >
+      팔린 상품마다 잰 고객과 판매자 사이 거리의 평균. 거리를 잴 수 없는 상품은 빼고 평균한다.
+
+    aggregation: AVG
+
+    grain:
+      concept: order_item
+      attribute:
+        - order_id
+        - order_item_id
+
+    source:
+      table: gold.fact_order_items
+      column: distance_km
+
+    default_filters: []

@@ -71,7 +71,7 @@ attributes:
     name: Delivered Customer Date
     aliases:
       - 고객 배송 시점
-    description: 상품이 고객에게 전달되어 배송 완료된 날짜와 시각
+    description: 상품이 고객에게 전달되어 배송 완료된 날짜와 시각. 판매자가 여럿인 주문은 먼저 도착한 상품의 시각일 수 있다.
     source:
       table: silver.orders
       column: order_delivered_customer_date
@@ -93,30 +93,4 @@ attributes:
     source:
       table: gold.fact_orders
       column: review_score
-    data_type: number
-
-  - id: uses_credit_card
-    name: Uses Credit Card
-    description: 주문 결제에 신용카드가 한 건이라도 들어 있는지. 다른 결제 수단과 섞어 낸 주문도 사용으로 본다.
-    source:
-      table: gold.fact_orders
-      column: uses_credit_card
-    data_type: boolean
-
-  - id: seller_count
-    name: Seller Count
-    description: 주문에 상품을 판 판매자의 수.
-    source:
-      table: gold.fact_orders
-      column: seller_count
-    data_type: number
-
-  - id: average_distance_km
-    name: Average Distance (km)
-    description: >
-      고객과 판매자 사이의 거리(km). 두 우편번호 앞자리의 대표 좌표 사이를 지표면을 따라 잰 최단 거리라 실제 배송 경로의 길이와 다르다.
-      주문 상품마다 잰 거리의 평균이고, 거리를 잴 수 없는 상품은 빼고 평균한다. 모든 상품의 거리를 잴 수 없는 주문은 값이 없다.
-    source:
-      table: gold.fact_orders
-      column: average_distance_km
     data_type: number

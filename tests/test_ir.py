@@ -469,10 +469,10 @@ INVALID = {
         "metrics": METRIC, "dimensions": [STATE],
         "having": [{"dimension": "purchase_date", "op": "=", "value": "SP"}]}),
     "having.dimension이 bins로 묶은 차원": Invalid(
-        "having.dimension 'delivery_distance'은 bins로 묶어 비교할 값이 없다",
+        "having.dimension 'recency_days'은 bins로 묶어 비교할 값이 없다",
         {
-        "metrics": METRIC, "dimensions": [{"id": "delivery_distance", "bins": [100]}],
-        "having": [{"dimension": "delivery_distance", "op": ">", "value": 100}]}),
+        "metrics": METRIC, "dimensions": [{"id": "recency_days", "bins": [100]}],
+        "having": [{"dimension": "recency_days", "op": ">", "value": 100}]}),
     "having의 차원 조건에 값이 없다": Invalid(
         "DimensionHaving]\n  Value error, =의 value는 값 하나다",
         {"metrics": METRIC, "dimensions": [STATE], "having": [{"dimension": "customer_state", "op": "="}]}),

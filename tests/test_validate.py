@@ -8,6 +8,7 @@ from text_to_sql.ir import (
     IR,
     Calc,
     Change,
+    Dimension,
     DimensionRef,
     Divide,
     Each,
@@ -164,7 +165,7 @@ def test_params_are_checked_in_every_place(case: Place) -> None:
 
 class Along(NamedTuple):
     label: str
-    dimension: DimensionRef
+    dimension: Dimension
     accepted: bool
 
 
@@ -174,8 +175,9 @@ ALONG = [
     Along("시간 차원, grain 있음", DimensionRef(id="purchase_date", grain=Grain.MONTH), True),
     Along("시간 차원, grain 없음", DimensionRef(id="purchase_date"), True),
     Along("수치 차원", DimensionRef(id="seller_revenue_decile"), True),
-    Along("구간으로 묶은 수치 차원", DimensionRef(id="delivery_distance", bins=[100, 500]), True),
+    Along("구간으로 묶은 수치 차원", DimensionRef(id="recency_days", bins=[100, 500]), True),
     Along("elapsed", DimensionRef(elapsed=MONTHS_SINCE_FIRST, name="months"), True),
+    Along("개체의 등급", EntityDimension(metric="order_count", per="customer", ntile=4, name="grade"), True),
     Along("문자열 차원", DimensionRef(id="product_category"), False),
     Along("bins를 붙인 문자열 차원", DimensionRef(id="product_category", bins=[3]), False),
 ]

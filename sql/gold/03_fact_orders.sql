@@ -39,38 +39,12 @@ reviews AS (
         AVG(review_score) AS review_score
     FROM silver.order_reviews
     GROUP BY order_id
-),
-
-payments AS (
-    SELECT
-        order_id,
-        BOOL_OR(payment_type = 'credit_card') AS uses_credit_card
-    FROM silver.order_payments
-    GROUP BY order_id
-),
-
-items AS (
-    SELECT
-        order_id,
-        COUNT(DISTINCT seller_id) AS seller_count,
-        AVG(distance_km) AS average_distance_km
-    FROM gold.fact_order_items
-    GROUP BY order_id
 )
 
 SELECT
     a.*,
-    r.review_score,
-    p.uses_credit_card,
-    i.seller_count,
-    i.average_distance_km
+    r.review_score
 FROM order_amounts a
 
 LEFT JOIN reviews r
-    ON a.order_id = r.order_id
-
-LEFT JOIN payments p
-    ON a.order_id = p.order_id
-
-LEFT JOIN items i
-    ON a.order_id = i.order_id;
+    ON a.order_id = r.order_id;

@@ -204,9 +204,6 @@ NULL은 비교할 값이 없다는 뜻이다. 시각 비교는 한쪽 시각이 
 | `freight_amount` | DECIMAL(38,2) | | 배송비의 합 |
 | `order_total_amount` | DECIMAL(38,2) | | 상품 가격과 배송비의 합. 결제 금액과 다를 수 있다 |
 | `review_score` | DOUBLE | 있음 | 리뷰 점수. 리뷰가 둘 이상이면 평균이라 정수가 아닐 수 있다 |
-| `uses_credit_card` | BOOLEAN | 있음 | 신용카드로 결제한 적이 있는지. 결제 기록이 없으면 NULL |
-| `seller_count` | BIGINT | | 주문에 상품을 판 판매자 수 |
-| `average_distance_km` | DOUBLE | 있음 | 고객과 판매자 사이의 지표면 최단 거리(km). 주문 상품마다 잰 거리의 평균이고, 좌표가 없는 상품은 뺀다 |
 
 ### gold.fact_order_items
 
