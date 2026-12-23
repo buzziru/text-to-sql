@@ -8,12 +8,12 @@ from typing import Any, NamedTuple
 
 import duckdb
 import pytest
-from pydantic import BaseModel
+from pydantic import BaseModel, create_model
 from test_ir import NO_MISMATCH, listed_forms, missing_ids, needs_mismatch
 from test_ontology import METRICS, metric_sql
 
 from text_to_sql.config import DB_PATH
-from text_to_sql.ir import IR, Share
+from text_to_sql.ir import IR, DimensionRef, MetricRef, Op, Share
 from text_to_sql.ir_forms import ir_forms
 from text_to_sql.ontology import load_ontology
 from text_to_sql.validate import ir_calc_problems, ir_params_problems
@@ -62,10 +62,13 @@ def match_key(ir: Item) -> str:
     """`docs/plan.md` 평가 절의 IR 일치가 비교하는 값. 정한 것만 빼므로 IR에 더한 필드는 저절로 비교한다."""
     model = IR.model_validate(ir)
 
+    def comparable(item: Item) -> Item:
+        if item.get("op") in (Op.IN, Op.NOT_IN):
+            item["value"] = unordered(item["value"])
+        return {k: v for k, v in item.items() if k != "name"}
+
     def dump(node: BaseModel) -> Item:
-        return json.loads(
-            node.model_dump_json(), object_hook=lambda item: {k: v for k, v in item.items() if k != "name"}
-        )
+        return json.loads(node.model_dump_json(), object_hook=comparable)
 
     dimensions = {d.ref: dump(d) for d in model.dimensions}
 
@@ -219,6 +222,153 @@ def test_match_key_ignores_names() -> None:
     assert match_key(named) == match_key(plain)
     swapped = dict(plain, dimensions=plain["dimensions"][::-1])
     assert match_key(swapped) == match_key(plain)
+
+
+class KeyCase(NamedTuple):
+    label: str
+    left: Item
+    right: Item
+
+
+MONTH: Item = {"id": "purchase_date", "grain": "month"}
+YEAR: Item = {"id": "purchase_date", "grain": "year"}
+CATEGORY: Item = {"id": "product_category"}
+STATE: Item = {"kind": "dimension", "dimension": {"id": "customer_state"}, "op": "=", "value": "SP"}
+REPEAT: Item = {"kind": "segment", "rule": "repeat_customer"}
+SHARE: Item = {"type": "share"}
+BY_MONTH: Item = {"metrics": [{"id": "product_revenue"}], "dimensions": [MONTH, CATEGORY]}
+
+
+def two_windows(first: str, second: str, by: str) -> Item:
+    return {"metrics": [{"id": "repeat_rate_within", "params": {"days": 30}, "name": first},
+                        {"id": "repeat_rate_within", "params": {"days": 90}, "name": second}],
+            "dimensions": [CATEGORY], "order_by": [{"by": by}], "limit": {"n": 5}}
+
+
+def two_grains(month: str, year: str, changes: Item) -> Item:
+    return {"metrics": [{"id": "product_revenue"}],
+            "dimensions": [dict(MONTH, name=month), dict(YEAR, name=year)]} | changes
+
+
+def calc(*steps: Item, dimensions: list[Item] | None = None) -> Item:
+    return {"metrics": [{"id": "product_revenue", "calc": list(steps)}], "dimensions": dimensions or [MONTH, CATEGORY]}
+
+
+def month_condition(name: str, year: str, reference: str, value: str) -> Item:
+    return two_grains(name, year, {"having": [{"dimension": reference, "op": ">=", "value": value}]})
+
+
+def metric_condition(changes: Item) -> Item:
+    condition = {"kind": "metric", "metric": "payment_amount", "per": "order", "op": ">", "value": 1}
+    return {"metrics": [{"id": "order_count"}], "filters": [condition | changes]}
+
+
+def top(order_by: list[Item], n: int = 5) -> Item:
+    return BY_MONTH | {"order_by": order_by, "limit": {"n": n}}
+
+
+REVENUE_DESC: Item = {"by": "product_revenue", "direction": "desc"}
+REVENUE_OVER: Item = {"metric": "product_revenue", "op": ">", "value": 1}
+MONTH_FROM: Item = {"dimension": "purchase_date", "op": ">=", "value": "2018-01-01"}
+RUNNING: Item = {"type": "running_total", "along": "purchase_date"}
+CHANGE: Item = {"type": "change", "time_dimension": "purchase_date", "shift": 1, "unit": "month",
+                "output": "difference"}
+MINUS: Item = {"type": "minus", "metric": "freight_amount"}
+
+SAME_MEANING = [
+    KeyCase("지표 이름", BY_MONTH, BY_MONTH | {"metrics": [{"id": "product_revenue", "name": "매출"}]}),
+    KeyCase("지표 순서", {"metrics": [{"id": "order_count"}, {"id": "customer_count"}]},
+            {"metrics": [{"id": "customer_count"}, {"id": "order_count"}]}),
+    KeyCase("차원 순서", BY_MONTH, BY_MONTH | {"dimensions": [CATEGORY, MONTH]}),
+    KeyCase("필터 순서", BY_MONTH | {"filters": [STATE, REPEAT]}, BY_MONTH | {"filters": [REPEAT, STATE]}),
+    KeyCase("지표 조건 안의 필터 순서", metric_condition({"filters": [STATE, REPEAT]}),
+            metric_condition({"filters": [REPEAT, STATE]})),
+    KeyCase("in 값의 순서", BY_MONTH | {"filters": [STATE | {"op": "in", "value": ["SP", "RJ"]}]},
+            BY_MONTH | {"filters": [STATE | {"op": "in", "value": ["RJ", "SP"]}]}),
+    KeyCase("having 순서", BY_MONTH | {"having": [REVENUE_OVER, MONTH_FROM]},
+            BY_MONTH | {"having": [MONTH_FROM, REVENUE_OVER]}),
+    KeyCase("limit 없는 order_by", BY_MONTH, BY_MONTH | {"order_by": [REVENUE_DESC]}),
+    KeyCase("order_by가 가리킨 이름", two_windows("a", "b", "a"), two_windows("b", "a", "b")),
+    KeyCase("limit.per가 가리킨 이름",
+            two_grains("a", "b", {"order_by": [REVENUE_DESC], "limit": {"n": 1, "per": ["a"]}}),
+            two_grains("b", "a", {"order_by": [REVENUE_DESC], "limit": {"n": 1, "per": ["b"]}})),
+    KeyCase("having이 가리킨 이름", month_condition("a", "b", "a", "2018-01-01"),
+            month_condition("b", "a", "b", "2018-01-01")),
+    KeyCase("share.within이 가리킨 이름",
+            calc(SHARE | {"within": ["a"]}, dimensions=[dict(MONTH, name="a"), dict(YEAR, name="b")]),
+            calc(SHARE | {"within": ["b"]}, dimensions=[dict(MONTH, name="b"), dict(YEAR, name="a")])),
+    KeyCase("running_total.along이 가리킨 이름",
+            calc(RUNNING | {"along": "a"}, dimensions=[dict(MONTH, name="a"), dict(YEAR, name="b")]),
+            calc(RUNNING | {"along": "b"}, dimensions=[dict(MONTH, name="b"), dict(YEAR, name="a")])),
+]
+
+DIFFERENT_MEANING = [
+    KeyCase("지표 params", {"metrics": [{"id": "repeat_rate_within", "params": {"days": 30}}]},
+            {"metrics": [{"id": "repeat_rate_within", "params": {"days": 90}}]}),
+    KeyCase("totals 방식", BY_MONTH | {"totals": "all"}, BY_MONTH | {"totals": "shown"}),
+    KeyCase("totals 유무", BY_MONTH, BY_MONTH | {"totals": "all"}),
+    KeyCase("limit.n", top([REVENUE_DESC], n=5), top([REVENUE_DESC], n=10)),
+    KeyCase("calc 유무", calc(), calc(SHARE)),
+    KeyCase("이은 calc 유무", calc(SHARE), calc(SHARE, RUNNING)),
+    KeyCase("이은 calc 종류", calc(SHARE, RUNNING), calc(SHARE, CHANGE)),
+    KeyCase("calc 내용", calc(CHANGE), calc(CHANGE | {"output": "pct_change"})),
+    KeyCase("share.within이 가리킨 차원",
+            calc(SHARE | {"within": ["a"]}, dimensions=[dict(MONTH, name="a"), dict(YEAR, name="b")]),
+            calc(SHARE | {"within": ["b"]}, dimensions=[dict(MONTH, name="a"), dict(YEAR, name="b")])),
+    KeyCase("calc의 minus 지표", calc(MINUS), calc(MINUS | {"metric": "payment_amount"})),
+    KeyCase("calc의 minus 절댓값", calc(MINUS), calc(MINUS | {"absolute": True})),
+    KeyCase("in 값", BY_MONTH | {"filters": [STATE | {"op": "in", "value": ["SP", "RJ"]}]},
+            BY_MONTH | {"filters": [STATE | {"op": "in", "value": ["SP", "MG"]}]}),
+    KeyCase("지표 필터의 minus 유무", metric_condition({}),
+            metric_condition({"minus": {"metric": "order_total_amount"}})),
+    KeyCase("지표 필터의 minus 지표", metric_condition({"minus": {"metric": "order_total_amount"}}),
+            metric_condition({"minus": {"metric": "product_revenue"}})),
+    KeyCase("차원 조건 유무", two_grains("a", "b", {}), month_condition("a", "b", "a", "2018-01-01")),
+    KeyCase("차원 조건의 값", month_condition("a", "b", "a", "2018-01-01"),
+            month_condition("a", "b", "a", "2018-02-01")),
+    KeyCase("차원 조건이 가리킨 차원", month_condition("a", "b", "a", "2018-01-01"),
+            month_condition("a", "b", "b", "2018-01-01")),
+    KeyCase("limit의 order_by 방향", top([REVENUE_DESC]), top([REVENUE_DESC | {"direction": "asc"}])),
+    KeyCase("limit의 order_by 순서", top([REVENUE_DESC, {"by": "purchase_date"}]),
+            top([{"by": "purchase_date"}, REVENUE_DESC])),
+    KeyCase("limit의 order_by가 가리킨 지표", two_windows("a", "b", "a"), two_windows("a", "b", "b")),
+]
+
+
+@pytest.mark.parametrize("case", SAME_MEANING, ids=lambda case: case.label)
+def test_match_key_is_equal_for_same_meaning(case: KeyCase) -> None:
+    for ir in (case.left, case.right):
+        IR.model_validate(ir)
+    assert match_key(case.left) == match_key(case.right)
+
+
+@pytest.mark.parametrize("case", DIFFERENT_MEANING, ids=lambda case: case.label)
+def test_match_key_differs_for_different_meaning(case: KeyCase) -> None:
+    for ir in (case.left, case.right):
+        IR.model_validate(ir)
+    assert match_key(case.left) != match_key(case.right)
+
+
+class ExtendedMetricRef(MetricRef):
+    new_field: int = 0
+
+
+class ExtendedDimensionRef(DimensionRef):
+    new_field: int = 0
+
+
+def test_match_key_compares_new_fields(monkeypatch: pytest.MonkeyPatch) -> None:
+    extended = create_model(
+        "ExtendedIR", __base__=IR, metrics=(list[ExtendedMetricRef], ...),
+        dimensions=(list[ExtendedDimensionRef], []), new_field=(int, 0),
+    )
+    monkeypatch.setitem(globals(), "IR", extended)
+    changed: list[Item] = [
+        BY_MONTH | {"new_field": 1},
+        BY_MONTH | {"metrics": [{"id": "product_revenue", "new_field": 1}]},
+        BY_MONTH | {"dimensions": [MONTH | {"new_field": 1}, CATEGORY]},
+    ]
+    assert [ir for ir in changed if match_key(ir) == match_key(BY_MONTH)] == []
 
 
 @pytest.mark.parametrize("name", SETS)
