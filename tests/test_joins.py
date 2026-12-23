@@ -9,6 +9,7 @@ from text_to_sql.ir import (
     DimensionFilter,
     DimensionRef,
     Elapsed,
+    EntityDimension,
     Filter,
     MetricFilter,
     Op,
@@ -271,6 +272,16 @@ def test_per_concept_is_treated_as_a_grouping() -> None:
     assert plan("order_count", per="seller").distinct_key == ("order_id",)
     assert plan_joins("payment_amount", [], [], ONTOLOGY, "seller") == Rejection("payment_amount", {"seller": (ITEM,)})
     assert len(plan("order_count", filters=[condition]).exists_filters) == 1
+
+    by_order = EntityDimension(metric="seller_count", per="order", name="group")
+    by_seller = EntityDimension(metric="order_count", per="seller", name="group")
+    payment_by_order = plan_joins("payment_amount", [by_order], [], ONTOLOGY)
+    assert isinstance(payment_by_order, JoinPlan)
+    assert payment_by_order.distinct_key is None
+    assert plan_joins("payment_amount", [by_seller], [], ONTOLOGY) == Rejection("payment_amount", {"group": (ITEM,)})
+    orders_by_seller = plan_joins("order_count", [by_seller], [], ONTOLOGY)
+    assert isinstance(orders_by_seller, JoinPlan)
+    assert orders_by_seller.distinct_key == ("order_id",)
 
 
 def test_time_range_filter_reaches_dimension_source() -> None:

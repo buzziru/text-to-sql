@@ -222,6 +222,16 @@ MONTH = {"id": "purchase_date", "grain": "month"}
 ELAPSED = {"start": "first_purchase_date", "end": "purchase_date", "unit": "month"}
 
 
+YEAR = {"id": "purchase_date", "grain": "year"}
+YEARS = {"kind": "time_range", "dimension": "purchase_date", "start": "2017-01-01", "end": "2018-01-01"}
+LATE = {"kind": "segment", "rule": "late_delivery"}
+SELLERS = {"metric": "seller_count", "per": "order", "name": "sellers"}
+
+
+def each(grain: str) -> Item:
+    return {"id": "purchase_date", "grain": grain, "stat": "avg"}
+
+
 def dimension_filter(dimension: Item, op: str, value: Scalar | list[Scalar] | None = None) -> Item:
     item = {"kind": "dimension", "dimension": dimension, "op": op}
     if value is not None:
@@ -466,6 +476,91 @@ INVALID = {
     "having의 차원 조건에 값이 없다": Invalid(
         "DimensionHaving]\n  Value error, =의 value는 값 하나다",
         {"metrics": METRIC, "dimensions": [STATE], "having": [{"dimension": "customer_state", "op": "="}]}),
+    "share 뒤에 divide": Invalid(
+        "calc는 하나만 쓰거나, share 뒤에 running_total, change, minus 가운데 하나를 잇거나",
+        {
+        "metrics": [{"id": "order_count", "calc": [
+            {"type": "share"}, {"type": "divide", "metric": "seller_count"}]}],
+        "dimensions": [STATE]}),
+    "moving_average 뒤에 minus": Invalid(
+        "calc는 하나만 쓰거나, share 뒤에 running_total, change, minus 가운데 하나를 잇거나",
+        {
+        "metrics": [{"id": "order_count", "calc": [
+            {"type": "moving_average", "along": "purchase_date", "n": 3},
+            {"type": "minus", "metric": "customer_count"}]}],
+        "dimensions": [MONTH]}),
+    "모든 지표에 같은 조건을 지표마다 적는다": Invalid(
+        "모든 지표에 거는 조건은 IR의 filters에 적는다",
+        {
+        "metrics": [{"id": "order_count", "filters": [LATE]}, {"id": "customer_count", "filters": [LATE]}],
+        "dimensions": [STATE]}),
+    "결과 행을 만들 지표가 없다": Invalid(
+        "결과의 모든 차원으로 나누는 지표가 하나는 있어야 한다",
+        {"metrics": [{"id": "order_count", "split_by": {"customer_state": None}}], "dimensions": [STATE]}),
+    "split_by의 키가 모르는 이름": Invalid(
+        "split_by의 'product_category'가 IR의 차원이 아니다",
+        {
+        "metrics": [*METRIC, {"id": "seller_count", "split_by": {"product_category": None}}],
+        "dimensions": [STATE]}),
+    "minus의 split_by 키가 모르는 이름": Invalid(
+        "split_by의 'product_category'가 IR의 차원이 아니다",
+        {
+        "metrics": [{"id": "order_count", "calc": [
+            {"type": "minus", "metric": "customer_count", "split_by": {"product_category": None}}]}],
+        "dimensions": [STATE]}),
+    "each.grain이 요일": Invalid(
+        "metrics.0.each.grain\n  Input should be",
+        {"metrics": [{"id": "order_count", "each": each("day_of_week")}], "filters": [YEARS]}),
+    "having.column이 모르는 이름": Invalid(
+        "having.column 'product_revenue'이 IR의 지표가 아니다",
+        {"metrics": METRIC, "dimensions": [STATE], "having": [{"column": "product_revenue", "op": ">", "value": 1}]}),
+    "having.column이 지표를 그대로 둔 열이다": Invalid(
+        "having.column 'order_count'은 지표 값 그대로다",
+        {"metrics": METRIC, "dimensions": [STATE], "having": [{"column": "order_count", "op": ">", "value": 1}]}),
+    "having.dimension이 bins로 묶은 개체별 집계 차원": Invalid(
+        "having.dimension 'sellers'은 bins로 묶어 비교할 값이 없다",
+        {
+        "metrics": METRIC, "dimensions": [SELLERS | {"bins": [2]}],
+        "having": [{"dimension": "sellers", "op": ">", "value": 1}]}),
+    "개체별 집계 차원의 bins가 오름차순이 아니다": Invalid(
+        "EntityDimension]\n  Value error, bins는 비어 있지 않은 오름차순 경계 목록이다",
+        {"metrics": METRIC, "dimensions": [SELLERS | {"bins": [3, 2]}]}),
+    "top_percent가 100": Invalid(
+        "EntityDimension].top_percent\n  Input should be less than 100",
+        {"metrics": METRIC, "dimensions": [SELLERS | {"top_percent": 100}]}),
+    "같은 지표를 나누지 않은 값으로 divide": Invalid(
+        "같은 지표를 더 넓은 묶음의 값으로 나눌 때는 share를 쓴다",
+        {
+        "metrics": [{"id": "order_count", "calc": [
+            {"type": "divide", "metric": "order_count", "split_by": {"customer_state": None}}]}],
+        "dimensions": [STATE]}),
+    "each에 끝이 있는 시간 범위가 없다": Invalid(
+        "시작과 끝이 있는 시간 범위가 없어 셀 기간이 정해지지 않는다",
+        {
+        "metrics": [{"id": "order_count", "each": {"id": "purchase_date", "grain": "month", "stat": "avg"}}],
+        "filters": [{"kind": "time_range", "dimension": "purchase_date", "start": "2018-01-01"}]}),
+    "each와 같은 단위로 나눈다": Invalid(
+        "each의 month보다 큰 단위로 나눈 결과에만 쓴다: purchase_date",
+        {
+        "metrics": [{"id": "order_count", "each": {"id": "purchase_date", "grain": "month", "stat": "avg"}}],
+        "dimensions": [MONTH],
+        "filters": [{
+            "kind": "time_range", "dimension": "purchase_date", "start": "2018-01-01", "end": "2018-09-01"}]}),
+    "bins와 top_percent를 함께 쓴다": Invalid(
+        "bins와 top_percent를 함께 쓰지 않는다",
+        {"metrics": METRIC, "dimensions": [{
+        "metric": "order_count", "per": "customer", "name": "n", "bins": [2], "top_percent": 10}]}),
+    "ntile과 bins를 함께 쓴다": Invalid(
+        "ntile은 bins, top_percent와 함께 쓰지 않는다",
+        {"metrics": METRIC, "dimensions": [{
+        "metric": "order_count", "per": "customer", "name": "n", "bins": [2], "ntile": 10}]}),
+    "ntile과 top_percent를 함께 쓴다": Invalid(
+        "ntile은 bins, top_percent와 함께 쓰지 않는다",
+        {"metrics": METRIC, "dimensions": [{
+        "metric": "order_count", "per": "customer", "name": "n", "top_percent": 10, "ntile": 10}]}),
+    "ntile이 1": Invalid(
+        "ntile\n  Input should be greater than or equal to 2",
+        {"metrics": METRIC, "dimensions": [{"metric": "order_count", "per": "customer", "name": "n", "ntile": 1}]}),
 }
 
 
@@ -473,6 +568,52 @@ INVALID = {
 def test_invalid_ir_is_rejected(case: Invalid) -> None:
     with pytest.raises(ValidationError, match=re.escape(case.message)):
         IR.model_validate(case.ir)
+
+
+VALID: dict[str, Item] = {
+    "연도별 월평균": {
+        "metrics": [{"id": "order_count", "each": each("month")}], "dimensions": [YEAR], "filters": [YEARS]},
+    "요일별 하루 평균": {
+        "metrics": [{"id": "order_count", "each": each("day")}],
+        "dimensions": [{"id": "purchase_date", "grain": "day_of_week"}], "filters": [YEARS]},
+    "시간 차원으로 나누지 않은 월평균": {
+        "metrics": [{"id": "order_count", "each": each("month")}], "dimensions": [STATE], "filters": [YEARS]},
+    "다시 집계한 값에 calc": {
+        "metrics": [{"id": "product_revenue", "each": each("month"), "calc": [
+            {"type": "minus", "metric": "freight_amount"}]}],
+        "dimensions": [STATE], "filters": [YEARS]},
+    "한 지표에만 조건": {
+        "metrics": [*METRIC, {"id": "order_count", "filters": [LATE], "name": "late"}], "dimensions": [STATE]},
+    "나누지 않은 값을 옆에 둔다": {
+        "metrics": [{"id": "late_delivery_rate"},
+                    {"id": "late_delivery_rate", "split_by": {"customer_state": None}, "name": "total"}],
+        "dimensions": [STATE]},
+    "나누지 않은 값을 뺀다": {
+        "metrics": [{"id": "late_delivery_rate", "calc": [
+            {"type": "minus", "metric": "late_delivery_rate", "split_by": {"customer_state": None}}]}],
+        "dimensions": [STATE]},
+    "running_total 뒤에 minus": {
+        "metrics": [{"id": "product_revenue", "calc": [
+            {"type": "running_total", "along": "purchase_date"}, {"type": "minus", "metric": "freight_amount"}]}],
+        "dimensions": [MONTH]},
+    "top_percent 차원에 having": {
+        "metrics": METRIC, "dimensions": [SELLERS | {"top_percent": 10}],
+        "having": [{"dimension": "sellers", "op": "=", "value": True}]},
+    "calc, filters, split_by, each가 있는 열마다 having": {
+        "metrics": [
+            {"id": "order_count", "name": "with_calc", "calc": [{"type": "share"}]},
+            {"id": "order_count", "name": "with_filters", "filters": [LATE]},
+            {"id": "order_count", "name": "with_split_by", "split_by": {"customer_state": "seller_state"}},
+            {"id": "order_count", "name": "with_each", "each": each("month")}],
+        "dimensions": [STATE], "filters": [YEARS],
+        "having": [{"column": f"with_{part}", "op": ">", "value": 0}
+                   for part in ("calc", "filters", "split_by", "each")]},
+}
+
+
+@pytest.mark.parametrize("ir", VALID.values(), ids=VALID.keys())
+def test_valid_ir_is_accepted(ir: Item) -> None:
+    IR.model_validate(ir)
 
 
 class GrainUnit(NamedTuple):
