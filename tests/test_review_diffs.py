@@ -16,7 +16,7 @@ class OutputPath(NamedTuple):
 
 @pytest.mark.parametrize("case", [
     OutputPath("ontology/metrics/order_count.yaml", True),
-    OutputPath("sql/gold/04_dim_sellers.sql", True),
+    OutputPath("sql/gold/06_dim_sellers.sql", True),
     OutputPath("ontology/CLAUDE.md", False),
     OutputPath("docs/plan.md", False),
     OutputPath(".claude/rubrics/code.md", False),

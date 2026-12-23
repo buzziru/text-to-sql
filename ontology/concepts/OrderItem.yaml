@@ -89,3 +89,11 @@ attributes:
       table: silver.order_items
       column: freight_value
     data_type: number
+
+  - id: shipped_within_state
+    name: Shipped Within State
+    description: 상품을 산 고객의 배송지 주와 판매자의 주가 같은지.
+    source:
+      table: gold.fact_order_items
+      column: shipped_within_state
+    data_type: boolean
