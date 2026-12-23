@@ -2,12 +2,13 @@ import json
 import math
 import re
 from collections import defaultdict
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from pathlib import Path
 from typing import Any, NamedTuple
 
 import duckdb
 import pytest
+from pydantic import BaseModel
 from test_ir import NO_MISMATCH, listed_forms, missing_ids, needs_mismatch
 from test_ontology import METRICS, metric_sql
 
@@ -15,7 +16,7 @@ from text_to_sql.config import DB_PATH
 from text_to_sql.ir import IR, Share
 from text_to_sql.ir_forms import ir_forms
 from text_to_sql.ontology import load_ontology
-from text_to_sql.validate import ir_params_problems
+from text_to_sql.validate import ir_calc_problems, ir_params_problems
 
 type Item = dict[str, Any]
 type Rows = list[tuple[Any, ...]]
@@ -58,25 +59,51 @@ def con() -> Iterator[duckdb.DuckDBPyConnection]:
 
 
 def match_key(ir: Item) -> str:
-    """`docs/plan.md` 평가 절의 IR 일치가 비교하는 요소. `name`은 가리키는 차원으로 바꾼다."""
+    """`docs/plan.md` 평가 절의 IR 일치가 비교하는 값. 정한 것만 빼므로 IR에 더한 필드는 저절로 비교한다."""
     model = IR.model_validate(ir)
-    dims = {d.ref: d.model_dump(mode="json", exclude={"name"}, exclude_none=True) for d in model.dimensions}
 
-    def resolve(ref: str) -> str | Item:
-        return dims.get(ref, ref)
+    def dump(node: BaseModel) -> Item:
+        return json.loads(
+            node.model_dump_json(), object_hook=lambda item: {k: v for k, v in item.items() if k != "name"}
+        )
 
-    metrics = []
+    dimensions = {d.ref: dump(d) for d in model.dimensions}
+
+    def resolve_calc(calc: Item) -> Item:
+        if "within" in calc:
+            calc["within"] = unordered(dimensions[ref] for ref in calc["within"])
+        if "along" in calc:
+            calc["along"] = dimensions[calc["along"]]
+        return calc
+
+    metrics = {}
     for metric in model.metrics:
-        calc = metric.calc.model_dump(mode="json") if metric.calc else None
-        if calc and "within" in calc:
-            calc["within"] = [resolve(r) for r in calc["within"]]
-        if calc and "along" in calc:
-            calc["along"] = resolve(calc["along"])
-        metrics.append({"id": metric.id, "params": metric.params, "calc": calc})
-    dumped = model.model_dump(mode="json", include={"filters", "having"})
-    per = [resolve(r) for r in model.limit.per] if model.limit else []
-    parts = [metrics, list(dims.values()), dumped["filters"], dumped["having"], per]
-    return json.dumps([sorted(json.dumps(x, sort_keys=True) for x in part) for part in parts])
+        metrics[metric.ref] = dump(metric)
+        metrics[metric.ref]["calc"] = [resolve_calc(calc) for calc in metrics[metric.ref]["calc"]]
+
+    key = dump(model)
+    key["metrics"] = unordered(metrics.values())
+    key["dimensions"] = unordered(dimensions.values())
+    key["filters"] = sorted_filters(key["filters"])
+    for having in key["having"]:
+        if "dimension" in having:
+            having["dimension"] = dimensions[having["dimension"]]
+    key["having"] = unordered(key["having"])
+    if model.limit is None:
+        del key["order_by"]
+    else:
+        key["limit"]["per"] = unordered(dimensions[ref] for ref in model.limit.per)
+        for order in key["order_by"]:
+            order["by"] = (metrics | dimensions)[order["by"]]
+    return json.dumps(key, sort_keys=True)
+
+
+def unordered(items: Iterable[Any]) -> list[Any]:
+    return sorted(items, key=lambda item: json.dumps(item, sort_keys=True))
+
+
+def sorted_filters(filters: list[Item]) -> list[Item]:
+    return unordered({**f, "filters": sorted_filters(f["filters"])} if "filters" in f else f for f in filters)
 
 
 def result(con: duckdb.DuckDBPyConnection, sql: str) -> tuple[list[str], Rows]:
@@ -163,9 +190,9 @@ def test_partitions_add_up_to_total(pair: Pair, con: duckdb.DuckDBPyConnection) 
 def test_shares_add_up_to_one(pair: Pair, con: duckdb.DuckDBPyConnection) -> None:
     _, _, ir, sql = pair
     model = IR.model_validate(ir)
-    shares = [(i, m.calc) for i, m in enumerate(model.metrics, start=len(model.dimensions))
-              if isinstance(m.calc, Share)]
-    if not shares or model.limit:
+    shares = [(i, m.calc[0]) for i, m in enumerate(model.metrics, start=len(model.dimensions))
+              if len(m.calc) == 1 and isinstance(m.calc[0], Share)]
+    if not shares or model.limit or model.having:
         pytest.skip("비중이 없거나 일부 행만 남는 정답")
     _, rows = result(con, sql)
     refs = [d.ref for d in model.dimensions]
@@ -203,8 +230,8 @@ def test_each_set_covers_every_ir_form_and_kind(name: str) -> None:
 
 
 @pytest.mark.parametrize("pair", PAIRS, ids=[f"{p.id}-{p.position}" for p in PAIRS])
-def test_gold_params_fit_ontology(pair: Pair) -> None:
+def test_gold_ir_fits_ontology(pair: Pair) -> None:
     ir = IR.model_validate(pair.ir)
     if missing_ids([ir]):
         pytest.skip("온톨로지에 없는 id를 쓴다")
-    assert list(ir_params_problems(ir, ONTOLOGY)) == []
+    assert [*ir_params_problems(ir, ONTOLOGY), *ir_calc_problems(ir, ONTOLOGY)] == []

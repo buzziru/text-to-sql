@@ -5,7 +5,7 @@
 대조해 본다. 이 스키마가 다룰 질문 형태와 예시 IR은 `docs/ir_questions.md`에 있다.
 
 참조 이름(ref): 지표와 차원은 `name`이 있으면 그 값으로, 없으면 `id`로 서로를
-가리킨다(`order_by.by`, `limit.per`, `calc.within`, `calc.along`). 한 IR 안에서
+가리킨다(`order_by.by`, `limit.per`, `having.dimension`, `calc.within`, `calc.along`). 한 IR 안에서
 참조 이름은 겹치지 않아야 한다. 같은 차원을 grain만 바꿔 두 번 쓰거나 `dimensions`에
 `elapsed`를 쓸 때는 `name`을 붙인다.
 """
@@ -215,6 +215,17 @@ class SegmentFilter(_Model):
     negate: bool = False
 
 
+class Subtrahend(_Model):
+    """앞에 적은 지표에서 뺄 다른 지표.
+
+    두 지표를 따로 집계한 뒤 뺀다. `absolute`이면 차이의 절댓값이다. 한쪽 값이 없으면 차이도 비운다.
+    """
+
+    metric: str
+    params: Params = {}
+    absolute: bool = False
+
+
 class MetricFilter(_Model):
     """개체마다 지표를 집계해 조건을 만족하는 개체만 남긴다.
 
@@ -222,11 +233,15 @@ class MetricFilter(_Model):
     2018년 범위를 둔다. `filters`는 이 개체별 집계에만 걸리고, 바깥 IR의 filters는 여기에
     걸리지 않는다. 개체 속성이 온톨로지 차원으로 있으면(고객의 평생 구매 횟수) 차원 조건으로
     적는다.
+
+    `minus`가 있으면 개체마다 두 지표의 차이를 구해 조건을 건다(결제 금액과 주문 금액이 1 넘게
+    다른 주문). `filters`는 두 지표에 모두 걸린다. 차이가 비면 그 개체는 남기지 않는다.
     """
 
     kind: Literal["metric"]
     metric: str
     params: Params = {}
+    minus: Subtrahend | None = None
     per: str
     op: Op
     value: Scalar | list[Scalar]
@@ -261,7 +276,11 @@ class Share(_Model):
 
 
 class RunningTotal(_Model):
-    """`along` 차원의 순서로 앞 행까지 더한 누적값. 나머지 차원마다 따로 누적한다."""
+    """`along` 차원의 순서로 앞 행까지 더한 누적값. 나머지 차원마다 따로 누적한다.
+
+    `along`은 시간 차원, `elapsed`, 수치 차원(판매자 매출 십분위) 가운데 하나고, 값이 작은 행부터
+    더한다.
+    """
 
     type: Literal["running_total"]
     along: str
@@ -296,13 +315,28 @@ class Change(_Model):
     output: Literal["previous", "difference", "pct_change"]
 
 
+class Minus(Subtrahend):
+    """같은 결과 행에서 다른 지표를 뺀다. 앞에 계산이 있으면 두 지표에 모두 그 계산을 한 뒤 뺀다.
+
+    상품 매출 구성비와 배송비 구성비의 차이는 `share` 뒤에 `minus`를 둔다.
+    """
+
+    type: Literal["minus"]
+
+
 Calc = Annotated[
-    Share | RunningTotal | MovingAverage | Change, Field(discriminator="type")
+    Share | RunningTotal | MovingAverage | Change | Minus, Field(discriminator="type")
 ]
+
+CALC_CHAINS = frozenset({(Share, RunningTotal), (Share, Change), (Share, Minus)})
 
 
 class MetricRef(_Model):
     """결과의 지표 열 하나. `calc`가 있으면 지표 값 대신 그 계산 결과가 열이 된다.
+
+    `calc`는 적은 순서대로 앞 계산의 결과에 다음 계산을 한다. 둘을 이을 때는 `share`를 먼저 두고
+    `running_total`, `change`, `minus` 가운데 하나를 잇는다. `share` 뒤의 `change`는 비교 기간에서도
+    비중을 구한 뒤 비교한다.
 
     `params`에는 지표가 받는 파라미터의 값을 적는다(45일 내 재구매율은 `{"days": 45}`). 값만 다른
     같은 지표를 여러 열로 두면 `name`을 붙인다.
@@ -310,7 +344,7 @@ class MetricRef(_Model):
 
     id: str
     params: Params = {}
-    calc: Calc | None = None
+    calc: list[Calc] = []
     name: str | None = None
 
     @property
@@ -334,6 +368,23 @@ class Having(_Model):
         return self
 
 
+class DimensionHaving(_Model):
+    """결과 행의 차원 값에 거는 조건. `dimension`은 `dimensions`의 참조 이름이다.
+
+    `filters`와 달리 집계와 `calc`를 마친 뒤 행만 거르므로 비중의 분모, 누적값, 비교 기간의 값이 바뀌지
+    않는다. 코호트 전체를 분모로 두고 1~3개월 차만 보일 때 쓴다.
+    """
+
+    dimension: str
+    op: Op
+    value: Scalar | list[Scalar] | None = None
+
+    @model_validator(mode="after")
+    def _check(self) -> Self:
+        check_value(self.op, self.value)
+        return self
+
+
 class OrderBy(_Model):
     by: str
     direction: Literal["asc", "desc"] = "asc"
@@ -353,18 +404,20 @@ class Limit(_Model):
 class IR(_Model):
     """질문 하나를 적은 IR.
 
-    `totals`는 결과 끝에 모든 차원을 묶지 않은 합계 행 하나를 더한다. 합계 행의 지표는 행 값을
-    더하지 않고 `filters`만 건 전체로 다시 집계한다. 합계 행에서 `share`는 1이고, `running_total`,
-    `moving_average`, `change`는 비운다.
+    `totals`는 결과 끝에 합계 행 하나를 더한다. `all`은 행 값을 더하지 않고 `filters`만 건 전체로
+    지표를 다시 집계한다. 이때 `share`는 1이다. `shown`은 `having`과 `limit`을 거쳐 결과에 남은 행의
+    값을 더한다(상위 10곳의 합계). 여러 행에서 센 고객은 그만큼 더해지므로 합이 실제 고객 수보다 클 수
+    있다. 평균과 비율 지표에는 `shown`을 쓰지 않는다. 두 방식 모두 `running_total`, `moving_average`,
+    `change`는 비운다.
     """
 
     metrics: list[MetricRef] = Field(min_length=1)
     dimensions: list[DimensionRef] = []
     filters: list[Filter] = []
-    having: list[Having] = []
+    having: list[Having | DimensionHaving] = []
     order_by: list[OrderBy] = []
     limit: Limit | None = None
-    totals: bool = False
+    totals: Literal["all", "shown"] | None = None
 
     @model_validator(mode="after")
     def _check(self) -> Self:
@@ -382,9 +435,13 @@ class IR(_Model):
             if order.by not in refs:
                 raise ValueError(f"order_by.by '{order.by}'가 지표나 차원의 참조 이름이 아니다")
         for metric in self.metrics:
-            self._check_calc(metric.calc, dimensions)
-            if isinstance(metric.calc, Change):
-                self._check_change(metric.calc)
+            if len(metric.calc) > 1 and tuple(map(type, metric.calc)) not in CALC_CHAINS:
+                raise ValueError("calc는 하나만 쓰거나, share 뒤에 running_total, change, minus 가운데 하나를 잇는다")
+            for calc in metric.calc:
+                self._check_calc(calc, dimensions)
+        for having in self.having:
+            if isinstance(having, DimensionHaving) and having.dimension not in dimensions:
+                raise ValueError(f"having.dimension '{having.dimension}'이 IR의 차원이 아니다")
 
         if self.limit is not None:
             if not self.order_by:
@@ -431,13 +488,16 @@ class IR(_Model):
                 "change.time_dimension이 dimensions에도, 시작과 끝이 있는 시간 범위에도 없어 앞당길 기간이 없다"
             )
 
-    @classmethod
-    def _check_calc(cls, calc: Calc | None, dimensions: dict[str, DimensionRef]) -> None:
+    def _check_calc(self, calc: Calc, dimensions: dict[str, DimensionRef]) -> None:
         if isinstance(calc, Share):
-            cls._check_partition(calc.within, dimensions, "share.within")
+            self._check_partition(calc.within, dimensions, "share.within")
+        elif isinstance(calc, Change):
+            self._check_change(calc)
         elif isinstance(calc, (RunningTotal, MovingAverage)):
             along = dimensions.get(calc.along)
             if along is None:
                 raise ValueError(f"{calc.type}.along '{calc.along}'가 IR의 차원이 아니다")
+            if isinstance(calc, RunningTotal) and along.grain is None:
+                return
             if along.elapsed is None and along.grain not in TRUNCATING_GRAINS:
-                raise ValueError(f"{calc.type}.along은 day~year grain의 시간 차원이나 elapsed다")
+                raise ValueError(f"{calc.type}.along에 쓸 수 없는 차원이다: {calc.along}")
