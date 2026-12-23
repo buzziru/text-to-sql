@@ -115,9 +115,8 @@ VIOLATIONS = [
     ),
     (
         "01_orders.sql",
-        "SELECT *",
-        "SELECT * REPLACE ("
-        "order_approved_at - INTERVAL 1 YEAR AS order_approved_at)",
+        "order_approved_at AS",
+        "order_approved_at - INTERVAL 1 YEAR AS",
         "purchase_after_approval",
     ),
 ]

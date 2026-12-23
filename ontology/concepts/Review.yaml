@@ -84,7 +84,7 @@ attributes:
       고객이 남긴 리뷰가 생성된 일자
     source:
       table: silver.order_reviews
-      column: review_creation_date
+      column: review_created_at
     data_type: timestamp
 
   - id: review_answer_timestamp
@@ -95,5 +95,5 @@ attributes:
       리뷰에 대한 판매자 또는 플랫폼의 답변 일시
     source:
       table: silver.order_reviews
-      column: review_answer_timestamp
+      column: review_answered_at
     data_type: timestamp

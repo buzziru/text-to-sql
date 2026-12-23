@@ -7,11 +7,11 @@ WITH order_amounts AS (
         c.customer_unique_id,
         c.customer_state,
         c.customer_city,
-        o.order_purchase_timestamp AS purchased_at,
-        o.order_approved_at AS approved_at,
-        o.order_delivered_carrier_date AS handed_to_carrier_at,
-        o.order_delivered_customer_date AS delivered_at,
-        CAST(o.order_estimated_delivery_date AS DATE) AS estimated_delivery_date,
+        o.purchased_at,
+        o.approved_at,
+        o.handed_to_carrier_at,
+        o.delivered_at,
+        o.estimated_delivery_date,
         SUM(oi.price) AS product_amount,
         SUM(oi.freight_value) AS freight_amount,
         SUM(oi.price) + SUM(oi.freight_value) AS order_total_amount
@@ -30,11 +30,11 @@ WITH order_amounts AS (
         c.customer_unique_id,
         c.customer_state,
         c.customer_city,
-        o.order_purchase_timestamp,
-        o.order_approved_at,
-        o.order_delivered_carrier_date,
-        o.order_delivered_customer_date,
-        o.order_estimated_delivery_date
+        o.purchased_at,
+        o.approved_at,
+        o.handed_to_carrier_at,
+        o.delivered_at,
+        o.estimated_delivery_date
 ),
 
 reviews AS (

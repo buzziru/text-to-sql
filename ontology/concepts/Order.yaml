@@ -43,7 +43,7 @@ attributes:
     description: 고객이 주문을 생성한 날짜와 시각
     source:
       table: silver.orders
-      column: order_purchase_timestamp
+      column: purchased_at
     data_type: timestamp
 
   - id: approved_at
@@ -54,7 +54,7 @@ attributes:
     description: 결제가 승인된 날짜와 시각
     source:
       table: silver.orders
-      column: order_approved_at
+      column: approved_at
     data_type: timestamp
 
   - id: delivered_carrier_date
@@ -64,7 +64,7 @@ attributes:
     description: 상품이 배송업체에 인계된 날짜와 시각
     source:
       table: silver.orders
-      column: order_delivered_carrier_date
+      column: handed_to_carrier_at
     data_type: timestamp
 
   - id: delivered_customer_date
@@ -74,7 +74,7 @@ attributes:
     description: 상품이 고객에게 전달되어 배송 완료된 날짜와 시각. 판매자가 여럿인 주문은 먼저 도착한 상품의 시각일 수 있다.
     source:
       table: silver.orders
-      column: order_delivered_customer_date
+      column: delivered_at
     data_type: timestamp
 
   - id: estimated_delivery_date
@@ -84,7 +84,7 @@ attributes:
     description: 주문 시 고객에게 안내된 배송 예정 날짜
     source:
       table: silver.orders
-      column: order_estimated_delivery_date
+      column: estimated_delivery_date
     data_type: timestamp
 
   - id: review_score

@@ -44,11 +44,11 @@ NULL 칸에 "있음"이 없으면 지금 데이터에 NULL이 없다.
 | `order_id` | VARCHAR | | 주문 식별자 |
 | `customer_id` | VARCHAR | | 이 주문의 고객 레코드 식별자 |
 | `order_status` | VARCHAR | | 주문의 현재 상태. `delivered`, `shipped`, `canceled`, `unavailable`, `invoiced`, `processing`, `created`, `approved` |
-| `order_purchase_timestamp` | TIMESTAMP | | 주문한 시각 |
-| `order_approved_at` | TIMESTAMP | 있음 | 결제가 승인된 시각 |
-| `order_delivered_carrier_date` | TIMESTAMP | 있음 | 배송업체에 넘긴 시각 |
-| `order_delivered_customer_date` | TIMESTAMP | 있음 | 고객에게 배송을 마친 시각. 판매자가 여럿인 주문은 먼저 도착한 상품의 시각일 수 있다 |
-| `order_estimated_delivery_date` | TIMESTAMP | | 주문할 때 안내한 배송 예정일 |
+| `purchased_at` | TIMESTAMP | | 주문한 시각 |
+| `approved_at` | TIMESTAMP | 있음 | 결제가 승인된 시각 |
+| `handed_to_carrier_at` | TIMESTAMP | 있음 | 배송업체에 넘긴 시각 |
+| `delivered_at` | TIMESTAMP | 있음 | 고객에게 배송을 마친 시각. 판매자가 여럿인 주문은 먼저 도착한 상품의 시각일 수 있다 |
+| `estimated_delivery_date` | DATE | | 주문할 때 안내한 배송 예정일 |
 
 ### silver.order_items
 
@@ -58,7 +58,7 @@ NULL 칸에 "있음"이 없으면 지금 데이터에 NULL이 없다.
 | `order_item_id` | TINYINT | | 주문 안의 항목 순번. 주문마다 1부터 시작한다 |
 | `product_id` | VARCHAR | | 상품 식별자 |
 | `seller_id` | VARCHAR | | 판매자 식별자 |
-| `shipping_limit_date` | TIMESTAMP | | 판매자가 배송업체에 넘겨야 하는 기한 |
+| `shipping_limit_at` | TIMESTAMP | | 판매자가 배송업체에 넘겨야 하는 기한 |
 | `price` | DECIMAL(12,2) | | 항목의 판매 가격 |
 | `freight_value` | DECIMAL(12,2) | | 항목의 배송비 |
 
@@ -81,8 +81,8 @@ NULL 칸에 "있음"이 없으면 지금 데이터에 NULL이 없다.
 | `review_score` | INTEGER | | 평점(1\~5) |
 | `review_comment_title` | VARCHAR | 있음 | 리뷰 제목 |
 | `review_comment_message` | VARCHAR | 있음 | 리뷰 내용 |
-| `review_creation_date` | TIMESTAMP | | 리뷰가 만들어진 날 |
-| `review_answer_timestamp` | TIMESTAMP | | 리뷰에 답변한 시각 |
+| `review_created_at` | TIMESTAMP | | 리뷰가 만들어진 시각 |
+| `review_answered_at` | TIMESTAMP | | 리뷰에 답변한 시각 |
 
 ### silver.customers
 
@@ -100,8 +100,8 @@ NULL 칸에 "있음"이 없으면 지금 데이터에 NULL이 없다.
 | --- | --- | --- | --- |
 | `product_id` | VARCHAR | | 상품 식별자 |
 | `product_category_name` | VARCHAR | 있음 | 카테고리의 포르투갈어 이름 |
-| `product_name_lenght` | BIGINT | 있음 | 상품명의 글자 수(컬럼 이름의 철자는 원본 그대로다) |
-| `product_description_lenght` | BIGINT | 있음 | 상품 설명의 글자 수(철자는 원본 그대로다) |
+| `product_name_length` | BIGINT | 있음 | 상품명의 글자 수 |
+| `product_description_length` | BIGINT | 있음 | 상품 설명의 글자 수 |
 | `product_photos_qty` | BIGINT | 있음 | 상품 사진 수 |
 | `product_weight_g` | BIGINT | 있음 | 무게(g) |
 | `product_length_cm` | BIGINT | 있음 | 길이(cm) |

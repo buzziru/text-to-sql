@@ -241,7 +241,7 @@ CATEGORIZED_ITEMS = (
 OBSERVABLE_CUSTOMER_ORDERS = (
     "SELECT c.customer_unique_id, c.customer_state, o.* FROM silver.orders o"
     " JOIN silver.customers c USING (customer_id) WHERE o.order_status = 'delivered'"
-    " QUALIFY CAST(MIN(o.order_purchase_timestamp) OVER (PARTITION BY c.customer_unique_id) AS DATE)"
+    " QUALIFY CAST(MIN(o.purchased_at) OVER (PARTITION BY c.customer_unique_id) AS DATE)"
     f" BETWEEN DATE '{REFERENCE_DATES['analysis_start_date']}'"
     f" AND DATE '{REFERENCE_DATES['observation_end_date']}' - {SAMPLE_PARAMS['days']}"
 )
@@ -309,10 +309,10 @@ def test_category_negation_beside_state_looks_at_orders_in_that_state(row_count:
 
 
 def test_lone_late_delivery_negation_keeps_customers_with_only_on_time_orders(row_count: RowCount) -> None:
-    on_time = "CAST(order_delivered_customer_date AS DATE) <= CAST(order_estimated_delivery_date AS DATE)"
+    on_time = "CAST(delivered_at AS DATE) <= CAST(estimated_delivery_date AS DATE)"
     customers = f"SELECT customer_unique_id FROM ({OBSERVABLE_CUSTOMER_ORDERS}) GROUP BY customer_unique_id"
     expected = f"{customers} HAVING COUNT(*) = COUNT(*) FILTER (WHERE {on_time})"
-    only_unknown = f"{customers} HAVING COUNT(order_delivered_customer_date) = 0"
+    only_unknown = f"{customers} HAVING COUNT(delivered_at) = 0"
     assert 0 < row_count(f"({expected})") < row_count(f"({customers})")
     assert row_count(f"({only_unknown})") > 0
     planned = planned_customers(SegmentFilter(kind="segment", rule="late_delivery", negate=True))
@@ -411,7 +411,7 @@ def planned_order_days(days: DimensionRef, dimensions: list[str], orders: OrderS
     return f"{keyword} {selected} FROM {clause} WHERE {' AND '.join(['TRUE', *conditions])}"
 
 
-HANDOVER_DAYS = "date_diff('day', o.order_approved_at, o.order_delivered_carrier_date)"
+HANDOVER_DAYS = "date_diff('day', o.approved_at, o.handed_to_carrier_at)"
 HANDOVER_DAYS_BY_STATE = (
     f"SELECT o.order_id, c.customer_state, {HANDOVER_DAYS} FROM silver.orders o"
     " JOIN silver.customers c USING (customer_id)"
@@ -426,11 +426,11 @@ HANDOVER_DAYS_BY_CATEGORY = HANDOVER_DAYS_BY_ITEM.replace("SELECT", "SELECT DIST
 def days_since_first_purchase(first_among: str) -> str:
     purchases = "SELECT * FROM silver.orders JOIN silver.customers USING (customer_id)"
     first = (
-        f"SELECT customer_unique_id, MIN(order_purchase_timestamp) AS first_at FROM ({purchases})"
+        f"SELECT customer_unique_id, MIN(purchased_at) AS first_at FROM ({purchases})"
         f" WHERE {first_among} GROUP BY customer_unique_id"
     )
     return (
-        f"SELECT p.order_id, date_diff('day', f.first_at, p.order_purchase_timestamp) FROM ({purchases}) p"
+        f"SELECT p.order_id, date_diff('day', f.first_at, p.purchased_at) FROM ({purchases}) p"
         f" JOIN ({first}) f USING (customer_unique_id) WHERE p.order_status = 'delivered'"
     )
 

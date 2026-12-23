@@ -337,7 +337,7 @@ def metric_value(con: duckdb.DuckDBPyConnection, metric_id: str, params: Params 
 @pytest.fixture(scope="module")
 def purchase_timestamps(con: duckdb.DuckDBPyConnection) -> dict[str, list[datetime]]:
     rows = con.execute(
-        "SELECT c.customer_unique_id, o.order_purchase_timestamp"
+        "SELECT c.customer_unique_id, o.purchased_at"
         " FROM silver.orders o JOIN silver.customers c USING (customer_id)"
         f" WHERE {RULES['valid_order']['condition']}"
     ).fetchall()
@@ -474,7 +474,7 @@ def test_median_days_to_second_purchase_matches_purchase_dates(
 
 def test_average_delay_days_matches_silver_order_dates(con: duckdb.DuckDBPyConnection) -> None:
     rows = con.execute(
-        "SELECT order_status, order_estimated_delivery_date, order_delivered_customer_date FROM silver.orders"
+        "SELECT order_status, estimated_delivery_date, delivered_at FROM silver.orders"
     ).fetchall()
     delays = [
         (delivered.date() - estimated.date()).days
@@ -486,7 +486,7 @@ def test_average_delay_days_matches_silver_order_dates(con: duckdb.DuckDBPyConne
 
 def test_average_delivery_days_matches_silver_order_dates(con: duckdb.DuckDBPyConnection) -> None:
     rows = con.execute(
-        "SELECT order_status, order_purchase_timestamp, order_delivered_customer_date FROM silver.orders"
+        "SELECT order_status, purchased_at, delivered_at FROM silver.orders"
     ).fetchall()
     days = [
         (delivered.date() - purchased.date()).days
@@ -507,7 +507,7 @@ class SoldItem(NamedTuple):
 @pytest.fixture(scope="module")
 def sold_items(con: duckdb.DuckDBPyConnection) -> list[SoldItem]:
     rows = con.execute(
-        "SELECT c.customer_unique_id, i.seller_id, o.order_status, o.order_purchase_timestamp, i.price"
+        "SELECT c.customer_unique_id, i.seller_id, o.order_status, o.purchased_at, i.price"
         " FROM silver.order_items i JOIN silver.orders o USING (order_id) JOIN silver.customers c USING (customer_id)"
     ).fetchall()
     return [SoldItem(*row) for row in rows]

@@ -62,7 +62,7 @@ attributes:
       판매자가 상품을 배송업체에 인계해야 하는 기한
     source:
       table: silver.order_items
-      column: shipping_limit_date
+      column: shipping_limit_at
     data_type: timestamp
 
   - id: price
