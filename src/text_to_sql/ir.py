@@ -288,7 +288,9 @@ class EntityDimension(_Model):
 
     `bins`는 `DimensionRef`처럼 값을 구간으로 묶는다. `top_percent`는 값이 큰 개체부터 그 비율까지면
     참, 나머지면 거짓이다. 집계할 행이 있는 개체 수에 비율을 곱해 올림한 수만큼 고르고, 값이 같으면
-    식별자 순서로 고른다. 집계할 행이 없는 개체는 거짓이다. 둘 다 없으면 값 그대로 나눈다.
+    식별자 순서로 고른다. 집계할 행이 없는 개체는 거짓이다. `ntile`은 값이 큰 개체부터 개체 수가 같은 n개
+    등급으로 나눈 번호이고 1이 가장 크다. 개체 수가 나누어떨어지지 않으면 앞 등급부터 하나씩 더 넣고, 값이
+    같으면 식별자 순서로 나눈다. 집계할 행이 없는 개체의 등급은 비운다. 셋 다 없으면 값 그대로 나눈다.
     개체를 고르기만 할 때는 `MetricFilter`를 쓴다.
     """
 
@@ -298,6 +300,7 @@ class EntityDimension(_Model):
     filters: list[Filter] = []
     bins: list[float] | None = None
     top_percent: float | None = Field(default=None, gt=0, lt=100)
+    ntile: int | None = Field(default=None, ge=2)
     name: str
 
     @model_validator(mode="after")
@@ -306,6 +309,8 @@ class EntityDimension(_Model):
             if self.top_percent is not None:
                 raise ValueError("bins와 top_percent를 함께 쓰지 않는다")
             check_bins(self.bins)
+        if self.ntile is not None and (self.bins is not None or self.top_percent is not None):
+            raise ValueError("ntile은 bins, top_percent와 함께 쓰지 않는다")
         if any(isinstance(f, MetricFilter) for f in self.filters):
             raise ValueError("개체별 집계 차원의 filters에는 개체별 지표 조건을 쓰지 않는다")
         return self

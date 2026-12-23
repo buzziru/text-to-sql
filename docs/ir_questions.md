@@ -80,6 +80,8 @@ IR 스키마 초안(`src/text_to_sql/ir.py`)을 만들며 정리한 질문 목�
 | Q70 | 상품값 대비 배송비 비율이 전국 비율보다 높은 주(state)는? 2018년 1\~8월 기준으로 높은 순 | 빈틈 점검 | 합성 질의 | X | 지표별 차원, 지표 빼기, 계산한 값 조건 |
 | Q71 | 결제 금액이 주문 금액보다 0.01헤알 넘게 큰 주문 가운데 신용카드를 쓴 주문의 비율은? | N02 | 합성 질의 | X | 개체별 지표 조건, 지표 빼기, 개체별 집계 차원, 비중 |
 | Q72 | 2017년 이후 첫 구매 고객의 1, 2, 3개월 차 재구매 비율은? 그 달을 끝까지 관측할 수 있는 고객만 센다 | N05 | 합성 질의 | X | 경과 기간, 지표별 조건, 지표 나누기 |
+| Q73 | 고객 매출별로 10등분하고 구간별 매출, 구간별 전체 매출 대비 비중과 누적 매출 비중은? | 실사용 | 합성 질의 | X | 개체별 집계 차원, 비중, 누적, 계산 잇기 |
+| Q74 | 고객을 매출 100헤알 미만, 100\~300, 300\~1000, 1000헤알 이상으로 나눠서 구간별 매출, 전체 매출 대비 비중, 누적 비중은? | 실사용 | 합성 질의 | X | 개체별 집계 차원, 비중, 누적, 계산 잇기 |
 
 기존 형태로 적을 수 있는 질문도 온톨로지 항목이 더 필요할 수 있다. 필요한 항목은 4절 예시의 `needs`에 있다.
 
@@ -91,8 +93,8 @@ IR 스키마 초안(`src/text_to_sql/ir.py`)을 만들며 정리한 질문 목�
 | 날짜에서 뽑은 grain | Q12, Q15, Q38 | 요일, 월(1~12), 시간대는 날짜를 자른 값이 아니다 | `Grain`의 `day_of_week`, `month_of_year`, `hour` |
 | 경과 기간 | Q27~Q32, Q62, Q72 | 고객마다 다른 기준 시점(첫 구매)에서 잰 기간은 고정 날짜 범위로 적지 못한다 | `Elapsed` |
 | 최근 기간 | Q14 | 데이터가 2018년에 끝나 "최근"의 기준일을 날짜로 박을 수 없다 | `TimeRangeFilter.last` |
-| 비중, 합계 행 | Q16, Q17, Q21, Q28, Q43, Q47, Q56, Q59, Q60, Q62, Q68, Q71 | 구성비와 합계 행은 다른 행이나 전체 집계를 함께 봐야 한다 | `Share`, `IR.totals` |
-| 누적 | Q18, Q59 | 앞 행까지의 합은 행 하나의 집계가 아니다 | `RunningTotal` |
+| 비중, 합계 행 | Q16, Q17, Q21, Q28, Q43, Q47, Q56, Q59, Q60, Q62, Q68, Q71, Q73, Q74 | 구성비와 합계 행은 다른 행이나 전체 집계를 함께 봐야 한다 | `Share`, `IR.totals` |
+| 누적 | Q18, Q59, Q73, Q74 | 앞 행까지의 합은 행 하나의 집계가 아니다 | `RunningTotal` |
 | 이동평균 | Q46 | 앞 기간 여러 개의 값을 함께 봐야 한다 | `MovingAverage` |
 | 집단 조건 | Q19, Q44, Q58 | 업무 규칙이 `default_filters`로만 들어가면 "재구매 고객의 …"처럼 질문이 고른 집단을 적을 곳이 없다 | `SegmentFilter` |
 | 구간 | Q24, Q57 | 수치 차원을 구간으로 묶어야 한다 | `DimensionRef.bins` |
@@ -100,7 +102,7 @@ IR 스키마 초안(`src/text_to_sql/ir.py`)을 만들며 정리한 질문 목�
 | 개체별 지표 조건 | Q35, Q36, Q61, Q71 | 고객이나 판매자마다 먼저 집계한 값으로 개체를 고른 뒤 다시 집계한다 | `MetricFilter` |
 | 그룹별 상위 N | Q37, Q38, Q47 | `limit`이 결과 전체에만 걸린다 | `Limit.per` |
 | 기간 비교 | Q39~Q42, Q64 | 비교 기간의 값이 IR의 시간 범위 밖에 있다 | `Change` |
-| 계산 잇기 | Q59, Q60 | 비중을 구한 결과를 다시 누적하거나 비교해야 한다 | `MetricRef.calc`의 목록 |
+| 계산 잇기 | Q59, Q60, Q73, Q74 | 비중을 구한 결과를 다시 누적하거나 비교해야 한다 | `MetricRef.calc`의 목록 |
 | 지표 빼기 | Q60, Q61, Q66, Q70, Q71 | 결과 열이나 개체마다 두 지표의 차이를 구해야 한다 | `Minus`, `MetricFilter.minus` |
 | 결과 행의 차원 조건 | Q62, Q68 | 조건을 집계 앞에 걸면 비중의 분모도 줄어든다 | `DimensionHaving` |
 | 보이는 행의 합계 | Q63 | 전체를 다시 집계한 합계는 상위 N의 합계가 아니다 | `IR.totals`의 `shown` |
@@ -108,7 +110,7 @@ IR 스키마 초안(`src/text_to_sql/ir.py`)을 만들며 정리한 질문 목�
 | 지표별 차원 | Q66, Q70 | 고객의 주와 판매자의 주처럼 서로 다른 차원으로 나눈 값을 한 행에 놓지 못한다 | `Measure.split_by` |
 | 지표 나누기 | Q65, Q72 | 온톨로지에 없는 비율을 질문이 정한다 | `Divide` |
 | 기간별 재집계 | Q67 | 기간마다 집계한 값을 다시 평균해야 한다 | `Each` |
-| 개체별 집계 차원 | Q68, Q69, Q71 | 개체마다 집계한 값의 크기나 순위로 결과를 나눈다 | `EntityDimension` |
+| 개체별 집계 차원 | Q68, Q69, Q71, Q73, Q74 | 개체마다 집계한 값의 크기나 순위로 결과를 나눈다 | `EntityDimension` |
 | 계산한 값 조건 | Q70 | `Having`은 계산하기 전의 값과 비교한다 | `ColumnHaving` |
 
 각 요소의 뜻은 `src/text_to_sql/ir.py`의 docstring에 있다.
@@ -1012,6 +1014,36 @@ Q29는 관측 기간과 관계없이 재구매한 고객 수를 세므로 Q29의
     {"id": "customer_count", "name": "month_1", "filters": [{"kind": "time_range", "dimension": "first_purchase_date", "start": "2017-01-01", "end": "2018-08-01"}, {"kind": "dimension", "dimension": {"elapsed": {"start": "first_purchase_date", "end": "purchase_date", "unit": "month"}}, "op": "=", "value": 1}], "calc": [{"type": "divide", "metric": "customer_count", "filters": [{"kind": "time_range", "dimension": "first_purchase_date", "start": "2017-01-01", "end": "2018-08-01"}]}]},
     {"id": "customer_count", "name": "month_2", "filters": [{"kind": "time_range", "dimension": "first_purchase_date", "start": "2017-01-01", "end": "2018-07-01"}, {"kind": "dimension", "dimension": {"elapsed": {"start": "first_purchase_date", "end": "purchase_date", "unit": "month"}}, "op": "=", "value": 2}], "calc": [{"type": "divide", "metric": "customer_count", "filters": [{"kind": "time_range", "dimension": "first_purchase_date", "start": "2017-01-01", "end": "2018-07-01"}]}]},
     {"id": "customer_count", "name": "month_3", "filters": [{"kind": "time_range", "dimension": "first_purchase_date", "start": "2017-01-01", "end": "2018-06-01"}, {"kind": "dimension", "dimension": {"elapsed": {"start": "first_purchase_date", "end": "purchase_date", "unit": "month"}}, "op": "=", "value": 3}], "calc": [{"type": "divide", "metric": "customer_count", "filters": [{"kind": "time_range", "dimension": "first_purchase_date", "start": "2017-01-01", "end": "2018-06-01"}]}]}
+  ]
+}}
+```
+
+### Q73 고객 매출별로 10등분하고 구간별 매출, 구간별 전체 매출 대비 비중과 누적 매출 비중은?
+
+```json
+{"id": "Q73", "needs": [], "ir": {
+  "metrics": [
+    {"id": "product_revenue"},
+    {"id": "product_revenue", "name": "share", "calc": [{"type": "share"}]},
+    {"id": "product_revenue", "name": "cumulative_share", "calc": [{"type": "share"}, {"type": "running_total", "along": "grade"}]}
+  ],
+  "dimensions": [
+    {"metric": "product_revenue", "per": "customer", "ntile": 10, "name": "grade"}
+  ]
+}}
+```
+
+### Q74 고객을 매출 100헤알 미만, 100\~300, 300\~1000, 1000헤알 이상으로 나눠서 구간별 매출, 전체 매출 대비 비중, 누적 비중은?
+
+```json
+{"id": "Q74", "needs": [], "ir": {
+  "metrics": [
+    {"id": "product_revenue"},
+    {"id": "product_revenue", "name": "share", "calc": [{"type": "share"}]},
+    {"id": "product_revenue", "name": "cumulative_share", "calc": [{"type": "share"}, {"type": "running_total", "along": "grade"}]}
+  ],
+  "dimensions": [
+    {"metric": "product_revenue", "per": "customer", "bins": [100, 300, 1000], "name": "grade"}
   ]
 }}
 ```
