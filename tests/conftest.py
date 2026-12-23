@@ -11,10 +11,6 @@ fingerprints = pytest.StashKey[dict[str, str]]()
 outcomes: dict[str, bool] = {}
 
 
-def module_of(nodeid: str) -> str:
-    return nodeid.split("::")[0].rsplit("/", 1)[-1].removesuffix(".py")
-
-
 def pytest_sessionstart(session: pytest.Session) -> None:
     session.config.stash[fingerprints] = unchanged.fingerprints(session.config.rootpath)
 
@@ -23,8 +19,7 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
     cache = getattr(config, "cache", None)
     passed_with = cache.get(PASSED_WITH, {}) if cache else {}
     for item in items:
-        current = config.stash[fingerprints].get(module_of(item.nodeid))
-        if current and passed_with.get(item.nodeid) == current:
+        if unchanged.skippable(item.nodeid, passed_with, config.stash[fingerprints]):
             item.add_marker(pytest.mark.skip(reason="지난번 통과한 뒤로 관련 파일이 바뀌지 않음"))
 
 
@@ -38,11 +33,7 @@ def pytest_sessionfinish(session: pytest.Session) -> None:
     cache = getattr(config, "cache", None)
     if hasattr(config, "workerinput") or not cache:
         return
-    passed_with = cache.get(PASSED_WITH, {})
-    for nodeid, passed in outcomes.items():
-        if current := config.stash[fingerprints].get(module_of(nodeid)):
-            passed_with[nodeid] = current if passed else None
-    cache.set(PASSED_WITH, passed_with)
+    cache.set(PASSED_WITH, unchanged.updated(cache.get(PASSED_WITH, {}), outcomes, config.stash[fingerprints]))
 
 
 def resolved(hint: object) -> object:

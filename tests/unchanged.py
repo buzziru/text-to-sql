@@ -65,3 +65,20 @@ def fingerprints(root: Path) -> dict[str, str]:
             digest.update(f"{stat.st_size} {stat.st_mtime_ns}".encode())
         found[test.stem] = digest.hexdigest()
     return found
+
+
+def module_of(nodeid: str) -> str:
+    return nodeid.split("::")[0].rsplit("/", 1)[-1].removesuffix(".py")
+
+
+def skippable(nodeid: str, passed_with: dict[str, str], current: dict[str, str]) -> bool:
+    return module_of(nodeid) in current and passed_with.get(nodeid) == current[module_of(nodeid)]
+
+
+def updated(passed_with: dict[str, str], outcomes: dict[str, bool], current: dict[str, str]) -> dict[str, str]:
+    passed = {
+        nodeid: current[module_of(nodeid)]
+        for nodeid, ok in outcomes.items()
+        if ok and module_of(nodeid) in current
+    }
+    return {nodeid: known for nodeid, known in passed_with.items() if nodeid not in outcomes} | passed

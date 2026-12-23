@@ -4,19 +4,12 @@ from typing import NamedTuple
 import pytest
 import unchanged
 
-TESTS = Path(__file__).parent
 FILES = {
-    "tests/conftest.py": (TESTS / "conftest.py").read_text(encoding="utf-8"),
-    "tests/unchanged.py": (TESTS / "unchanged.py").read_text(encoding="utf-8"),
-    "tests/test_sql.py": (
-        "from pathlib import Path\n"
-        "from text_to_sql import build\n"
-        "def test_sql(): assert 'bad' not in Path('sql/gold/a.sql').read_text()\n"
-        "def test_other(): assert build\n"
-    ),
-    "tests/test_hook.py": "import guard\ndef test_hook(): assert guard\n",
-    "tests/test_mixed.py": "import check\ndef test_mixed(): assert check\n",
-    "tests/test_free.py": "def test_free(): pass\n",
+    "tests/conftest.py": "",
+    "tests/test_sql.py": "from text_to_sql import build\n",
+    "tests/test_hook.py": "import guard\n",
+    "tests/test_mixed.py": "import check\n",
+    "tests/test_free.py": "",
     "src/text_to_sql/build.py": "from text_to_sql.database import x\n",
     "src/text_to_sql/database.py": "x = 1\n",
     "src/text_to_sql/ir.py": "",
@@ -26,17 +19,14 @@ FILES = {
     ".claude/rules/a.md": "",
     "sql/gold/a.sql": "SELECT 1",
     "data/database.duckdb": "old",
-    "pyproject.toml": (
-        "[tool.pytest.ini_options]\npythonpath = ['tests', 'src', '.claude/hooks', '.claude/harness']\n"
-    ),
 }
 
 
 @pytest.fixture
-def project(pytester: pytest.Pytester) -> Path:
+def project(tmp_path: Path) -> Path:
     for path, text in FILES.items():
-        write(pytester.path / path, text)
-    return pytester.path
+        write(tmp_path / path, text)
+    return tmp_path
 
 
 def write(file: Path, text: str) -> None:
@@ -69,7 +59,19 @@ def test_only_tests_that_use_the_changed_file_run_again(project: Path, change: C
     assert {test for test in before if before[test] != after[test]} == change.run_again
 
 
-def test_only_passed_tests_are_skipped(pytester: pytest.Pytester, project: Path) -> None:
-    write(project / "sql/gold/a.sql", "bad")
-    for expected in ({"passed": 4, "failed": 1}, {"passed": 2, "failed": 1, "skipped": 2}):
-        assert pytester.runpytest_subprocess("-n", "1").parseoutcomes() == expected
+def test_only_passed_tests_are_skipped_until_their_files_change() -> None:
+    passed, failed, free, not_run = (
+        "tests/test_sql.py::test_a[x::y/z]",
+        "tests/test_sql.py::test_b",
+        "tests/test_free.py::test_c",
+        "tests/test_hook.py::test_d",
+    )
+    before = {passed: "old", failed: "sql-1", not_run: "hook-1"}
+    current = {"test_sql": "sql-1", "test_hook": "hook-1"}
+    after = unchanged.updated(before, {passed: True, failed: False, free: True}, current)
+
+    def skipped(current: dict[str, str]) -> set[str]:
+        return {test for test in (passed, failed, free, not_run) if unchanged.skippable(test, after, current)}
+
+    assert skipped(current) == {passed, not_run}
+    assert skipped(current | {"test_sql": "sql-2"}) == {not_run}
