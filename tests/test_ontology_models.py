@@ -158,7 +158,7 @@ def test_every_broken_reference_is_reported() -> None:
 
 
 def with_item(violation: Violation) -> Item:
-    return {**vars(ONTOLOGY)[violation.section][violation.id], **violation.change}
+    return {**vars(ONTOLOGY)[violation.section].get(violation.id, {}), **violation.change}
 
 
 @pytest.mark.parametrize("case", [
@@ -175,7 +175,9 @@ def with_item(violation: Violation) -> Item:
     Violation("metrics", "repeat_rate_within", {"aliases": [{"text": "가", "params": {"days": 0}}]}, "1 이상"),
     Violation("metrics", "repeat_rate_within", {"aliases": [{"text": "가", "params": {"months": 1}}]}, "months"),
     Violation("dimensions", "late_delivery_status", {"source": {"rule": "repeat_within"}}, "값을 줄 곳이 없다"),
+    Violation("constraints", "order_basic", {"applies_when": {"rule": "observable"}}, "값을 줄 곳이 없다"),
     Violation("parameters", "days", {"max_days_between": ["analysis_start_date", "없음"]}, "없는 이름 없음"),
+    Violation("parameters", "analysis_start_date", {"min": 1}, "기준일과 id가 겹친다"),
     Violation("concepts", "seller", {"attributes": ONTOLOGY.concepts["seller"]["attributes"] * 2}, "속성 id가 겹친다"),
 ])
 def test_inconsistent_definition_is_reported(case: Violation) -> None:

@@ -72,7 +72,7 @@ def match_key(ir: Item) -> str:
             calc["within"] = [resolve(r) for r in calc["within"]]
         if calc and "along" in calc:
             calc["along"] = resolve(calc["along"])
-        metrics.append({"id": metric.id, "calc": calc})
+        metrics.append({"id": metric.id, "params": metric.params, "calc": calc})
     dumped = model.model_dump(mode="json", include={"filters", "having"})
     per = [resolve(r) for r in model.limit.per] if model.limit else []
     parts = [metrics, list(dims.values()), dumped["filters"], dumped["having"], per]
