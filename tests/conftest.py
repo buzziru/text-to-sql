@@ -16,8 +16,7 @@ def module_of(nodeid: str) -> str:
 
 
 def pytest_sessionstart(session: pytest.Session) -> None:
-    root = session.config.rootpath
-    session.config.stash[fingerprints] = {module: unchanged.fingerprint(root, module) for module in unchanged.INPUTS}
+    session.config.stash[fingerprints] = unchanged.fingerprints(session.config.rootpath)
 
 
 def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:

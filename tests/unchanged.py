@@ -1,32 +1,67 @@
+import ast
 import hashlib
 from pathlib import Path
 
-HARNESS = (".claude/hooks/*.py", ".claude/harness/*.py", ".claude/harness/config.json", ".claude/settings.json")
+MODULE_ROOTS = ("src", ".claude/hooks", ".claude/harness")
 COMMON = ("tests/conftest.py", "tests/unchanged.py", "uv.lock")
-INPUTS: dict[str, tuple[str, ...]] = {
-    "test_build": ("sql/**/*.sql", "src/text_to_sql/build.py", "src/text_to_sql/config.py"),
-    "test_agent_reads": HARNESS,
-    "test_evaluator_shell": (*HARNESS, ".claude/agents/*.md"),
-    "test_look": HARNESS,
-    "test_lookup_total": HARNESS,
-    "test_read_limit": HARNESS,
-    "test_reader_scope": HARNESS,
-    "test_review_diffs": HARNESS,
-    "test_shell_guard": HARNESS,
-    "test_stale_terms": HARNESS,
-    "test_test_handoff": HARNESS,
-    "test_test_run_guard": HARNESS,
-}
-INPUTS["test_unchanged"] = tuple({pattern: None for patterns in INPUTS.values() for pattern in patterns})
-DATABASE = {"test_build": "data/database.duckdb"}
+HARNESS = (
+    ".claude/hooks/*.py",
+    ".claude/harness/*.py",
+    ".claude/harness/config.json",
+    ".claude/settings.json",
+    ".claude/agents/*.md",
+)
+BUILD = ("sql/**/*.sql",)
+DATABASE = "data/database.duckdb"
 
 
-def fingerprint(root: Path, module: str) -> str:
-    digest = hashlib.sha256()
-    patterns = (f"tests/{module}.py", *COMMON, *INPUTS[module])
-    for path in sorted({path for pattern in patterns for path in root.glob(pattern)}):
-        digest.update(path.relative_to(root).as_posix().encode() + b"\0" + path.read_bytes() + b"\0")
-    if module in DATABASE and (database := root / DATABASE[module]).is_file():
-        stat = database.stat()
-        digest.update(f"{stat.st_size} {stat.st_mtime_ns}".encode())
-    return digest.hexdigest()
+def direct_imports(root: Path, path: Path) -> set[Path]:
+    names: set[str] = set()
+    for node in ast.walk(ast.parse(path.read_bytes())):
+        if isinstance(node, ast.Import):
+            names |= {alias.name for alias in node.names}
+        elif isinstance(node, ast.ImportFrom) and node.module:
+            names |= {node.module, *(f"{node.module}.{alias.name}" for alias in node.names)}
+    files = {(root / base / name.replace(".", "/")).with_suffix(".py") for name in names for base in MODULE_ROOTS}
+    return {file for file in files if file.is_file()}
+
+
+def imported(root: Path, test: Path, known: dict[Path, set[Path]]) -> set[Path]:
+    found: set[Path] = set()
+    waiting = [test]
+    while waiting:
+        path = waiting.pop()
+        if path not in known:
+            known[path] = direct_imports(root, path)
+        waiting += known[path] - found
+        found |= known[path]
+    return found
+
+
+def inputs(root: Path, test: Path, known: dict[Path, set[Path]]) -> set[Path] | None:
+    modules = imported(root, test, known)
+    uses_src = any(module.is_relative_to(root / "src") for module in modules)
+    if root / "src/text_to_sql/build.py" in modules:
+        patterns = BUILD
+    elif modules and not uses_src:
+        patterns = HARNESS
+    else:
+        return None
+    return {test, *modules, *(path for pattern in (*COMMON, *patterns) for path in root.glob(pattern))}
+
+
+def fingerprints(root: Path) -> dict[str, str]:
+    found: dict[str, str] = {}
+    known: dict[Path, set[Path]] = {}
+    for test in root.glob("tests/test_*.py"):
+        if (paths := inputs(root, test, known)) is None:
+            continue
+        digest = hashlib.sha256()
+        for path in sorted(paths):
+            digest.update(path.relative_to(root).as_posix().encode() + b"\0" + path.read_bytes() + b"\0")
+        database = root / DATABASE
+        if root / "src/text_to_sql/build.py" in paths and database.is_file():
+            stat = database.stat()
+            digest.update(f"{stat.st_size} {stat.st_mtime_ns}".encode())
+        found[test.stem] = digest.hexdigest()
+    return found
