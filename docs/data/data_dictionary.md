@@ -18,10 +18,11 @@
 | [`silver.city_corrections`](#silvercity_corrections) | 도시명 교정 규칙 | `state`, `zip_code_prefix`, `original_city` | |
 | [`silver.v_order_quality`](#silverv_order_quality) | 주문(뷰) | `order_id` | `order_id` → orders |
 | [`gold.fact_orders`](#goldfact_orders) | 배송 완료 주문 | `order_id` | `order_id` → orders |
-| [`gold.fact_order_items`](#goldfact_order_items) | 배송 완료 주문의 상품 | `order_id`, `order_item_id` | `order_id` → fact_orders, `seller_id` → sellers |
+| [`gold.fact_order_items`](#goldfact_order_items) | 배송 완료 주문의 상품 | `order_id`, `order_item_id` | `order_id` → fact_orders, `product_id` → dim_products, `seller_id` → sellers |
 | [`gold.dim_customers`](#golddim_customers) | 배송 완료 주문이 있는 고객 | `customer_unique_id` | `customer_unique_id` → fact_orders |
 | [`gold.customer_rfm`](#goldcustomer_rfm) | 2017년 이후 첫 구매한 고객의 RFM 점수와 세그먼트 | `customer_unique_id` | `customer_unique_id` → dim_customers |
 | [`gold.dim_sellers`](#golddim_sellers) | 2017년 이후 배송 완료 주문에서 판 판매자 | `seller_id` | `seller_id` → sellers |
+| [`gold.dim_products`](#golddim_products) | 상품 | `product_id` | `product_id` → fact_order_items |
 | [`gold.dim_locations`](#golddim_locations) | 우편번호 앞자리 | `zip_code_prefix` | `zip_code_prefix` → customers의 `customer_zip_code_prefix`, sellers의 `seller_zip_code_prefix` |
 
 쿼리할 때 틀리기 쉬운 점:
@@ -214,8 +215,11 @@ NULL은 비교할 값이 없다는 뜻이다. 시각 비교는 한쪽 시각이 
 | 컬럼 | 타입 | NULL | 의미 |
 | --- | --- | --- | --- |
 | `order_id` | VARCHAR | | 주문 식별자 |
-| `order_item_id` | BIGINT | | 주문 안의 상품 순번 |
+| `order_item_id` | TINYINT | | 주문 안의 상품 순번 |
+| `product_id` | VARCHAR | | 상품 식별자 |
 | `seller_id` | VARCHAR | | 판매자 식별자 |
+| `price` | DECIMAL(12,2) | | 상품 가격 |
+| `freight_value` | DECIMAL(12,2) | | 배송비 |
 | `distance_km` | DOUBLE | 있음 | 고객과 판매자의 우편번호 대표 좌표 사이 지표면 최단 거리(km). 좌표가 없으면 NULL |
 | `shipped_within_state` | BOOLEAN | | 고객의 배송지 주와 판매자의 주가 같은지 |
 
@@ -271,6 +275,15 @@ NULL은 비교할 값이 없다는 뜻이다. 시각 비교는 한쪽 시각이 
 | `product_amount` | DECIMAL(38,2) | | 판 상품 가격의 합 |
 | `revenue_decile` | BIGINT | | 매출 십분위. 1이 매출 상위 10% |
 | `longest_streak_month_count` | BIGINT | | 판매 실적이 끊기지 않고 이어진 가장 긴 개월 수 |
+
+### gold.dim_products
+
+배송 완료 주문에 없는 상품도 있다.
+
+| 컬럼 | 타입 | NULL | 의미 |
+| --- | --- | --- | --- |
+| `product_id` | VARCHAR | | 상품 식별자 |
+| `product_category_name_english` | VARCHAR | 있음 | 카테고리의 영어 이름. 카테고리가 없는 상품은 NULL |
 
 ### gold.dim_locations
 

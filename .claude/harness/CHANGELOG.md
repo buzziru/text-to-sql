@@ -67,3 +67,4 @@
 | 2026-12-23 | 보완 | quality | `.claude/rubrics/code.md` | R2에서 이미 사례가 있는 검사에 사례를 더 요구하는 지적을 뺌 | 통과 기준에 끝이 없어 검사가 맞게 돌아도 사례를 더 넣으라는 지적이 작업마다 나왔음 | 장치 없음: 평가 항목 | 요청: 2026-12-23 |
 | 2026-12-23 | 보완 | mechanical | `pyproject.toml` | 오류 문구를 대조하지 않는 거절 테스트를 ruff `PT011`로 막음 | 거절되는지만 보는 테스트는 보려던 검사가 빠져도 다른 검사가 거절하면 통과했음(IR 초안 평가의 지적 세 건) | pyproject.toml | 요청: 2026-12-23 |
 | 2026-12-23 | 보완 | boundary | `.claude/rules/docs.md`, `eval/CLAUDE.md`, `ontology/CLAUDE.md`, `docs/plan.md` | 계획의 완료 조건에는 결과만 적게 하고, IR 일치의 비교 규칙과 원천 규칙을 폴더 규약으로 옮김 | 구현의 세부가 당초 설계와 달라질 때마다 계획을 고쳐 완료 조건의 의미가 없어졌음(사용자 지적) | .claude/rules/docs.md | 요청: 2026-12-23 |
+| 2026-12-23 | 보완 | domain-fact | `sql/CLAUDE.md`, `ontology/CLAUDE.md` | 팩트의 키와 금액, 차원의 속성을 gold에 둘 수 있게 하고, 지표의 원천을 `grain`에 따라 정함 | 상품 매출과 카테고리를 보려면 silver 테이블 여럿을 매번 조인해야 했음(사용자 지적) | sql/CLAUDE.md | 요청: 2026-12-23 |
