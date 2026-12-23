@@ -18,8 +18,7 @@ metrics:
         - order_item_id
 
     source:
-      table: silver.order_items
+      table: gold.fact_order_items
       column: price
 
-    default_filters:
-      - rule: valid_order
+    default_filters: []

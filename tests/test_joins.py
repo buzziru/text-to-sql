@@ -251,7 +251,7 @@ class DefaultRules(NamedTuple):
 
 @pytest.mark.parametrize("case", [
     DefaultRules("repeat_customer_count_within", {"observable": {"days": 45}, "repeat_within": {"days": 45}}),
-    DefaultRules("product_revenue", {"valid_order": {}}),
+    DefaultRules("payment_amount", {"valid_order": {}}),
 ])
 def test_params_reach_only_default_rules_that_take_them(case: DefaultRules) -> None:
     result = plan_joins(case.metric, [], [], ONTOLOGY, params={"days": 45})
@@ -261,7 +261,7 @@ def test_params_reach_only_default_rules_that_take_them(case: DefaultRules) -> N
 
 def test_default_filters_and_prerequisite_rules_are_joined() -> None:
     late = SegmentFilter(kind="segment", rule="late_delivery")
-    result = plan("product_revenue", filters=[late])
+    result = plan("payment_amount", filters=[late])
     assert result.row_filters == [VALID_ORDER, late]
     assert {join.right.table for join in result.joins} == {"silver.orders", "gold.fact_orders"}
 
