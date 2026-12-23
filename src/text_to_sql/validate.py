@@ -35,9 +35,7 @@ def ir_calc_problems(ir: IR, ontology: Ontology) -> Iterator[str]:
         for calc in metric.calc:
             if isinstance(calc, RunningTotal):
                 along = dimensions[calc.along]
-                if along.id is None or along.grain is not None or along.bins is not None:
-                    continue
-                if ontology.dimensions[along.id]["data_type"] != "number":
+                if along.id is not None and ontology.dimensions[along.id]["data_type"] == "string":
                     yield f"{metric.ref}: {calc.along}은 순서가 있는 차원이 아니라 누적하지 못한다"
         if ir.totals != "shown" or any(isinstance(calc, BLANK_IN_TOTALS) for calc in metric.calc):
             continue

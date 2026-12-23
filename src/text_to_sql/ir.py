@@ -407,8 +407,8 @@ class IR(_Model):
     `totals`는 결과 끝에 합계 행 하나를 더한다. `all`은 행 값을 더하지 않고 `filters`만 건 전체로
     지표를 다시 집계한다. 이때 `share`는 1이다. `shown`은 `having`과 `limit`을 거쳐 결과에 남은 행의
     값을 더한다(상위 10곳의 합계). 여러 행에서 센 고객은 그만큼 더해지므로 합이 실제 고객 수보다 클 수
-    있다. 평균과 비율 지표에는 `shown`을 쓰지 않는다. 두 방식 모두 `running_total`, `moving_average`,
-    `change`는 비운다.
+    있다. 두 방식 모두 `running_total`, `moving_average`, `change`를 붙인 지표는 비운다. 비우지 않는
+    평균, 중앙값, 비율 지표가 있으면 `shown`을 쓰지 않는다.
     """
 
     metrics: list[MetricRef] = Field(min_length=1)
