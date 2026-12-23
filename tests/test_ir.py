@@ -105,6 +105,8 @@ EVERY_PLACE = {
         {"id": "m6", "each": {"id": "t4", "grain": "day", "stat": "avg"},
          "calc": [{"type": "divide", "metric": "m7", "each": {"id": "t4", "grain": "week", "stat": "avg"},
                    "filters": [{"kind": "segment", "rule": "r4"}]}]},
+        {"aggregate": "avg", "per": "c3", "of": {"elapsed": {"start": "t7", "end": "t8", "unit": "day"}}, "name": "v"},
+        {"aggregate": "max", "per": "c4", "of": {"id": "d2"}, "name": "w"},
     ],
     "dimensions": [{"id": "t1", "grain": "month"},
                    {"elapsed": {"start": "t2", "end": "t3", "unit": "day"}, "name": "e"},
@@ -120,9 +122,9 @@ EVERY_PLACE = {
 
 EVERY_PLACE_IDS = {
     *(("metric", f"m{n}") for n in range(1, 9)),
-    *(("dimension", f"t{n}") for n in range(1, 7)),
+    *(("dimension", f"t{n}") for n in range(1, 9)),
     *(("rule", f"r{n}") for n in range(1, 6)),
-    ("dimension", "d1"), ("concept", "c1"), ("concept", "c2"),
+    ("dimension", "d1"), ("dimension", "d2"), *(("concept", f"c{n}") for n in range(1, 5)),
     ("time_grain", "t1/month"), ("time_grain", "t5/month"), ("time_grain", "t6/month"),
     ("time_grain", "t4/day"), ("time_grain", "t4/week"),
 }
@@ -187,6 +189,15 @@ def divide(metric: str, **fields: str | list[Item] | dict[str, None]) -> Item:
 
 def minus(metric: str, **fields: str | list[Item] | dict[str, None]) -> Item:
     return {"type": "minus", "metric": metric} | fields
+
+
+DELIVERY_DAYS = {"elapsed": {"start": "purchase_date", "end": "delivered_date", "unit": "day"}}
+AVERAGE_DAYS: Item = {"aggregate": "avg", "per": "order", "of": DELIVERY_DAYS, "name": "days"}
+VALUE_AS_IS = "집계할 값에는 bins와 grain을 쓰지 않는다"
+
+
+def without(item: Item, key: str) -> Item:
+    return {name: value for name, value in item.items() if name != key}
 
 
 ORDERS_DIFFER = "나누어질 지표와 나눌 지표의 orders가 다르다"
@@ -635,6 +646,20 @@ INVALID = {
         f"{ONLY_DIVISOR}: ['customer_state']",
         {"metrics": [{"id": "order_count", "filters": [SP], "calc": [
             divide("customer_count", filters=[SP]), minus("order_item_count")]}]}),
+    "차원값의 집계에 per가 없다": Invalid(
+        ".per\n  Field required", {"metrics": [without(AVERAGE_DAYS, "per")]}),
+    "차원값의 집계에 name이 없다": Invalid(
+        ".name\n  Field required", {"metrics": [without(AVERAGE_DAYS, "name")]}),
+    "집계할 수치 차원을 bins로 묶는다": Invalid(
+        VALUE_AS_IS, {"metrics": [AVERAGE_DAYS | {"of": SCORE | {"bins": [3]}}]}),
+    "집계할 경과 기간을 bins로 묶는다": Invalid(
+        VALUE_AS_IS, {"metrics": [AVERAGE_DAYS | {"of": DELIVERY_DAYS | {"bins": [7]}}]}),
+    "집계할 값에 grain을 쓴다": Invalid(VALUE_AS_IS, {"metrics": [AVERAGE_DAYS | {"of": MONTH}]}),
+    "지표 id와 aggregate를 함께 쓴다": Invalid(
+        ".id\n  Extra inputs are not permitted", {"metrics": [AVERAGE_DAYS | {"id": "order_count"}]}),
+    "차원값의 합계": Invalid(
+        ".aggregate\n  Input should be 'avg', 'median', 'min' or 'max'",
+        {"metrics": [AVERAGE_DAYS | {"aggregate": "sum"}]}),
 }
 
 
@@ -783,6 +808,14 @@ VALID: dict[str, Item] = {
     "divide 뒤에 뺄 지표에도 나눌 지표의 차원 조건을 건다": {
         "metrics": [{"id": "order_count", "filters": [SP], "calc": [
             divide("customer_count", filters=[SP]), minus("order_item_count", filters=[SP])]}]},
+    "경과 기간의 평균": {"metrics": [AVERAGE_DAYS]},
+    "수치 차원의 중앙값": {"metrics": [AVERAGE_DAYS | {"aggregate": "median", "of": SCORE}], "dimensions": [STATE]},
+    "차원값의 평균을 전월과 비교한다": {
+        "metrics": [AVERAGE_DAYS | {"calc": [
+            {"type": "change", "time_dimension": "purchase_date", "shift": 1, "unit": "month",
+             "output": "difference"}]}],
+        "dimensions": [MONTH]},
+    "차원값의 평균을 지표로 나눈다": {"metrics": [AVERAGE_DAYS | {"calc": [divide("average_delivery_days")]}]},
 }
 
 

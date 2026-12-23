@@ -1,6 +1,6 @@
 from collections.abc import Callable
 from datetime import date
-from typing import NamedTuple
+from typing import Literal, NamedTuple
 
 import pytest
 
@@ -29,9 +29,10 @@ from text_to_sql.ir import (
     SegmentFilter,
     Subtrahend,
     TimeRangeFilter,
+    ValueAggregate,
 )
 from text_to_sql.ontology import load_ontology
-from text_to_sql.validate import ir_calc_problems, ir_order_problems, ir_params_problems
+from text_to_sql.validate import ir_calc_problems, ir_order_problems, ir_params_problems, ir_value_problems
 
 ONTOLOGY = load_ontology()
 
@@ -401,3 +402,98 @@ def test_status_outside_entity_aggregates_does_not_reach_them() -> None:
     canceled = IR(metrics=[ALL_ORDERS], dimensions=[dimension], filters=[condition, CANCELED])
     for ir in (by_status, canceled):
         assert list(ir_order_problems(ir, ONTOLOGY)) == []
+
+
+def days_between(start: str, end: str) -> DimensionRef:
+    return DimensionRef(elapsed=Elapsed(start=start, end=end, unit=PeriodUnit.DAY))
+
+
+def average(per: str, of: DimensionRef, orders: OrderScope = "delivered") -> IR:
+    value = ValueAggregate(aggregate="avg", per=per, of=of, name="value", orders=orders)
+    return IR(metrics=[value])
+
+
+class Value(NamedTuple):
+    label: str
+    per: str
+    of: DimensionRef
+    rejected: str | None
+
+
+SCORE = DimensionRef(id="review_score")
+RECENCY = DimensionRef(id="recency_days")
+STREAK = DimensionRef(id="seller_longest_streak")
+APPROVAL_TO_CARRIER = days_between("approved_date", "carrier_date")
+FIRST_TO_EACH_PURCHASE = days_between("first_purchase_date", "purchase_date")
+FIRST_TO_LAST_PURCHASE = days_between("first_purchase_date", "last_purchase_date")
+SEVERAL_PER_CUSTOMER = "customer 하나에 값이 여럿"
+
+VALUES = [
+    Value("주문의 수치", "order", SCORE, None),
+    Value("고객의 수치", "customer", RECENCY, None),
+    Value("주문마다 그 고객의 수치", "order", RECENCY, None),
+    Value("상품 항목마다 그 판매자의 수치", "order_item", STREAK, None),
+    Value("주문의 두 시점", "order", APPROVAL_TO_CARRIER, None),
+    Value("고객의 두 시점", "customer", FIRST_TO_LAST_PURCHASE, None),
+    Value("주문마다 고객의 시점부터 주문의 시점까지", "order", FIRST_TO_EACH_PURCHASE, None),
+    Value("문자열 차원", "order", DimensionRef(id="customer_state"), "customer_state"),
+    Value("규칙으로 정한 문자열 차원", "order", DimensionRef(id="late_delivery_status"), "late_delivery_status"),
+    Value("시간 차원", "order", DimensionRef(id="purchase_date"), "purchase_date"),
+    Value("R 점수", "customer", DimensionRef(id="r_score"), "r_score"),
+    Value("F 점수", "customer", DimensionRef(id="f_score"), "f_score"),
+    Value("M 점수", "customer", DimensionRef(id="m_score"), "m_score"),
+    Value("고객마다 주문의 수치", "customer", SCORE, SEVERAL_PER_CUSTOMER),
+    Value("고객마다 주문의 기간", "customer", APPROVAL_TO_CARRIER, SEVERAL_PER_CUSTOMER),
+    Value("고객마다 첫 구매부터 구매까지", "customer", FIRST_TO_EACH_PURCHASE, SEVERAL_PER_CUSTOMER),
+    Value("주문마다 판매자의 수치", "order", STREAK, "order 하나에 값이 여럿"),
+]
+
+
+@pytest.mark.parametrize("case", VALUES, ids=lambda case: case.label)
+def test_aggregated_value_is_a_number_and_single_per_entity(case: Value) -> None:
+    problems = list(ir_value_problems(average(case.per, case.of), ONTOLOGY))
+    if case.rejected is None:
+        assert problems == []
+    else:
+        assert len(problems) == 1, problems
+        assert case.rejected in problems[0]
+
+
+@pytest.mark.parametrize("of", [RECENCY, FIRST_TO_LAST_PURCHASE], ids=["수치", "두 시점"])
+def test_customer_values_do_not_release_delivered(of: DimensionRef) -> None:
+    problems = list(ir_order_problems(average("customer", of, "all"), ONTOLOGY))
+    assert len(problems) == 1, problems
+    assert list(ir_order_problems(average("customer", of), ONTOLOGY)) == []
+
+
+@pytest.mark.parametrize("of", [SCORE, APPROVAL_TO_CARRIER], ids=["수치", "두 시점"])
+def test_order_values_release_delivered(of: DimensionRef) -> None:
+    assert list(ir_order_problems(average("order", of, "all"), ONTOLOGY)) == []
+
+
+class ShownValue(NamedTuple):
+    label: str
+    totals: Literal["all", "shown"]
+    calc: list[Calc]
+    accepted: bool
+
+
+SHOWN_VALUES = [
+    ShownValue("보이는 행을 더한다", "shown", [], False),
+    ShownValue("전체로 다시 집계한다", "all", [], True),
+    ShownValue("비우는 change", "shown", [
+        Change(type="change", time_dimension="purchase_date", shift=1, unit=PeriodUnit.MONTH, output="previous"),
+    ], True),
+]
+
+
+@pytest.mark.parametrize("case", SHOWN_VALUES, ids=lambda case: case.label)
+def test_shown_totals_reject_aggregated_values(case: ShownValue) -> None:
+    value = ValueAggregate(aggregate="avg", per="order", of=SCORE, name="value", calc=case.calc)
+    by_month = DimensionRef(id="purchase_date", grain=Grain.MONTH)
+    problems = list(ir_calc_problems(IR(metrics=[value], dimensions=[by_month], totals=case.totals), ONTOLOGY))
+    if case.accepted:
+        assert problems == []
+    else:
+        assert len(problems) == 1, problems
+        assert "value" in problems[0] and "shown" in problems[0]
