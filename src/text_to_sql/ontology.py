@@ -19,6 +19,8 @@ from text_to_sql.config import ONTOLOGY_DIR
 from text_to_sql.ir import Grain
 
 Text = Annotated[str, Field(min_length=1)]
+Id = Annotated[str, Field(pattern=r"^[a-z][a-z0-9]*(_[a-z0-9]+)*$")]
+ConceptName = Annotated[str, Field(pattern=r"^([A-Z][a-z0-9]*)+$")]
 Names = Annotated[list[Text], Field(min_length=1)]
 DataType = Literal["string", "number", "timestamp", "boolean"]
 
@@ -54,7 +56,7 @@ class DomainValue(_Model):
 
 
 class Attribute(_Model):
-    id: Text
+    id: Id
     name: Text
     description: Text
     source: Column
@@ -64,8 +66,8 @@ class Attribute(_Model):
 
 
 class Concept(_Model):
-    id: Text
-    name: Text
+    id: Id
+    name: ConceptName
     description: Text
     aliases: list[Text]
     identity: Identity
@@ -86,7 +88,7 @@ class ViaMapping(_Model):
 
 
 class Relationship(_Model):
-    id: Text
+    id: Id
     name: Text
     description: Text
     source: Text
@@ -113,7 +115,7 @@ class MetricSource(_Model):
 
 
 class _Metric(_Model):
-    id: Text
+    id: Id
     name: Text
     description: Text
     aliases: list[Text]
@@ -148,7 +150,7 @@ class ResultNote(_Model):
 
 
 class Dimension(_Model):
-    id: Text
+    id: Id
     name: Text
     description: Text | None = None
     aliases: list[Text | GrainAlias]
@@ -174,7 +176,7 @@ class Scope(_Model):
 
 
 class BusinessRule(_Model):
-    id: Text
+    id: Id
     name: Text
     description: Text
     condition: Text
@@ -202,7 +204,7 @@ class Condition(Comparison):
 
 
 class Constraint(_Model):
-    id: Text
+    id: Id
     name: Text
     description: Text
     concept: Text
@@ -223,12 +225,12 @@ class Constraint(_Model):
 
 
 class Fact(_Model):
-    id: Text
+    id: Id
     description: Text
 
 
 class DomainKnowledge(_Model):
-    id: Text
+    id: Id
     name: Text
     category: Text
     description: Text
@@ -249,7 +251,7 @@ class AmbiguousTerm(_Model):
 
 
 class ReferenceDate(_Model):
-    id: Text
+    id: Id
     name: Text
     value: date
     description: Text

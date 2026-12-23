@@ -1,6 +1,6 @@
 
 id: order_item
-name: Order Item
+name: OrderItem
 
 description: >
   주문에 포함된 개별 상품 항목을 나타내는 거래 단위.
@@ -83,7 +83,6 @@ attributes:
       - 운송비
       - 물류비
       - 배송비
-      - Freight Cost
     description: 개별 주문 항목에 부과된 배송비 금액
     source:
       table: silver.order_items

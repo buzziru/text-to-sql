@@ -195,6 +195,8 @@ def test_inconsistent_definition_is_reported(case: Violation) -> None:
         "dimensions", "purchase_date", {"aliases": [{"text": "a", "grain": "hour"}], "time_grains": ["day"]}, "hour",
     ),
     Violation("dimensions", "customer_state", {"labels": {}}, "labels"),
+    Violation("dimensions", "customer_state", {"id": "customerState"}, "id"),
+    Violation("concepts", "order_item", {"name": "Order Item"}, "name"),
 ])
 def test_invalid_combination_is_rejected(case: Violation) -> None:
     with pytest.raises(ValueError, match=case.message):
