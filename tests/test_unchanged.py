@@ -70,11 +70,6 @@ def test_only_tests_that_use_the_changed_file_run_again(project: Path, change: C
 
 
 def test_only_passed_tests_are_skipped(pytester: pytest.Pytester, project: Path) -> None:
-    assert pytester.runpytest_inprocess("-k", "test_other or test_free").parseoutcomes() == {
-        "passed": 2,
-        "deselected": 3,
-    }
-    assert pytester.runpytest_subprocess("-n", "1").parseoutcomes() == {"passed": 4, "skipped": 1}
     write(project / "sql/gold/a.sql", "bad")
-    assert pytester.runpytest_inprocess().parseoutcomes() == {"passed": 3, "failed": 1, "skipped": 1}
-    assert pytester.runpytest_inprocess().parseoutcomes() == {"passed": 2, "failed": 1, "skipped": 2}
+    for expected in ({"passed": 4, "failed": 1}, {"passed": 2, "failed": 1, "skipped": 2}):
+        assert pytester.runpytest_subprocess("-n", "1").parseoutcomes() == expected

@@ -20,7 +20,8 @@ def pytest_sessionstart(session: pytest.Session) -> None:
 
 
 def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
-    passed_with = config.cache.get(PASSED_WITH, {}) if config.cache else {}
+    cache = getattr(config, "cache", None)
+    passed_with = cache.get(PASSED_WITH, {}) if cache else {}
     for item in items:
         current = config.stash[fingerprints].get(module_of(item.nodeid))
         if current and passed_with.get(item.nodeid) == current:
@@ -34,13 +35,14 @@ def pytest_runtest_logreport(report: pytest.TestReport) -> None:
 
 def pytest_sessionfinish(session: pytest.Session) -> None:
     config = session.config
-    if hasattr(config, "workerinput") or not config.cache:
+    cache = getattr(config, "cache", None)
+    if hasattr(config, "workerinput") or not cache:
         return
-    passed_with = config.cache.get(PASSED_WITH, {})
+    passed_with = cache.get(PASSED_WITH, {})
     for nodeid, passed in outcomes.items():
         if current := config.stash[fingerprints].get(module_of(nodeid)):
             passed_with[nodeid] = current if passed else None
-    config.cache.set(PASSED_WITH, passed_with)
+    cache.set(PASSED_WITH, passed_with)
 
 
 def resolved(hint: object) -> object:
