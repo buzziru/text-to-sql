@@ -59,7 +59,7 @@ def con() -> Iterator[duckdb.DuckDBPyConnection]:
 
 
 def match_key(ir: Item) -> str:
-    """`docs/plan.md` 평가 절의 IR 일치가 비교하는 값. 정한 것만 빼므로 IR에 더한 필드는 저절로 비교한다."""
+    """`eval/CLAUDE.md` 비교 절의 IR 일치가 비교하는 값. 정한 것만 빼므로 IR에 더한 필드는 저절로 비교한다."""
     model = IR.model_validate(ir)
 
     def comparable(item: Item) -> Item:
