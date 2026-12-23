@@ -22,7 +22,7 @@ Text = Annotated[str, Field(min_length=1)]
 Id = Annotated[str, Field(pattern=r"^[a-z][a-z0-9]*(_[a-z0-9]+)*$")]
 ConceptName = Annotated[str, Field(pattern=r"^([A-Z][a-z0-9]*)+$")]
 Names = Annotated[list[Text], Field(min_length=1)]
-DataType = Literal["string", "number", "timestamp", "boolean"]
+DataType = Literal["string", "number", "timestamp", "date", "boolean"]
 
 
 class _Model(BaseModel):

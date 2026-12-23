@@ -10,7 +10,7 @@ source:
   concept: order
   attribute: estimated_delivery_date
 
-data_type: timestamp
+data_type: date
 
 time_grains:
   - day

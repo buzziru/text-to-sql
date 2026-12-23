@@ -24,6 +24,7 @@ DB_TYPES = {
     "string": ("VARCHAR",),
     "number": ("TINYINT", "INTEGER", "BIGINT", "DECIMAL", "DOUBLE"),
     "timestamp": ("TIMESTAMP",),
+    "date": ("DATE",),
     "boolean": ("BOOLEAN",),
 }
 
@@ -477,7 +478,7 @@ def test_average_delay_days_matches_silver_order_dates(con: duckdb.DuckDBPyConne
         "SELECT order_status, estimated_delivery_date, delivered_at FROM silver.orders"
     ).fetchall()
     delays = [
-        (delivered.date() - estimated.date()).days
+        (delivered.date() - estimated).days
         for status, estimated, delivered in rows
         if status == "delivered" and delivered is not None
     ]

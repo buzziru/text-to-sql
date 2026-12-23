@@ -85,7 +85,7 @@ attributes:
     source:
       table: silver.orders
       column: estimated_delivery_date
-    data_type: timestamp
+    data_type: date
 
   - id: review_score
     name: Review Score
