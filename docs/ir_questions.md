@@ -82,6 +82,7 @@ IR 스키마 초안(`src/text_to_sql/ir.py`)을 만들며 정리한 질문 목�
 | Q72 | 2017년 이후 첫 구매 고객의 1, 2, 3개월 차 재구매 비율은? 그 달을 끝까지 관측할 수 있는 고객만 센다 | N05 | 합성 질의 | X | 경과 기간, 지표별 조건, 지표 나누기 |
 | Q73 | 고객 매출별로 10등분하고 구간별 매출, 구간별 전체 매출 대비 비중과 누적 매출 비중은? | 실사용 | 합성 질의 | X | 개체별 집계 차원, 비중, 누적, 계산 잇기 |
 | Q74 | 고객을 매출 100헤알 미만, 100\~300, 300\~1000, 1000헤알 이상으로 나눠서 구간별 매출, 전체 매출 대비 비중, 누적 비중은? | 실사용 | 합성 질의 | X | 개체별 집계 차원, 비중, 누적, 계산 잇기 |
+| Q75 | 2018년 8월 31일 기준으로 배송업체에 넘긴 지 30일이 지났는데 받은 기록이 없는 주문은? | 빈틈 점검 | 조인 | X | 개체별 지표 조건(기간 안에 기록이 0건) |
 
 기존 형태로 적을 수 있는 질문도 온톨로지 항목이 더 필요할 수 있다. 필요한 항목은 4절 예시의 `needs`에 있다.
 
@@ -99,7 +100,7 @@ IR 스키마 초안(`src/text_to_sql/ir.py`)을 만들며 정리한 질문 목�
 | 집단 조건 | Q19, Q44, Q58 | 업무 규칙이 `default_filters`로만 들어가면 "재구매 고객의 …"처럼 질문이 고른 집단을 적을 곳이 없다 | `SegmentFilter` |
 | 구간 | Q24, Q57 | 수치 차원을 구간으로 묶어야 한다 | `DimensionRef.bins` |
 | having | Q33, Q34, Q48, Q51, Q65 | 집계한 결과 행에 거는 조건이다 | `IR.having` |
-| 개체별 지표 조건 | Q35, Q36, Q61, Q71 | 고객이나 판매자마다 먼저 집계한 값으로 개체를 고른 뒤 다시 집계한다 | `MetricFilter` |
+| 개체별 지표 조건 | Q35, Q36, Q61, Q71, Q75 | 고객이나 판매자마다 먼저 집계한 값으로 개체를 고른 뒤 다시 집계한다 | `MetricFilter` |
 | 그룹별 상위 N | Q37, Q38, Q47 | `limit`이 결과 전체에만 걸린다 | `Limit.per` |
 | 기간 비교 | Q39~Q42, Q64 | 비교 기간의 값이 IR의 시간 범위 밖에 있다 | `Change` |
 | 계산 잇기 | Q59, Q60, Q73, Q74 | 비중을 구한 결과를 다시 누적하거나 비교해야 한다 | `MetricRef.calc`의 목록 |
@@ -1045,5 +1046,22 @@ Q29는 관측 기간과 관계없이 재구매한 고객 수를 세므로 Q29의
   "dimensions": [
     {"metric": "product_revenue", "per": "customer", "bins": [100, 300, 1000], "name": "grade"}
   ]
+}}
+```
+
+### Q75 2018년 8월 31일 기준으로 배송업체에 넘긴 지 30일이 지났는데 받은 기록이 없는 주문은?
+
+"받은 기록이 없다"는 그날까지 받은 건수가 0이라는 개체별 지표 조건으로 적는다. 받은 날이 없는 주문과 그 뒤에 받은 주문이 모두 든다. 30일이 지났다는 조건은 넘긴 날의 범위로 바꿔 적는다.
+
+```json
+{"id": "Q75", "needs": ["dimension:order", "dimension:handover_date", "time_grain:handover_date/day", "dimension:delivered_date", "dimension:order_status", "metric:placed_order_count"], "ir": {
+  "metrics": [{"id": "placed_order_count"}],
+  "dimensions": [{"id": "order"}, {"id": "handover_date", "grain": "day"}],
+  "filters": [
+    {"kind": "time_range", "dimension": "handover_date", "end": "2018-08-02"},
+    {"kind": "metric", "metric": "placed_order_count", "per": "order", "op": "=", "value": 0, "filters": [{"kind": "time_range", "dimension": "delivered_date", "end": "2018-09-01"}]},
+    {"kind": "dimension", "dimension": {"id": "order_status"}, "op": "!=", "value": "canceled"}
+  ],
+  "order_by": [{"by": "handover_date"}]
 }}
 ```
