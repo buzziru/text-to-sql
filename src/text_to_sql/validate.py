@@ -61,7 +61,7 @@ def ir_calc_problems(ir: IR, ontology: Ontology) -> Iterator[str]:
 
 
 def _ratio_metric(metric: MetricRef, divide: Divide, ontology: Ontology) -> str | None:
-    if metric.each or metric.filters != divide.filters or metric.split_by != divide.split_by:
+    if metric.each or divide.each or metric.filters != divide.filters or metric.split_by != divide.split_by:
         return None
     return next(
         (
@@ -74,7 +74,7 @@ def _ratio_metric(metric: MetricRef, divide: Divide, ontology: Ontology) -> str 
 
 def _shown_total_problems(metric: MetricRef, ontology: Ontology) -> Iterator[str]:
     subtrahends = [calc for calc in metric.calc if isinstance(calc, Minus)]
-    if metric.each or any(isinstance(calc, Divide) for calc in metric.calc):
+    if any(measure.each for measure in (metric, *subtrahends)) or any(isinstance(c, Divide) for c in metric.calc):
         yield f"{metric.ref}: 다시 집계하거나 나눈 값은 행끼리 더할 수 없어 totals에 shown을 쓰지 못한다"
     if any(None in measure.split_by.values() for measure in (metric, *subtrahends)):
         yield f"{metric.ref}: 행마다 되풀이되는 값은 더할 수 없어 totals에 shown을 쓰지 못한다"

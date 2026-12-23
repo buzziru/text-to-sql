@@ -324,6 +324,23 @@ class EntityDimension(_Model):
 Dimension = DimensionRef | EntityDimension
 
 
+class Each(_Model):
+    """지표를 시간 차원의 기간마다 집계한 뒤 그 값들을 `stat`으로 다시 집계한다.
+
+    월평균 매출은 grain month, stat avg다. 시간 범위에 걸친 기간을 모두 세고, 집계할 행이 없는 기간의
+    개수와 합 지표는 0이다. 그 밖의 지표는 그 기간을 뺀다. `skip_empty`이면 개수와 합 지표도 집계할 행이
+    없는 기간을 뺀다(판매가 있던 달만 센 월평균). 결과를 같은 시간 차원의 더 큰 단위로 나눴으면
+    행마다 거기에 드는 기간만 센다(연도별 월평균, 요일별 하루 평균).
+    같은 단위나 더 작은 단위로는 나누지 않는다. 그 시간 차원에는 시작과 끝이 있는 범위가 IR이나 지표의
+    `filters`에 있어야 한다.
+    """
+
+    id: str
+    grain: Literal[Grain.DAY, Grain.WEEK, Grain.MONTH, Grain.QUARTER, Grain.YEAR]
+    stat: Literal["avg", "median", "min", "max"]
+    skip_empty: bool = False
+
+
 class Measure(_Model):
     """지표 하나를 집계하는 조건. 지표마다 따로 집계해 결과의 차원값으로 결합한다.
 
@@ -342,6 +359,7 @@ class Measure(_Model):
     params: Params = {}
     filters: list[Filter] = []
     split_by: dict[str, str | None] = {}
+    each: Each | None = None
 
     def split(self, dimensions: list[Dimension]) -> list[Dimension]:
         """결과의 차원을 이 지표가 실제로 나누는 차원으로 바꾼다."""
@@ -415,8 +433,8 @@ class Change(_Model):
 class Minus(Measure):
     """같은 결과 행에서 다른 지표를 뺀다. 앞에 계산이 있으면 두 지표에 모두 그 계산을 한 뒤 뺀다.
 
-    `absolute`이면 차이의 절댓값이다. 한쪽 값이 비면 차이도 비운다. `filters`와 `split_by`는 뺄 지표에만
-    걸리고, 앞에 적은 지표의 것은 뺄 지표에 걸리지 않는다. 상품 매출 구성비와 배송비 구성비의 차이는
+    `absolute`이면 차이의 절댓값이다. 한쪽 값이 비면 차이도 비운다. `filters`, `split_by`, `each`는 뺄
+    지표에만 걸리고, 앞에 적은 지표의 것은 뺄 지표에 걸리지 않는다. 상품 매출 구성비와 배송비 구성비의 차이는
     `share` 뒤에 `minus`를 둔다.
     """
 
@@ -428,7 +446,8 @@ class Minus(Measure):
 class Divide(Measure):
     """같은 결과 행에서 다른 지표로 나눈다. 나눌 값이 0이거나 한쪽 값이 비면 결과도 비운다.
 
-    `filters`와 `split_by`는 `Minus`처럼 나눌 지표에만 걸린다. 두 지표의 `filters`와 `split_by`가
+    `filters`, `split_by`, `each`는 `Minus`처럼 나눌 지표에만 걸린다(그날 판매 수를 앞 기간의
+    하루 평균으로 나눔). 두 지표의 `filters`와 `split_by`가
     같고 온톨로지에 그 비율 지표가 있으면 그 지표를 쓴다.
     같은 지표를 더 넓은 묶음의 값으로 나눌 때는 `share`를 쓴다.
     """
@@ -444,23 +463,6 @@ Calc = Annotated[
 CALC_CHAINS = frozenset(
     {(Share, RunningTotal), (Share, Change), (Share, Minus), (RunningTotal, Minus)}
 )
-
-
-class Each(_Model):
-    """지표를 시간 차원의 기간마다 집계한 뒤 그 값들을 `stat`으로 다시 집계한다.
-
-    월평균 매출은 grain month, stat avg다. 시간 범위에 걸친 기간을 모두 세고, 집계할 행이 없는 기간의
-    개수와 합 지표는 0이다. 그 밖의 지표는 그 기간을 뺀다. `skip_empty`이면 개수와 합 지표도 집계할 행이
-    없는 기간을 뺀다(판매가 있던 달만 센 월평균). 결과를 같은 시간 차원의 더 큰 단위로 나눴으면
-    행마다 거기에 드는 기간만 센다(연도별 월평균, 요일별 하루 평균).
-    같은 단위나 더 작은 단위로는 나누지 않는다. 그 시간 차원에는 시작과 끝이 있는 범위가 IR이나 지표의
-    `filters`에 있어야 한다.
-    """
-
-    id: str
-    grain: Literal[Grain.DAY, Grain.WEEK, Grain.MONTH, Grain.QUARTER, Grain.YEAR]
-    stat: Literal["avg", "median", "min", "max"]
-    skip_empty: bool = False
 
 
 class MetricRef(Measure):
@@ -479,7 +481,6 @@ class MetricRef(Measure):
     """
 
     id: str
-    each: Each | None = None
     calc: list[Calc] = []
     name: str | None = None
 
@@ -603,8 +604,6 @@ class IR(_Model):
             self._check_split(metric, dimensions)
             for calc in metric.calc:
                 self._check_calc(calc, metric, dimensions)
-            if metric.each is not None:
-                self._check_each(metric.each, metric)
         self._check_measures()
         for having in self.having:
             if isinstance(having, ColumnHaving):
@@ -638,15 +637,18 @@ class IR(_Model):
                 raise ValueError(f"split_by의 '{ref}'가 결과의 차원과 같다")
 
     def _check_measures(self) -> None:
-        """결과 행을 만들 지표가 있는지, 모든 지표에 거는 조건을 지표마다 적지 않았는지 본다."""
+        """결과 행을 만들 지표가 있는지, `each`를 쓸 수 있는지, 모든 지표에 거는 조건을 지표마다 적지 않았는지 본다."""
         if self.dimensions and all(None in metric.split_by.values() for metric in self.metrics):
             raise ValueError("결과의 모든 차원으로 나누는 지표가 하나는 있어야 한다")
         operands = [calc for metric in self.metrics for calc in metric.calc if isinstance(calc, (Minus, Divide))]
+        for measure in (*self.metrics, *operands):
+            if measure.each is not None:
+                self._check_each(measure.each, measure)
         first, *others = [*self.metrics, *operands]
         if any(all(item in measure.filters for measure in others) for item in first.filters):
             raise ValueError("모든 지표에 거는 조건은 IR의 filters에 적는다")
 
-    def _check_each(self, each: Each, metric: MetricRef) -> None:
+    def _check_each(self, each: Each, metric: Measure) -> None:
         if not self._has_closed_range(each.id, metric):
             raise ValueError(f"each의 '{each.id}'에 시작과 끝이 있는 시간 범위가 없어 셀 기간이 정해지지 않는다")
         for dimension in metric.split(self.dimensions):
@@ -657,7 +659,7 @@ class IR(_Model):
             if dimension.id == each.id and dimension.grain not in COARSER_GRAINS[each.grain]:
                 raise ValueError(f"each의 {each.grain}보다 큰 단위로 나눈 결과에만 쓴다: {dimension.ref}")
 
-    def _has_closed_range(self, dimension: str, metric: MetricRef) -> bool:
+    def _has_closed_range(self, dimension: str, metric: Measure) -> bool:
         return any(
             isinstance(f, TimeRangeFilter)
             and f.dimension == dimension
@@ -718,7 +720,8 @@ class IR(_Model):
                 raise ValueError("다른 계산 뒤에 뺄 지표는 결과의 모든 차원으로 나눈다")
             wider = not metric.split_by and set(calc.split_by.values()) == {None}
             if isinstance(calc, Divide) and wider and (
-                (calc.metric, calc.params, calc.filters) == (metric.id, metric.params, metric.filters)
+                (calc.metric, calc.params, calc.filters, calc.each)
+                == (metric.id, metric.params, metric.filters, metric.each)
             ):
                 raise ValueError("같은 지표를 더 넓은 묶음의 값으로 나눌 때는 share를 쓴다")
         else:

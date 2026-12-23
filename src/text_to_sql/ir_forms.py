@@ -63,7 +63,7 @@ def ir_forms(ir: IR) -> set[str]:
         forms.add("지표별 조건")
     if any(measure.split_by for measure in measures):
         forms.add("지표별 차원")
-    if any(metric.each is not None for metric in ir.metrics):
+    if any(measure.each is not None for measure in measures):
         forms.add("기간별 재집계")
     if len(dimensions) < len(ir.dimensions):
         forms.add("개체별 집계 차원")

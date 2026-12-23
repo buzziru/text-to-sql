@@ -89,12 +89,12 @@ def referenced_ids(ir: IR) -> set[Reference]:
             dimension(ref)
         for inner in item.filters:
             condition(inner)
+        if item.each is not None:
+            refs.update({("dimension", item.each.id), ("time_grain", f"{item.each.id}/{item.each.grain}")})
 
     for metric in ir.metrics:
         refs.add(("metric", metric.id))
         measure(metric)
-        if metric.each is not None:
-            refs.update({("dimension", metric.each.id), ("time_grain", f"{metric.each.id}/{metric.each.grain}")})
         for calc in metric.calc:
             if isinstance(calc, Change):
                 refs.add(("dimension", calc.time_dimension))
@@ -178,7 +178,8 @@ EVERY_PLACE = {
          "calc": [{"type": "minus", "metric": "m5", "split_by": {"t1": "t6"},
                    "filters": [{"kind": "segment", "rule": "r3"}]}]},
         {"id": "m6", "each": {"id": "t4", "grain": "day", "stat": "avg"},
-         "calc": [{"type": "divide", "metric": "m7", "filters": [{"kind": "segment", "rule": "r4"}]}]},
+         "calc": [{"type": "divide", "metric": "m7", "each": {"id": "t4", "grain": "week", "stat": "avg"},
+                   "filters": [{"kind": "segment", "rule": "r4"}]}]},
     ],
     "dimensions": [{"id": "t1", "grain": "month"},
                    {"elapsed": {"start": "t2", "end": "t3", "unit": "day"}, "name": "e"},
@@ -197,7 +198,8 @@ EVERY_PLACE_IDS = {
     *(("dimension", f"t{n}") for n in range(1, 7)),
     *(("rule", f"r{n}") for n in range(1, 6)),
     ("dimension", "d1"), ("concept", "c1"), ("concept", "c2"),
-    ("time_grain", "t1/month"), ("time_grain", "t5/month"), ("time_grain", "t6/month"), ("time_grain", "t4/day"),
+    ("time_grain", "t1/month"), ("time_grain", "t5/month"), ("time_grain", "t6/month"),
+    ("time_grain", "t4/day"), ("time_grain", "t4/week"),
 }
 
 
@@ -539,6 +541,11 @@ INVALID = {
         {
         "metrics": [{"id": "order_count", "each": {"id": "purchase_date", "grain": "month", "stat": "avg"}}],
         "filters": [{"kind": "time_range", "dimension": "purchase_date", "start": "2018-01-01"}]}),
+    "나눌 지표의 each에 시간 범위가 없다": Invalid(
+        "시작과 끝이 있는 시간 범위가 없어 셀 기간이 정해지지 않는다",
+        {"metrics": [{"id": "order_count", "calc": [{
+        "type": "divide", "metric": "order_count",
+        "each": {"id": "purchase_date", "grain": "day", "stat": "avg"}}]}]}),
     "each와 같은 단위로 나눈다": Invalid(
         "each의 month보다 큰 단위로 나눈 결과에만 쓴다: purchase_date",
         {
