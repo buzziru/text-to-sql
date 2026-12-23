@@ -281,14 +281,25 @@ MetricFilter.model_rebuild()
 
 
 def check_conflict(filters: list[Filter]) -> None:
-    """한 차원에 함께 만족할 수 없는 값을 건 조건을 거절한다.
+    """한 차원에 함께 만족할 수 없는 값이나 겹치지 않는 날짜 범위를 건 조건을 거절한다.
 
     조건은 한 행이 모두 만족해야 하므로 카테고리가 A이면서 B인 행은 없고, 결과는 늘 비거나 0이다. 한
-    주문에 A와 B가 모두 있다는 뜻이면 값마다 `MetricFilter`를 하나씩 둔다.
+    주문에 A와 B가 모두 있거나 한 고객이 두 기간에 모두 샀다는 뜻이면 값이나 기간마다 `MetricFilter`를
+    하나씩 둔다. 기준일을 모르므로 `last`는 비교하지 않는다.
     """
     allowed: dict[str, set[Scalar]] = {}
     excluded: dict[str, set[Scalar]] = {}
+    ranges: dict[str, tuple[date, date]] = {}
     for f in filters:
+        if isinstance(f, TimeRangeFilter):
+            start, end = ranges.get(f.dimension, (date.min, date.max))
+            start, end = max(start, f.start or date.min), min(end, f.end or date.max)
+            if start >= end:
+                raise ValueError(
+                    f"겹치지 않는 날짜 범위를 함께 걸었다: {f.dimension}. "
+                    "한 개체가 두 기간에 모두 있다는 뜻이면 기간마다 개체별 지표 조건을 둔다"
+                )
+            ranges[f.dimension] = (start, end)
         if not isinstance(f, DimensionFilter) or f.value is None:
             continue
         key = f.dimension.model_dump_json(exclude={"name"})
@@ -322,10 +333,10 @@ class EntityDimension(_Model):
 
     `bins`는 `DimensionRef`처럼 값을 구간으로 묶는다. `top_percent`는 값이 큰 개체부터 그 비율까지면
     참, 나머지면 거짓이다. 집계할 행이 있는 개체 수에 비율을 곱해 올림한 수만큼 고르고, 값이 같으면
-    식별자 순서로 고른다. 집계할 행이 없는 개체는 거짓이다. `ntile`은 값이 큰 개체부터 개체 수가 같은 n개
+    식별자 순서로 고른다. `ntile`은 값이 큰 개체부터 개체 수가 같은 n개
     등급으로 나눈 번호이고 1이 가장 크다. 개체 수가 나누어떨어지지 않으면 앞 등급부터 하나씩 더 넣고, 값이
-    같으면 식별자 순서로 나눈다. 집계할 행이 없는 개체의 등급은 비운다. 셋은 함께 쓰지
-    않고, 셋 다 없으면 값 그대로 나눈다.
+    같으면 식별자 순서로 나눈다. 두 계산에서는 개수 지표도 집계할 행이 없는 개체를 빼고 "값 없음"으로
+    남긴다. 셋은 함께 쓰지 않고, 셋 다 없으면 값 그대로 나눈다.
     개체를 고르기만 할 때는 `MetricFilter`를 쓴다.
     """
 

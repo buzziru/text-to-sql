@@ -226,6 +226,7 @@ ELAPSED = {"start": "first_purchase_date", "end": "purchase_date", "unit": "mont
 
 YEAR = {"id": "purchase_date", "grain": "year"}
 YEARS = {"kind": "time_range", "dimension": "purchase_date", "start": "2017-01-01", "end": "2018-01-01"}
+NEXT_YEAR = YEARS | {"start": "2018-01-01", "end": "2019-01-01"}
 LATE = {"kind": "segment", "rule": "late_delivery"}
 SELLERS = {"metric": "seller_count", "per": "order", "name": "sellers"}
 CATEGORY = {"id": "product_category"}
@@ -245,6 +246,7 @@ def dimension_filter(dimension: Item, op: str, value: Scalar | list[Scalar] | No
 BED = dimension_filter(CATEGORY, "=", "bed_bath_table")
 TOYS = dimension_filter(CATEGORY, "=", "toys")
 HAS_ITEM = {"kind": "metric", "metric": "order_item_count", "per": "order", "op": ">=", "value": 1}
+HAS_ORDER = {"kind": "metric", "metric": "order_count", "per": "customer", "op": ">=", "value": 1}
 
 
 class Invalid(NamedTuple):
@@ -604,6 +606,12 @@ INVALID = {
     "개체별 지표 조건 안에서 어긋난다": Invalid(
         "한 행이 함께 만족할 수 없는 조건이다",
         {"metrics": METRIC, "filters": [HAS_ITEM | {"filters": [BED, TOYS]}]}),
+    "날짜 범위가 겹치지 않는다": Invalid(
+        "겹치지 않는 날짜 범위를 함께 걸었다: purchase_date",
+        {"metrics": METRIC, "filters": [YEARS, NEXT_YEAR]}),
+    "IR과 지표의 날짜 범위가 겹치지 않는다": Invalid(
+        "겹치지 않는 날짜 범위를 함께 걸었다: purchase_date",
+        {"metrics": [*METRIC, {"id": "order_count", "name": "b", "filters": [NEXT_YEAR]}], "filters": [YEARS]}),
     "개체별 집계 차원 안에서 어긋난다": Invalid(
         "한 행이 함께 만족할 수 없는 조건이다",
         {"metrics": METRIC, "dimensions": [SELLERS | {"filters": [BED, TOYS]}]}),
@@ -622,6 +630,11 @@ VALID: dict[str, Item] = {
     "한 카테고리와 함께 팔린 카테고리": {
         "metrics": METRIC, "dimensions": [CATEGORY],
         "filters": [HAS_ITEM | {"filters": [BED]}, dimension_filter(CATEGORY, "!=", "bed_bath_table")]},
+    "두 해에 모두 산 고객": {
+        "metrics": [{"id": "customer_count"}],
+        "filters": [HAS_ORDER | {"filters": [YEARS]}, HAS_ORDER | {"filters": [NEXT_YEAR]}]},
+    "겹치는 날짜 범위": {
+        "metrics": METRIC, "filters": [YEARS, YEARS | {"start": "2017-06-01", "end": "2018-06-01"}]},
     "지표마다 다른 카테고리": {
         "metrics": [{"id": "order_count", "name": "a", "filters": [BED]},
                     {"id": "order_count", "name": "b", "filters": [TOYS]}]},
