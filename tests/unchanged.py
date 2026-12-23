@@ -2,7 +2,7 @@ import ast
 import hashlib
 from pathlib import Path
 
-MODULE_ROOTS = ("src", ".claude/hooks", ".claude/harness")
+MODULE_ROOTS = ("src", ".claude/hooks", ".claude/harness", "scripts", "tests")
 COMMON = ("tests/conftest.py", "tests/unchanged.py", "uv.lock")
 HARNESS = (
     ".claude/hooks/*.py",
@@ -40,10 +40,10 @@ def imported(root: Path, test: Path, known: dict[Path, set[Path]]) -> set[Path]:
 
 def inputs(root: Path, test: Path, known: dict[Path, set[Path]]) -> set[Path] | None:
     modules = imported(root, test, known)
-    uses_src = any(module.is_relative_to(root / "src") for module in modules)
+    used = {module.relative_to(root).parts[0] for module in modules}
     if root / "src/text_to_sql/build.py" in modules:
         patterns = BUILD
-    elif modules and not uses_src:
+    elif ".claude" in used and not used & {"src", "scripts"}:
         patterns = HARNESS
     else:
         return None

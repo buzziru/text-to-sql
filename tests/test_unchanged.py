@@ -7,7 +7,10 @@ import unchanged
 FILES = {
     "tests/conftest.py": "",
     "tests/test_sql.py": "from text_to_sql import build\n",
-    "tests/test_hook.py": "import guard\n",
+    "tests/test_hook.py": "import guard\nimport helper\n",
+    "tests/helper.py": "",
+    "tests/test_script.py": "import tool\n",
+    "scripts/tool.py": "",
     "tests/test_mixed.py": "import check\n",
     "tests/test_free.py": "",
     "src/text_to_sql/build.py": "from text_to_sql.database import x\n",
@@ -49,6 +52,7 @@ class Change(NamedTuple):
     Change(".claude/settings.json", {"test_hook"}),
     Change(".claude/rules/a.md", set()),
     Change("tests/test_hook.py", {"test_hook"}),
+    Change("tests/helper.py", {"test_hook"}),
     Change("tests/conftest.py", {"test_sql", "test_hook"}),
 ])
 def test_only_tests_that_use_the_changed_file_run_again(project: Path, change: Change) -> None:
