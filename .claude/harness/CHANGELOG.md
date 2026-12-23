@@ -88,3 +88,4 @@
 | 2026-12-23 | 보완 | mechanical | `.claude/hooks/read_limit.py` | 읽은 범위를 세션 파일 하나에 덧붙이지 않고 호출마다 파일로 남김 | 병렬 Read가 한 파일에 동시에 써서 줄이 깨지면, 그 세션에서는 hook이 오류로 끝나 상한이 꺼졌음 | tests/test_read_limit.py | 요청: 2026-12-23 |
 | 2026-12-23 | 쌓임 | workflow | `.claude/rules/workflow.md`, `scripts/`, `CLAUDE.md`, `pyproject.toml` | 다시 쓸 스크립트는 `scripts/`에서 추적하고 검사하며, 한 번 쓰는 스크립트와 PR 초안은 브랜치별 임시 폴더에 두고 병합 뒤 지우게 함 | 한 번 쓴 스크립트와 병합된 PR의 초안이 `_workspace/`에 쌓였음(사용자 지적) | 장치 없음: 다시 쓸지는 사람이 판단함 | 요청: 2026-12-23 |
 | 2026-12-23 | 보완 | workflow | `.gitignore`, `.claude/rules/docs.md`, `.claude/skills/run-evaluation/SKILL.md` | 핸드오프를 `_workspace/`에서 저장소 루트로 옮기고 계속 추적하지 않음 | 사용자 지시 | .gitignore | 요청: 2026-12-23 |
+| 2026-12-23 | 보완 | boundary | `.claude/harness/config.json` | 산출물(`outputs`)에 `scripts/`를 더함 | 다시 쓸 스크립트의 버그를 평가가 찾았는데, 평가 대상에 들지 않아 PR 전 검토만 받게 되어 있었음(사용자 결정) | .claude/harness/config.json | 요청: 2026-12-23 |
