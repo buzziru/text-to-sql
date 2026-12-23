@@ -3,7 +3,7 @@ from dataclasses import replace
 
 import duckdb
 import pytest
-from test_ontology import REFERENCE_DATES, resolve
+from test_ontology import REFERENCE_DATES, SAMPLE_PARAMS, resolve
 
 from text_to_sql.config import DB_PATH
 from text_to_sql.ir import DimensionFilter, DimensionRef, Filter, Op, Scalar, SegmentFilter
@@ -33,7 +33,7 @@ def results[Result: (JoinPlan, Rejection)](ontology: Ontology, kind: type[Result
         if metric["aggregation"] == "RATIO":
             continue
         for dimension in ontology.dimensions:
-            result = plan_joins(metric_id, [DimensionRef(id=dimension)], [], ontology)
+            result = plan_joins(metric_id, [DimensionRef(id=dimension)], [], ontology, params=SAMPLE_PARAMS)
             if isinstance(result, kind):
                 yield metric_id, dimension, result
 
@@ -151,7 +151,7 @@ def condition_sql(item: Filter, aliases: dict[Node, str], ontology: Ontology) ->
         concept, table = rule["scope"]["concept"], rule["scope"]["table"]
         key = ontology.concepts[concept]["identity"]["attribute"]
         alias = aliases[Node(concept, table)]
-        return f"(SELECT ({resolve(rule['condition'])}) FROM {table} r WHERE r.{key} = {alias}.{key})"
+        return f"(SELECT ({resolve(rule['condition'], item.params)}) FROM {table} r WHERE r.{key} = {alias}.{key})"
     assert isinstance(item, DimensionFilter)
     assert item.op in (Op.EQ, Op.IN)
     assert item.dimension.id is not None
@@ -189,7 +189,7 @@ def exists_sql(
 
 
 def planned_keys(metric: str, filters: Iterable[Filter], key: str) -> str:
-    plan = plan_joins(metric, [], filters, ONTOLOGY)
+    plan = plan_joins(metric, [], filters, ONTOLOGY, params=SAMPLE_PARAMS)
     assert isinstance(plan, JoinPlan)
     assert plan.exists_filters
     clause, aliases = aliased_from(plan)
@@ -203,7 +203,7 @@ def planned_orders(*filters: Filter) -> str:
 
 
 def planned_customers(*filters: Filter) -> str:
-    return planned_keys("observable_customer_count_30d", filters, "customer_unique_id")
+    return planned_keys("observable_customer_count", filters, "customer_unique_id")
 
 
 def where(dimension: str, op: Op, value: Scalar | list[Scalar]) -> DimensionFilter:
@@ -227,7 +227,7 @@ OBSERVABLE_CUSTOMER_ORDERS = (
     " JOIN silver.customers c USING (customer_id) WHERE o.order_status = 'delivered'"
     " QUALIFY CAST(MIN(o.order_purchase_timestamp) OVER (PARTITION BY c.customer_unique_id) AS DATE)"
     f" BETWEEN DATE '{REFERENCE_DATES['analysis_start_date']}'"
-    f" AND DATE '{REFERENCE_DATES['observation_end_date']}' - 30"
+    f" AND DATE '{REFERENCE_DATES['observation_end_date']}' - {SAMPLE_PARAMS['days']}"
 )
 
 
@@ -331,7 +331,9 @@ def planned_customer_values(plan: JoinPlan, dimension: str, ontology: Ontology) 
 def test_customer_metric_plan_reaches_only_delivered_order_values(
     row_count: RowCount, dimension: str, expected: str
 ) -> None:
-    plan = plan_joins("observable_customer_count_30d", [DimensionRef(id=dimension)], [], ONTOLOGY)
+    plan = plan_joins(
+        "observable_customer_count", [DimensionRef(id=dimension)], [], ONTOLOGY, params=SAMPLE_PARAMS
+    )
     assert isinstance(plan, JoinPlan)
     planned = planned_customer_values(plan, dimension, ONTOLOGY)
     assert row_count(f"({planned} EXCEPT {expected})") == 0

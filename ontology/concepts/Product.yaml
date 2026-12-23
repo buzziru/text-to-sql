@@ -36,7 +36,7 @@ attributes:
       column: product_category_name
     data_type: string
 
-  - id: product_name_lenght
+  - id: product_name_length
     name: Product Name Length
     aliases: 
       - 상품명 글자 수
@@ -47,7 +47,7 @@ attributes:
       column: product_name_lenght
     data_type: number
 
-  - id: product_description_lenght
+  - id: product_description_length
     name: Product Description Length
     aliases:
       - 상품 설명 글자 수

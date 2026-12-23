@@ -44,7 +44,8 @@ def key_paths(node: object, path: KeyPath = ()) -> Iterator[KeyPath]:
     if isinstance(node, dict):
         for key, value in node.items():
             yield (*path, key)
-            yield from key_paths(value, (*path, key))
+            if key != "params":
+                yield from key_paths(value, (*path, key))
     elif isinstance(node, list):
         for index, value in enumerate(node):
             yield from key_paths(value, (*path, index))
@@ -125,6 +126,7 @@ OPTIONAL: dict[str, set[str]] = {
     "domain_knowledges": {"applies_to", "related_terms"},
     "ambiguous_terms": {"options.metric"},
     "reference_dates": set(),
+    "parameters": {"max_days_between"},
 }
 REFERENCED = [name for name in SECTIONS if name != "reference_dates"]
 
@@ -156,7 +158,7 @@ def test_every_broken_reference_is_reported() -> None:
 
 
 def with_item(violation: Violation) -> Item:
-    return {**vars(ONTOLOGY)[violation.section][violation.id], **violation.change}
+    return {**vars(ONTOLOGY)[violation.section].get(violation.id, {}), **violation.change}
 
 
 @pytest.mark.parametrize("case", [
@@ -169,7 +171,13 @@ def with_item(violation: Violation) -> Item:
     Violation("metrics", "product_revenue", {"aliases": ["배송비 비중"]}, "별칭 배송비 비중"),
     Violation("dimensions", "purchase_date", {"aliases": ["가", {"text": "가", "grain": "day"}]}, "별칭 가"),
     Violation("metrics", "freight_to_product_ratio", {"numerator": "freight_to_product_ratio"}, "없는 이름"),
-    Violation("rules", "observable_30d", {"condition": "a >= {missing_date}"}, "없는 이름 missing_date"),
+    Violation("rules", "observable", {"condition": "a >= {missing_date}"}, "없는 이름 missing_date"),
+    Violation("metrics", "repeat_rate_within", {"aliases": [{"text": "가", "params": {"days": 0}}]}, "1 이상"),
+    Violation("metrics", "repeat_rate_within", {"aliases": [{"text": "가", "params": {"months": 1}}]}, "months"),
+    Violation("dimensions", "late_delivery_status", {"source": {"rule": "repeat_within"}}, "값을 줄 곳이 없다"),
+    Violation("constraints", "order_basic", {"applies_when": {"rule": "observable"}}, "값을 줄 곳이 없다"),
+    Violation("parameters", "days", {"max_days_between": ["analysis_start_date", "없음"]}, "없는 이름 없음"),
+    Violation("parameters", "analysis_start_date", {"min": 1}, "기준일과 id가 겹친다"),
     Violation("concepts", "seller", {"attributes": ONTOLOGY.concepts["seller"]["attributes"] * 2}, "속성 id가 겹친다"),
 ])
 def test_inconsistent_definition_is_reported(case: Violation) -> None:
@@ -195,6 +203,8 @@ def test_inconsistent_definition_is_reported(case: Violation) -> None:
         "dimensions", "purchase_date", {"aliases": [{"text": "a", "grain": "hour"}], "time_grains": ["day"]}, "hour",
     ),
     Violation("dimensions", "customer_state", {"labels": {}}, "labels"),
+    Violation("dimensions", "customer_state", {"id": "customerState"}, "id"),
+    Violation("concepts", "order_item", {"name": "Order Item"}, "name"),
 ])
 def test_invalid_combination_is_rejected(case: Violation) -> None:
     with pytest.raises(ValueError, match=case.message):

@@ -8,13 +8,14 @@ from typing import Any, NamedTuple
 
 import duckdb
 import pytest
-from test_ir import NO_MISMATCH, listed_forms, needs_mismatch
+from test_ir import NO_MISMATCH, listed_forms, missing_ids, needs_mismatch
 from test_ontology import METRICS, metric_sql
 
 from text_to_sql.config import DB_PATH
 from text_to_sql.ir import IR, Share
 from text_to_sql.ir_forms import ir_forms
 from text_to_sql.ontology import load_ontology
+from text_to_sql.validate import ir_params_problems
 
 type Item = dict[str, Any]
 type Rows = list[tuple[Any, ...]]
@@ -46,7 +47,8 @@ def source_tables(node: object) -> set[str]:
     return set()
 
 
-ONTOLOGY_TABLES = source_tables(vars(load_ontology()))
+ONTOLOGY = load_ontology()
+ONTOLOGY_TABLES = source_tables(vars(ONTOLOGY))
 
 
 @pytest.fixture(scope="module")
@@ -70,7 +72,7 @@ def match_key(ir: Item) -> str:
             calc["within"] = [resolve(r) for r in calc["within"]]
         if calc and "along" in calc:
             calc["along"] = resolve(calc["along"])
-        metrics.append({"id": metric.id, "calc": calc})
+        metrics.append({"id": metric.id, "params": metric.params, "calc": calc})
     dumped = model.model_dump(mode="json", include={"filters", "having"})
     per = [resolve(r) for r in model.limit.per] if model.limit else []
     parts = [metrics, list(dims.values()), dumped["filters"], dumped["having"], per]
@@ -146,7 +148,7 @@ def test_partitions_add_up_to_total(pair: Pair, con: duckdb.DuckDBPyConnection) 
         item = METRICS.get(metric.id)
         if metric.calc or item is None or item["aggregation"] not in ADDITIVE | {"COUNT_DISTINCT"}:
             continue
-        total = float(con.sql(metric_sql(item)).fetchall()[0][0])
+        total = float(con.sql(metric_sql(item, metric.params)).fetchall()[0][0])
         parts = sum(float(row[i]) for row in rows if row[i] is not None)
         if item["aggregation"] in ADDITIVE:
             assert math.isclose(parts, total, rel_tol=1e-9), metric.id
@@ -198,3 +200,11 @@ def test_each_set_covers_every_ir_form_and_kind(name: str) -> None:
     forms = set().union(*(ir_forms(IR.model_validate(ir)) for row in rows for ir in row["ir"]))
     assert set().union(*listed_forms().values()) - forms == set()
     assert {row["kind"] for row in rows} == {"normal", "ambiguous", "reject"}
+
+
+@pytest.mark.parametrize("pair", PAIRS, ids=[f"{p.id}-{p.position}" for p in PAIRS])
+def test_gold_params_fit_ontology(pair: Pair) -> None:
+    ir = IR.model_validate(pair.ir)
+    if missing_ids([ir]):
+        pytest.skip("온톨로지에 없는 id를 쓴다")
+    assert list(ir_params_problems(ir, ONTOLOGY)) == []

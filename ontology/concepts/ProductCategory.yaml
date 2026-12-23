@@ -1,5 +1,5 @@
 id: product_category
-name: Product Category
+name: ProductCategory
 
 description: >
   상품을 분류하는 카테고리. 포르투갈어 원문과 영문명이 있다.

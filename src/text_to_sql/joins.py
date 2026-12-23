@@ -7,8 +7,17 @@ fan-out은 지표의 한 행이 조인 상대의 여러 행과 짝지어져 복�
 from collections.abc import Iterable
 from dataclasses import dataclass
 
-from text_to_sql.ir import DimensionFilter, DimensionRef, Filter, MetricFilter, Op, SegmentFilter, TimeRangeFilter
-from text_to_sql.ontology import Ontology
+from text_to_sql.ir import (
+    DimensionFilter,
+    DimensionRef,
+    Filter,
+    MetricFilter,
+    Op,
+    Params,
+    SegmentFilter,
+    TimeRangeFilter,
+)
+from text_to_sql.ontology import Ontology, rule_parameters
 
 ADDITIVE = frozenset({"SUM", "COUNT"})
 VALID_ORDER = SegmentFilter(kind="segment", rule="valid_order")
@@ -95,10 +104,12 @@ def plan_joins(
     filters: Iterable[Filter],
     ontology: Ontology,
     per: str | None = None,
+    params: Params | None = None,
 ) -> JoinPlan | Rejection:
     """비율이 아닌 지표 하나의 조인 계획을 만든다. 지표의 `default_filters`도 필터로 넣는다.
 
     `per`는 지표를 개체마다 집계할 때(`MetricFilter`) 그 개체의 개념이다.
+    `params`는 지표가 받는 파라미터의 값이고, 그 파라미터를 받는 `default_filters`에 넘긴다.
     """
     item = ontology.metrics[metric]
     grain = item["grain"]["concept"]
@@ -121,7 +132,13 @@ def plan_joins(
         for node in nodes:
             outer.reach(node)
 
-    defaults = [SegmentFilter(kind="segment", rule=entry["rule"]) for entry in item["default_filters"]]
+    values = params or {}
+    defaults = [
+        SegmentFilter(
+            kind="segment", rule=rule, params={name: values[name] for name in rule_parameters(rule, ontology)}
+        )
+        for rule in (entry["rule"] for entry in item["default_filters"])
+    ]
     (order,) = _filter_nodes(VALID_ORDER, ontology)
     to_orders = frozenset(step.relationship for step in _path(grain, order.concept, ontology) if step.fans_out)
     row_filters, exists_filters = _place_filters([*defaults, *filters], outer, to_orders, ontology)

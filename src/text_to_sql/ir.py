@@ -81,6 +81,7 @@ class Op(StrEnum):
 COMPARISON_OPS = frozenset({Op.EQ, Op.NE, Op.GT, Op.GTE, Op.LT, Op.LTE, Op.BETWEEN})
 
 Scalar = str | int | float | bool
+Params = dict[str, Annotated[int, Field(strict=True)]]
 
 
 def check_value(op: Op, value: Scalar | list[Scalar] | None) -> None:
@@ -210,6 +211,7 @@ class SegmentFilter(_Model):
 
     kind: Literal["segment"]
     rule: str
+    params: Params = {}
     negate: bool = False
 
 
@@ -224,6 +226,7 @@ class MetricFilter(_Model):
 
     kind: Literal["metric"]
     metric: str
+    params: Params = {}
     per: str
     op: Op
     value: Scalar | list[Scalar]
@@ -299,9 +302,14 @@ Calc = Annotated[
 
 
 class MetricRef(_Model):
-    """결과의 지표 열 하나. `calc`가 있으면 지표 값 대신 그 계산 결과가 열이 된다."""
+    """결과의 지표 열 하나. `calc`가 있으면 지표 값 대신 그 계산 결과가 열이 된다.
+
+    `params`에는 지표가 받는 파라미터의 값을 적는다(45일 내 재구매율은 `{"days": 45}`). 값만 다른
+    같은 지표를 여러 열로 두면 `name`을 붙인다.
+    """
 
     id: str
+    params: Params = {}
     calc: Calc | None = None
     name: str | None = None
 
@@ -314,6 +322,7 @@ class Having(_Model):
     """결과 행마다 집계한 지표에 거는 조건(SQL의 HAVING). 결과에 없는 지표도 쓸 수 있다."""
 
     metric: str
+    params: Params = {}
     op: Op
     value: Scalar | list[Scalar]
 

@@ -1,6 +1,6 @@
 
 id: order_customer
-name: Order Customer
+name: OrderCustomer
 
 description: >
   주문에 연결된 고객 정보를 나타내는 주문 단위의 고객 레코드.

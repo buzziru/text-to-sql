@@ -1,0 +1,14 @@
+id: observable
+
+name: Observable
+
+description: >
+  분석 시작일(analysis_start_date) 이후 처음 구매했고, 첫 구매일부터 관측 종료일(observation_end_date)까지 N일(days) 이상 지난 고객. 첫 구매 후 N일 동안의 재구매를 모두 볼 수 있다.
+
+condition: >
+  CAST(first_purchase_at AS DATE) >= {analysis_start_date}
+  AND DATE_DIFF('day', CAST(first_purchase_at AS DATE), {observation_end_date}) >= {days}
+
+scope:
+  concept: customer
+  table: gold.dim_customers
