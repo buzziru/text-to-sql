@@ -80,6 +80,10 @@
           {
             "type": "command",
             "command": "input=$(cat); case \"$input\" in *.py*|*.yaml*|*.ipynb*) printf '%s' \"$input\" | uv run --no-sync --project \"$CLAUDE_PROJECT_DIR\" python \"$CLAUDE_PROJECT_DIR/.claude/hooks/shell_guard.py\";; esac"
+          },
+          {
+            "type": "command",
+            "command": "input=$(cat); case \"$input\" in *pytest*) printf '%s' \"$input\" | uv run --no-sync --project \"$CLAUDE_PROJECT_DIR\" python \"$CLAUDE_PROJECT_DIR/.claude/hooks/test_run_guard.py\";; esac"
           }
         ]
       },
