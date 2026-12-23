@@ -170,7 +170,7 @@ def with_item(violation: Violation) -> Item:
     Violation("metrics", "product_revenue", {"aliases": ["가", "가"]}, "별칭 가"),
     Violation("metrics", "product_revenue", {"aliases": ["배송비 비중"]}, "별칭 배송비 비중"),
     Violation("dimensions", "purchase_date", {"aliases": ["가", {"text": "가", "grain": "day"}]}, "별칭 가"),
-    Violation("metrics", "freight_to_product_ratio", {"numerator": "freight_to_product_ratio"}, "없는 이름"),
+    Violation("metrics", "late_delivery_rate", {"numerator": "late_delivery_rate"}, "없는 이름"),
     Violation("rules", "observable", {"condition": "a >= {missing_date}"}, "없는 이름 missing_date"),
     Violation("metrics", "repeat_rate_within", {"aliases": [{"text": "가", "params": {"days": 0}}]}, "1 이상"),
     Violation("metrics", "repeat_rate_within", {"aliases": [{"text": "가", "params": {"months": 1}}]}, "months"),

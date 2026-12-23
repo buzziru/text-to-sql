@@ -3,7 +3,6 @@ ambiguous_terms:
     question: 무엇에 대한 배송비 비중인가요?
     options:
       - label: 상품가 대비 배송비
-        metric: freight_to_product_ratio
       - label: 주문 금액(상품가 + 배송비) 중 배송비
       - label: 전체 배송비 중 해당 지역이나 기간의 몫
   - term: 판매 상품 수

@@ -13,12 +13,12 @@ IR 스키마 초안(`src/text_to_sql/ir.py`)을 만들며 정리한 질문 목�
 | --- | --- | --- | --- | --- | --- |
 | Q01 | 전체 고객 수는? | N01 | 단일 테이블 | O | |
 | Q02 | 배송 완료된 주문 수와 총매출은? | N01 | 조인 | O | |
-| Q03 | 주문당 평균 매출과 고객당 평균 매출은? | N01 | 지표·그레인 | O | |
+| Q03 | 주문당 평균 매출과 고객당 평균 매출은? | N01 | 지표·그레인 | X | 지표 나누기 |
 | Q04 | 주(state)별 고객 수를 많은 순으로 보여 줘 | N01 | 단일 테이블 | O | |
 | Q05 | 고객이 가장 많은 도시 10곳은? | N01 | 단일 테이블 | O | |
 | Q06 | 주(state)별 상품 매출, 배송비, 고객 지출은? | N03 | 조인 | O | |
-| Q07 | 주(state)별 고객당 평균 매출, 고객당 주문 수, 주문당 평균 배송비는? | N03 | 지표·그레인 | O | |
-| Q08 | 상품가 대비 배송비 비율이 가장 높은 주 5곳은? | N03 | 지표·그레인 | O | |
+| Q07 | 주(state)별 고객당 평균 매출, 고객당 주문 수, 주문당 평균 배송비는? | N03 | 지표·그레인 | X | 지표 나누기 |
+| Q08 | 상품가 대비 배송비 비율이 가장 높은 주 5곳은? | N03 | 지표·그레인 | X | 지표 나누기 |
 | Q09 | 매출 상위 10개 카테고리는? | 실사용 | 조인 | O | |
 | Q10 | 결제 수단별 결제 금액은? | N02 | 단일 테이블 | O | |
 | Q11 | 2018년 월별 매출은? | 실사용 | 시간 조건 | O | 시간 범위 |
@@ -32,19 +32,19 @@ IR 스키마 초안(`src/text_to_sql/ir.py`)을 만들며 정리한 질문 목�
 | Q19 | 재구매 고객은 몇 명인가? | N04 | 지표·그레인 | X | 집단 조건 |
 | Q20 | 재구매율은? | N04 | 지표·그레인 | O | |
 | Q21 | 재구매 고객과 1회 구매 고객의 매출 비중은? | N04 | 지표·그레인 | X | 비중 |
-| Q22 | 재구매 고객과 1회 구매 고객의 고객당 주문 수, 고객당 평균 매출, 주문당 평균 매출은? | N04 | 지표·그레인 | O | |
+| Q22 | 재구매 고객과 1회 구매 고객의 고객당 주문 수, 고객당 평균 매출, 주문당 평균 매출은? | N04 | 지표·그레인 | X | 지표 나누기 |
 | Q23 | 구매 횟수별 고객 수는? | N04 | 지표·그레인 | O | |
-| Q24 | 구매 횟수 1회, 2회, 3~4회, 5회 이상 구간별 고객 수와 고객당 평균 매출은? | N04 | 지표·그레인 | X | 구간 |
-| Q25 | 주문을 두 번 이상 한 고객의 고객당 평균 주문 수는? | N01 | 지표·그레인 | O | |
+| Q24 | 구매 횟수 1회, 2회, 3~4회, 5회 이상 구간별 고객 수와 고객당 평균 매출은? | N04 | 지표·그레인 | X | 구간, 지표 나누기 |
+| Q25 | 주문을 두 번 이상 한 고객의 고객당 평균 주문 수는? | N01 | 지표·그레인 | X | 지표 나누기 |
 | Q26 | 2017년 이후 첫 구매월별 고객 수는? | N05, 유형 1 | 시간 조건 | O | |
 | Q27 | 첫 구매월 코호트별, 경과 개월별 활동 고객 수는? | N05, 유형 1 | 시간 조건 | X | 차원별 grain, 경과 기간 |
 | Q28 | 첫 구매월 코호트별 경과 개월 리텐션은? | N05, 유형 1 | 시간 조건 | X | 차원별 grain, 경과 기간, 비중 |
 | Q29 | 첫 구매 후 90일 안에 다시 구매한 고객은 몇 명인가? | 유형 2 | 시간 조건 | X | 경과 기간 |
 | Q30 | 고객들이 첫 구매 후 30일 동안 낸 매출은? | 유형 2 | 시간 조건 | X | 경과 기간 |
-| Q31 | 첫 구매월 코호트별로 첫 6개월 동안의 고객당 평균 매출은? | N05, 유형 1·2 | 시간 조건 | X | 경과 기간 |
+| Q31 | 첫 구매월 코호트별로 첫 6개월 동안의 고객당 평균 매출은? | N05, 유형 1·2 | 시간 조건 | X | 경과 기간, 지표 나누기 |
 | Q32 | 주문부터 배송 완료까지 10일 넘게 걸린 주문은 몇 건인가? | 실사용 | 시간 조건 | X | 경과 기간 |
-| Q33 | 고객이 1,000명 이상인 주(state)의 고객당 평균 매출은? | N03, 유형 3 | 지표·그레인 | X | having |
-| Q34 | 판매 상품 수가 100개 이상인 카테고리의 매출과 배송비 비율은? | 유형 3 | 지표·그레인 | X | having |
+| Q33 | 고객이 1,000명 이상인 주(state)의 고객당 평균 매출은? | N03, 유형 3 | 지표·그레인 | X | having, 지표 나누기 |
+| Q34 | 판매 상품 수가 100개 이상인 카테고리의 매출과 배송비 비율은? | 유형 3 | 지표·그레인 | X | having, 지표 나누기 |
 | Q35 | 2018년에 두 번 이상 주문한 고객은 몇 명인가? | 유형 3 | 시간 조건 | X | 개체별 지표 조건 |
 | Q36 | 매출이 1만 헤알 이상인 판매자는 몇 명인가? | 유형 3 | 지표·그레인 | X | 개체별 지표 조건 |
 | Q37 | 주(state)마다 매출 상위 3개 카테고리는? | 유형 4 | 조인 | X | 그룹별 상위 N |
@@ -55,7 +55,7 @@ IR 스키마 초안(`src/text_to_sql/ir.py`)을 만들며 정리한 질문 목�
 | Q42 | 주(state)별 2018년 1~8월 매출이 작년 같은 기간보다 몇 % 늘었나? | 유형 5 | 시간 조건 | X | 기간 비교 |
 | Q43 | RFM 세그먼트별 고객 수와 매출 비중은? | N07 | 지표·그레인 | X | 비중 |
 | Q44 | 마지막 구매 후 180일 넘게 지난 재구매 고객은 몇 명인가? | N07 | 지표·그레인 | X | 집단 조건 |
-| Q45 | R 점수 3, F 점수 1인 고객의 고객당 평균 매출은? | N07 | 지표·그레인 | O | |
+| Q45 | R 점수 3, F 점수 1인 고객의 고객당 평균 매출은? | N07 | 지표·그레인 | X | 지표 나누기 |
 | Q46 | 2017년 이후 월별 매출과 3개월 이동평균은? | 거시 | 시간 조건 | X | 이동평균 |
 | Q47 | 2017년 이후 달마다 매출 1위 카테고리와 그 달 매출에서 차지하는 비중은? | 거시 | 시간 조건 | X | 그룹별 상위 N, 비중 |
 | Q48 | 주문이 100건 이상인 주(state)의 배송 지연율은? | 거시 | 지표·그레인 | X | having |
@@ -77,7 +77,7 @@ IR 스키마 초안(`src/text_to_sql/ir.py`)을 만들며 정리한 질문 목�
 | Q67 | 2018년 1\~8월의 월평균 매출은? | 실사용 | 합성 질의 | X | 기간별 재집계 |
 | Q68 | 2017년 판매액 상위 10% 판매자가 그해 판매액에서 차지하는 비중은? | 빈틈 점검 | 합성 질의 | X | 개체별 집계 차원, 비중, 결과 행의 차원 조건 |
 | Q69 | 주문의 판매자 수별 주문 수와 평균 배송 일수는? | 빈틈 점검 | 합성 질의 | X | 개체별 집계 차원 |
-| Q70 | 상품값 대비 배송비 비율이 전국 비율보다 높은 주(state)는? 2018년 1\~8월 기준으로 높은 순 | 빈틈 점검 | 합성 질의 | X | 지표별 차원, 지표 빼기, 계산한 값 조건 |
+| Q70 | 상품값 대비 배송비 비율이 전국 비율보다 높은 주(state)는? 2018년 1\~8월 기준으로 높은 순 | 빈틈 점검 | 합성 질의 | X | 지표별 차원, 지표 빼기, 계산한 값 조건, 지표 나누기, 계산 잇기 |
 | Q71 | 결제 금액이 주문 금액보다 0.01헤알 넘게 큰 주문 가운데 신용카드를 쓴 주문의 비율은? | N02 | 합성 질의 | X | 개체별 지표 조건, 지표 빼기, 개체별 집계 차원, 비중 |
 | Q72 | 2017년 이후 첫 구매 고객의 1, 2, 3개월 차 재구매 비율은? 그 달을 끝까지 관측할 수 있는 고객만 센다 | N05 | 합성 질의 | X | 경과 기간, 지표별 조건, 지표 나누기 |
 | Q73 | 고객 매출별로 10등분하고 구간별 매출, 구간별 전체 매출 대비 비중과 누적 매출 비중은? | 실사용 | 합성 질의 | X | 개체별 집계 차원, 비중, 누적, 계산 잇기 |
@@ -103,13 +103,13 @@ IR 스키마 초안(`src/text_to_sql/ir.py`)을 만들며 정리한 질문 목�
 | 개체별 지표 조건 | Q35, Q36, Q61, Q71, Q75 | 고객이나 판매자마다 먼저 집계한 값으로 개체를 고른 뒤 다시 집계한다 | `MetricFilter` |
 | 그룹별 상위 N | Q37, Q38, Q47 | `limit`이 결과 전체에만 걸린다 | `Limit.per` |
 | 기간 비교 | Q39~Q42, Q64 | 비교 기간의 값이 IR의 시간 범위 밖에 있다 | `Change` |
-| 계산 잇기 | Q59, Q60, Q73, Q74 | 비중을 구한 결과를 다시 누적하거나 비교해야 한다 | `MetricRef.calc`의 목록 |
+| 계산 잇기 | Q59, Q60, Q70, Q73, Q74 | 비중이나 비율을 구한 결과를 다시 누적하거나 비교해야 한다 | `MetricRef.calc`의 목록 |
 | 지표 빼기 | Q60, Q61, Q66, Q70, Q71 | 결과 열이나 개체마다 두 지표의 차이를 구해야 한다 | `Minus`, `MetricFilter.minus` |
 | 결과 행의 차원 조건 | Q62, Q68 | 조건을 집계 앞에 걸면 비중의 분모도 줄어든다 | `DimensionHaving` |
 | 보이는 행의 합계 | Q63 | 전체를 다시 집계한 합계는 상위 N의 합계가 아니다 | `IR.totals`의 `shown` |
 | 지표별 조건 | Q65, Q72 | IR의 `filters`는 모든 지표에 걸려, 전체 건수 옆에 조건에 맞는 건수를 놓지 못한다 | `Measure.filters` |
 | 지표별 차원 | Q66, Q70 | 고객의 주와 판매자의 주처럼 서로 다른 차원으로 나눈 값을 한 행에 놓지 못한다 | `Measure.split_by` |
-| 지표 나누기 | Q65, Q72 | 온톨로지에 없는 비율을 질문이 정한다 | `Divide` |
+| 지표 나누기 | Q03, Q07, Q08, Q22, Q24, Q25, Q31, Q33, Q34, Q45, Q65, Q70, Q72 | 온톨로지에 없는 비율을 질문이 정한다 | `Divide` |
 | 기간별 재집계 | Q67 | 기간마다 집계한 값을 다시 평균해야 한다 | `Each` |
 | 개체별 집계 차원 | Q56, Q59, Q68, Q69, Q71, Q73, Q74 | 개체마다 집계한 값의 크기나 순위로 결과를 나눈다 | `EntityDimension` |
 | 계산한 값 조건 | Q70 | `Having`은 계산하기 전의 값과 비교한다 | `ColumnHaving` |
@@ -141,7 +141,7 @@ IR로 적지 못하는 질문과 그 까닭은 `docs/ideas.md`의 "IR에 넣지 
 ### Q03 주문당 평균 매출과 고객당 평균 매출은?
 
 ```json
-{"id": "Q03", "needs": [], "ir": {"metrics": [{"id": "average_order_value"}, {"id": "revenue_per_customer"}]}}
+{"id": "Q03", "needs": [], "ir": {"metrics": [{"id": "average_order_value"}, {"id": "product_revenue", "calc": [{"type": "divide", "metric": "customer_count"}], "name": "revenue_per_customer"}]}}
 ```
 
 ### Q04 주(state)별 고객 수를 많은 순으로 보여 줘
@@ -178,7 +178,7 @@ IR로 적지 못하는 질문과 그 까닭은 `docs/ideas.md`의 "IR에 넣지 
 
 ```json
 {"id": "Q07", "needs": [], "ir": {
-  "metrics": [{"id": "revenue_per_customer"}, {"id": "orders_per_customer"}, {"id": "freight_per_order"}],
+  "metrics": [{"id": "product_revenue", "calc": [{"type": "divide", "metric": "customer_count"}], "name": "revenue_per_customer"}, {"id": "order_count", "calc": [{"type": "divide", "metric": "customer_count"}], "name": "orders_per_customer"}, {"id": "freight_amount", "calc": [{"type": "divide", "metric": "order_count"}], "name": "freight_per_order"}],
   "dimensions": [{"id": "customer_state"}]
 }}
 ```
@@ -187,7 +187,7 @@ IR로 적지 못하는 질문과 그 까닭은 `docs/ideas.md`의 "IR에 넣지 
 
 ```json
 {"id": "Q08", "needs": [], "ir": {
-  "metrics": [{"id": "freight_to_product_ratio"}],
+  "metrics": [{"id": "freight_amount", "calc": [{"type": "divide", "metric": "product_revenue"}], "name": "freight_to_product_ratio"}],
   "dimensions": [{"id": "customer_state"}],
   "order_by": [{"by": "freight_to_product_ratio", "direction": "desc"}],
   "limit": {"n": 5}
@@ -342,7 +342,7 @@ IR로 적지 못하는 질문과 그 까닭은 `docs/ideas.md`의 "IR에 넣지 
 
 ```json
 {"id": "Q22", "needs": [], "ir": {
-  "metrics": [{"id": "orders_per_customer"}, {"id": "revenue_per_customer"}, {"id": "average_order_value"}],
+  "metrics": [{"id": "order_count", "calc": [{"type": "divide", "metric": "customer_count"}], "name": "orders_per_customer"}, {"id": "product_revenue", "calc": [{"type": "divide", "metric": "customer_count"}], "name": "revenue_per_customer"}, {"id": "average_order_value"}],
   "dimensions": [{"id": "customer_purchase_type"}]
 }}
 ```
@@ -365,7 +365,7 @@ IR로 적지 못하는 질문과 그 까닭은 `docs/ideas.md`의 "IR에 넣지 
 
 ```json
 {"id": "Q24", "needs": ["dimension:customer_purchase_count"], "ir": {
-  "metrics": [{"id": "customer_count"}, {"id": "revenue_per_customer"}],
+  "metrics": [{"id": "customer_count"}, {"id": "product_revenue", "calc": [{"type": "divide", "metric": "customer_count"}], "name": "revenue_per_customer"}],
   "dimensions": [{"id": "customer_purchase_count", "bins": [2, 3, 5]}],
   "order_by": [{"by": "customer_purchase_count"}]
 }}
@@ -377,7 +377,7 @@ N01은 주문 수로 고객을 골라 `repeat_customer` 규칙과 기준이 다�
 
 ```json
 {"id": "Q25", "needs": ["dimension:customer_order_count"], "ir": {
-  "metrics": [{"id": "orders_per_customer"}],
+  "metrics": [{"id": "order_count", "calc": [{"type": "divide", "metric": "customer_count"}], "name": "orders_per_customer"}],
   "filters": [{"kind": "dimension", "dimension": {"id": "customer_order_count"}, "op": ">=", "value": 2}]
 }}
 ```
@@ -453,7 +453,7 @@ N05의 `after_month`가 경과 기간 차원이다.
 
 ```json
 {"id": "Q31", "needs": [], "ir": {
-  "metrics": [{"id": "revenue_per_customer"}],
+  "metrics": [{"id": "product_revenue", "calc": [{"type": "divide", "metric": "customer_count"}], "name": "revenue_per_customer"}],
   "dimensions": [{"id": "first_purchase_date", "grain": "month"}],
   "filters": [
     {"kind": "time_range", "dimension": "first_purchase_date", "start": "2017-01-01"},
@@ -476,7 +476,7 @@ N05의 `after_month`가 경과 기간 차원이다.
 
 ```json
 {"id": "Q33", "needs": [], "ir": {
-  "metrics": [{"id": "revenue_per_customer"}],
+  "metrics": [{"id": "product_revenue", "calc": [{"type": "divide", "metric": "customer_count"}], "name": "revenue_per_customer"}],
   "dimensions": [{"id": "customer_state"}],
   "having": [{"metric": "customer_count", "op": ">=", "value": 1000}],
   "order_by": [{"by": "revenue_per_customer", "direction": "desc"}]
@@ -487,7 +487,7 @@ N05의 `after_month`가 경과 기간 차원이다.
 
 ```json
 {"id": "Q34", "needs": [], "ir": {
-  "metrics": [{"id": "product_revenue"}, {"id": "freight_to_product_ratio"}],
+  "metrics": [{"id": "product_revenue"}, {"id": "freight_amount", "calc": [{"type": "divide", "metric": "product_revenue"}], "name": "freight_to_product_ratio"}],
   "dimensions": [{"id": "product_category"}],
   "having": [{"metric": "order_item_count", "op": ">=", "value": 100}],
   "order_by": [{"by": "product_revenue", "direction": "desc"}]
@@ -634,7 +634,7 @@ N05의 `after_month`가 경과 기간 차원이다.
 
 ```json
 {"id": "Q45", "needs": [], "ir": {
-  "metrics": [{"id": "revenue_per_customer"}],
+  "metrics": [{"id": "product_revenue", "calc": [{"type": "divide", "metric": "customer_count"}], "name": "revenue_per_customer"}],
   "filters": [
     {"kind": "dimension", "dimension": {"id": "r_score"}, "op": "=", "value": 3},
     {"kind": "dimension", "dimension": {"id": "f_score"}, "op": "=", "value": 1}
@@ -970,8 +970,8 @@ Q29는 관측 기간과 관계없이 재구매한 고객 수를 세므로 Q29의
 ```json
 {"id": "Q70", "needs": [], "ir": {
   "metrics": [
-    {"id": "freight_to_product_ratio"},
-    {"id": "freight_to_product_ratio", "name": "above_all", "calc": [{"type": "minus", "metric": "freight_to_product_ratio", "split_by": {"customer_state": null}}]}
+    {"id": "freight_amount", "calc": [{"type": "divide", "metric": "product_revenue"}], "name": "freight_to_product_ratio"},
+    {"id": "freight_amount", "calc": [{"type": "divide", "metric": "product_revenue"}, {"type": "minus", "metric": "freight_amount", "split_by": {"customer_state": null}}], "name": "above_all"}
   ],
   "dimensions": [
     {"id": "customer_state"}

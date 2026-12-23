@@ -292,7 +292,7 @@ def test_time_range_filter_reaches_dimension_source() -> None:
 
 
 def test_base_metrics_splits_ratio() -> None:
-    assert base_metrics("freight_per_order", ONTOLOGY) == ["freight_amount", "order_count"]
+    assert base_metrics("average_order_value", ONTOLOGY) == ["product_revenue", "order_count"]
     assert base_metrics("order_count", ONTOLOGY) == ["order_count"]
 
 
