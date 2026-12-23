@@ -8,7 +8,8 @@ from typing import Any
 STATE = Path(tempfile.gettempdir()) / "claude-lookup-total"
 MAX_CHARS = 12_000
 SHELL_LOOKUP = re.compile(
-    r"look\.py|\b(grep|rg|sed -n|cat|head|tail|Get-Content|Select-String|git (show|diff|log|blame))\b"
+    r"look\.py|(?:^|[;&(\n]|\bdo\b)\s*"
+    r"(?:grep|rg|sed -n|cat|head|tail|Get-Content|Select-String|git(?: -[Cc] \S+| -\S+)* (?:show|diff|log|blame))\b"
 )
 ENDS_RUN = {"Edit", "Write", "NotebookEdit", "Agent", "AskUserQuestion"}
 

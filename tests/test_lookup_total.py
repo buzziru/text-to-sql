@@ -38,7 +38,10 @@ class Batch(NamedTuple):
     Batch([call("Bash", 101, "git log --oneline")], True),
     Batch([call("Bash", 101, "uv run --no-sync python .claude/harness/look.py src --find x")], True),
     Batch([call("PowerShell", 101, "Get-Content a.md")], True),
-    Batch([call("Bash", 101, "uv run pytest -q")], False),
+    Batch([call("Bash", 101, "cd src && git -C C:/repo --no-pager diff | head -5")], True),
+    Batch([call("Bash", 101, "for f in *.md; do cat $f; done")], True),
+    Batch([call("Bash", 101, "uv run pytest -q | tail -40")], False),
+    Batch([call("Bash", 101, "git commit -m 'fix: grep, cat'")], False),
     Batch([call("Read", 90), call("Edit", 5), call("Read", 90)], False),
     Batch([{**call("Read", 0), "tool_response": [{"type": "text", "text": "가" * 101}]}], True),
     Batch([{**call("Read", 0), "tool_response": [{"type": "image", "source": {}}]}], False),
@@ -47,7 +50,7 @@ def test_only_lookups_shown_to_the_main_session_count(case: Batch) -> None:
     assert notified(*case.calls) is case.notified
 
 
-@pytest.mark.parametrize("tool", sorted(lookup_total.ENDS_RUN))
+@pytest.mark.parametrize("tool", ["Edit", "Write", "NotebookEdit", "Agent", "AskUserQuestion"])
 def test_batches_add_up_and_notify_once_per_run(tool: str) -> None:
     assert not notified(call("Read", 60))
     assert not notified(call("Read", 60), session="s2")
