@@ -218,7 +218,8 @@ class SegmentFilter(_Model):
 class Subtrahend(_Model):
     """앞에 적은 지표에서 뺄 다른 지표.
 
-    두 지표를 따로 집계한 뒤 뺀다. `absolute`이면 차이의 절댓값이다. 한쪽 값이 없으면 차이도 비운다.
+    두 지표를 따로 집계한 뒤 뺀다. `absolute`이면 차이의 절댓값이다. 값이 없는 개수 지표는 0으로 채워 빼고,
+    그 밖의 지표는 한쪽 값이 없으면 차이도 비운다.
     """
 
     metric: str
@@ -279,7 +280,7 @@ class RunningTotal(_Model):
     """`along` 차원의 순서로 앞 행까지 더한 누적값. 나머지 차원마다 따로 누적한다.
 
     `along`은 시간 차원, `elapsed`, 수치 차원(판매자 매출 십분위) 가운데 하나고, 값이 작은 행부터
-    더한다.
+    더한다. 값이 없는 행은 마지막에 더한다.
     """
 
     type: Literal["running_total"]
@@ -336,7 +337,8 @@ class MetricRef(_Model):
 
     `calc`는 적은 순서대로 앞 계산의 결과에 다음 계산을 한다. 둘을 이을 때는 `share`를 먼저 두고
     `running_total`, `change`, `minus` 가운데 하나를 잇는다. `share` 뒤의 `change`는 비교 기간에서도
-    비중을 구한 뒤 비교한다.
+    비중을 구한 뒤 비교한다. 분모의 기간은 시간 범위를 통째로 앞당길 때와 `within`에 그 시간 차원이 있을 때
+    함께 앞당긴다. 결과를 그 시간 차원으로 나누고 `within`에 넣지 않았으면 분모는 원래 범위의 전체 그대로다.
 
     `params`에는 지표가 받는 파라미터의 값을 적는다(45일 내 재구매율은 `{"days": 45}`). 값만 다른
     같은 지표를 여러 열로 두면 `name`을 붙인다.
@@ -353,7 +355,10 @@ class MetricRef(_Model):
 
 
 class Having(_Model):
-    """결과 행마다 집계한 지표에 거는 조건(SQL의 HAVING). 결과에 없는 지표도 쓸 수 있다."""
+    """결과 행마다 집계한 지표에 거는 조건(SQL의 HAVING). 결과에 없는 지표도 쓸 수 있다.
+
+    `calc`를 하기 전의 지표 값과 비교하고, 행은 `calc`를 마친 뒤에 거른다.
+    """
 
     metric: str
     params: Params = {}
@@ -373,6 +378,7 @@ class DimensionHaving(_Model):
 
     `filters`와 달리 집계와 `calc`를 마친 뒤 행만 거르므로 비중의 분모, 누적값, 비교 기간의 값이 바뀌지
     않는다. 코호트 전체를 분모로 두고 1~3개월 차만 보일 때 쓴다.
+    `bins`로 묶은 차원에는 쓰지 않는다.
     """
 
     dimension: str
@@ -440,8 +446,11 @@ class IR(_Model):
             for calc in metric.calc:
                 self._check_calc(calc, dimensions)
         for having in self.having:
-            if isinstance(having, DimensionHaving) and having.dimension not in dimensions:
-                raise ValueError(f"having.dimension '{having.dimension}'이 IR의 차원이 아니다")
+            if isinstance(having, DimensionHaving):
+                if having.dimension not in dimensions:
+                    raise ValueError(f"having.dimension '{having.dimension}'이 IR의 차원이 아니다")
+                if dimensions[having.dimension].bins is not None:
+                    raise ValueError(f"having.dimension '{having.dimension}'은 bins로 묶어 비교할 값이 없다")
 
         if self.limit is not None:
             if not self.order_by:
