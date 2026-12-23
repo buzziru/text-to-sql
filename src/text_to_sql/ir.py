@@ -489,8 +489,8 @@ class Share(_Model):
 class RunningTotal(_Model):
     """`along` 차원의 순서로 앞 행까지 더한 누적값. 나머지 차원마다 따로 누적한다.
 
-    `along`은 시간 차원(시간대, 요일 같은 단위도 된다), `elapsed`, 수치 차원(판매자 매출 십분위), `top_percent`가 아닌
-    `EntityDimension` 가운데 하나고, 값이 작은 행부터 더한다. 값이 없는 행은 마지막에 더한다.
+    `along`은 시간 차원(시간대, 요일 같은 단위도 된다), `elapsed`, 수치 차원(마지막 구매 후 경과일),
+    `top_percent`가 아닌 `EntityDimension` 가운데 하나고, 값이 작은 행부터 더한다. 값이 없는 행은 마지막에 더한다.
     """
 
     type: Literal["running_total"]

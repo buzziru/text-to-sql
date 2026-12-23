@@ -269,8 +269,6 @@ NULL은 비교할 값이 없다는 뜻이다. 시각 비교는 한쪽 시각이 
 | 컬럼 | 타입 | NULL | 의미 |
 | --- | --- | --- | --- |
 | `seller_id` | VARCHAR | | 판매자 식별자 |
-| `product_amount` | DECIMAL(38,2) | | 판 상품 가격의 합 |
-| `revenue_decile` | BIGINT | | 매출 십분위. 1이 매출 상위 10% |
 | `longest_streak_month_count` | BIGINT | | 판매 실적이 끊기지 않고 이어진 가장 긴 개월 수 |
 
 ### gold.dim_products

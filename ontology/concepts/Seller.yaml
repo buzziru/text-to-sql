@@ -47,14 +47,6 @@ attributes:
       column: seller_state
     data_type: string
 
-  - id: revenue_decile
-    name: Revenue Decile
-    description: 분석 시작일(analysis_start_date) 이후 상품 매출로 판매자를 열 등급으로 나눈 값. 1이 매출 상위 10%다. 그 뒤로 판매가 없는 판매자는 값이 없다.
-    source:
-      table: gold.dim_sellers
-      column: revenue_decile
-    data_type: number
-
   - id: longest_streak_month_count
     name: Longest Streak Month Count
     description: 분석 시작일(analysis_start_date) 이후 한 달도 빠짐없이 판매한 가장 긴 기간의 개월 수. 그 뒤로 판매가 없는 판매자는 값이 없다.

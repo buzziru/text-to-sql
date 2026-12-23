@@ -63,10 +63,10 @@ IR 스키마 초안(`src/text_to_sql/ir.py`)을 만들며 정리한 질문 목�
 | Q50 | 첫 구매 후 90일 내 재구매율은? | N06 | 시간 조건 | O | |
 | Q51 | 주문이 1,000건 이상인 카테고리의 주문 수와 평균 리뷰 점수는? | 거시 | 조인 | X | having |
 | Q55 | 12개월 이상 연속으로 판매한 판매자는 몇 명인가? | 거시 | 지표·그레인 | O | |
-| Q56 | 매출 상위 10% 판매자의 매출 비중은? | 거시 | 지표·그레인 | X | 비중 |
+| Q56 | 매출 상위 10% 판매자의 매출 비중은? | 거시 | 지표·그레인 | X | 개체별 집계 차원, 비중 |
 | Q57 | 첫 주문 리뷰 점수가 4점 미만, 4점대, 5점인 고객의 180일 내 재구매율은? | N06 | 지표·그레인 | X | 구간 |
 | Q58 | 첫 구매 후 365일을 관측할 수 있는 재구매 고객 가운데 1년 안에 다시 산 비율은? | N06 | 지표·그레인 | X | 집단 조건 |
-| Q59 | 판매자 매출 십분위별 누적 매출 비중은? | 거시 | 지표·그레인 | X | 비중, 누적, 계산 잇기 |
+| Q59 | 판매자 매출 십분위별 누적 매출 비중은? | 거시 | 지표·그레인 | X | 개체별 집계 차원, 비중, 누적, 계산 잇기 |
 | Q60 | 주(state)별 상품 매출 구성비와 배송비 구성비의 차이는? | N03 | 지표·그레인 | X | 비중, 지표 빼기, 계산 잇기 |
 | Q61 | 결제 금액이 주문 금액보다 0.01헤알 넘게 큰 주문은 몇 건인가? | N02 | 합성 질의 | X | 개체별 지표 조건, 지표 빼기 |
 | Q62 | 2018년 1분기에 처음 산 고객의 첫 구매월별 1, 2개월 차 재구매 비율은? | N05 | 합성 질의 | X | 차원별 grain, 경과 기간, 비중, 결과 행의 차원 조건 |
@@ -111,7 +111,7 @@ IR 스키마 초안(`src/text_to_sql/ir.py`)을 만들며 정리한 질문 목�
 | 지표별 차원 | Q66, Q70 | 고객의 주와 판매자의 주처럼 서로 다른 차원으로 나눈 값을 한 행에 놓지 못한다 | `Measure.split_by` |
 | 지표 나누기 | Q65, Q72 | 온톨로지에 없는 비율을 질문이 정한다 | `Divide` |
 | 기간별 재집계 | Q67 | 기간마다 집계한 값을 다시 평균해야 한다 | `Each` |
-| 개체별 집계 차원 | Q68, Q69, Q71, Q73, Q74 | 개체마다 집계한 값의 크기나 순위로 결과를 나눈다 | `EntityDimension` |
+| 개체별 집계 차원 | Q56, Q59, Q68, Q69, Q71, Q73, Q74 | 개체마다 집계한 값의 크기나 순위로 결과를 나눈다 | `EntityDimension` |
 | 계산한 값 조건 | Q70 | `Having`은 계산하기 전의 값과 비교한다 | `ColumnHaving` |
 
 각 요소의 뜻은 `src/text_to_sql/ir.py`의 docstring에 있다.
@@ -734,7 +734,7 @@ Q29는 관측 기간과 관계없이 재구매한 고객 수를 세므로 Q29의
     {"id": "product_revenue"},
     {"id": "product_revenue", "calc": [{"type": "share"}], "name": "revenue_share"}
   ],
-  "dimensions": [{"id": "seller_revenue_decile"}],
+  "dimensions": [{"metric": "product_revenue", "per": "seller", "filters": [{"kind": "time_range", "dimension": "purchase_date", "start": "2017-01-01"}], "ntile": 10, "name": "seller_revenue_decile"}],
   "filters": [{"kind": "time_range", "dimension": "purchase_date", "start": "2017-01-01"}],
   "order_by": [{"by": "seller_revenue_decile"}],
   "limit": {"n": 1}
@@ -772,7 +772,7 @@ Q29는 관측 기간과 관계없이 재구매한 고객 수를 세므로 Q29의
     {"id": "product_revenue", "calc": [{"type": "share"}, {"type": "running_total", "along": "seller_revenue_decile"}], "name": "cumulative_share"}
   ],
   "dimensions": [
-    {"id": "seller_revenue_decile"}
+    {"metric": "product_revenue", "per": "seller", "filters": [{"kind": "time_range", "dimension": "purchase_date", "start": "2017-01-01"}], "ntile": 10, "name": "seller_revenue_decile"}
   ],
   "filters": [
     {"kind": "time_range", "dimension": "purchase_date", "start": "2017-01-01"}
