@@ -364,6 +364,11 @@ def dimension_contents(dimensions: list[Dimension]) -> list[str]:
     return [d.model_dump_json(exclude={"name"}) for d in dimensions]
 
 
+def placed_contents(dimensions: list[Dimension]) -> list[tuple[str, str]]:
+    """차원의 내용을 결과에서 놓이는 자리와 짝짓는다."""
+    return list(zip([d.ref for d in dimensions], dimension_contents(dimensions), strict=True))
+
+
 def check_distinct(dimensions: list[Dimension]) -> None:
     """이름만 다른 같은 차원을 거절한다. 두 열이 늘 같은 값이라 서로 다른 행의 짝이 되지 않는다."""
     contents = dimension_contents(dimensions)
@@ -535,6 +540,10 @@ class Minus(Measure):
     `absolute`이면 차이의 절댓값이다. 한쪽 값이 비면 차이도 비운다. `filters`, `split_by`, `each`는 뺄
     지표에만 걸리고, 앞에 적은 지표의 것은 뺄 지표에 걸리지 않는다. 상품 매출 구성비와 배송비 구성비의 차이는
     `share` 뒤에 `minus`를 둔다.
+
+    `divide` 뒤에 두면 비율끼리 뺀다(주별 배송비 비율과 전국 비율의 차이). 뺄 지표도 `divide`에 적은 지표로
+    나눈다. 이때 나눌 지표는 뺄 지표의 `split_by`에 적힌 차원만 그것을 따르고, `params`, `filters`, `each`는
+    `divide`에 적은 것을 그대로 쓴다.
     """
 
     type: Literal["minus"]
@@ -549,6 +558,9 @@ class Divide(Measure):
     하루 평균으로 나눔). 두 지표의 `filters`와 `split_by`가
     같고 온톨로지에 그 비율 지표가 있으면 그 지표를 쓴다.
     같은 지표를 더 넓은 묶음의 값으로 나눌 때는 `share`를 쓴다.
+
+    `divide` 뒤의 `change`는 비교 기간에서도 비율을 구한 뒤 비교한다. 결과를 그 시간 차원으로 나누지
+    않았으면 나눌 지표의 `filters`에 있는 기간도 함께 앞당긴다.
     """
 
     type: Literal["divide"]
@@ -560,7 +572,10 @@ Calc = Annotated[
 ]
 
 CALC_CHAINS = frozenset(
-    {(Share, RunningTotal), (Share, Change), (Share, Minus), (RunningTotal, Minus)}
+    {
+        (Share, RunningTotal), (Share, Change), (Share, Minus), (RunningTotal, Minus),
+        (Divide, Change), (Divide, Minus),
+    }
 )
 
 
@@ -570,7 +585,8 @@ class MetricRef(Measure):
     `each`가 있으면 기간마다 다시 집계한 값에 `calc`를 한다.
 
     `calc`는 적은 순서대로 앞 계산의 결과에 다음 계산을 한다. 둘을 이을 때는 `share` 뒤에
-    `running_total`, `change`, `minus` 가운데 하나를 두거나, `running_total` 뒤에 `minus`를 둔다.
+    `running_total`, `change`, `minus` 가운데 하나를 두거나, `divide` 뒤에 `change`나 `minus`를, `running_total` 뒤에
+    `minus`를 둔다.
     `share` 뒤의 `change`는 비교 기간에서도
     비중을 구한 뒤 비교한다. 분모의 기간은 시간 범위를 통째로 앞당길 때와 `within`에 그 시간 차원이 있을 때
     함께 앞당긴다. 결과를 그 시간 차원으로 나누고 `within`에 넣지 않았으면 분모는 원래 범위의 전체 그대로다.
@@ -702,7 +718,7 @@ class IR(_Model):
             if len(metric.calc) > 1 and tuple(map(type, metric.calc)) not in CALC_CHAINS:
                 raise ValueError(
                     "calc는 하나만 쓰거나, share 뒤에 running_total, change, minus 가운데 하나를 잇거나, "
-                    "running_total 뒤에 minus를 잇는다"
+                    "divide 뒤에 change나 minus를 잇거나, running_total 뒤에 minus를 잇는다"
                 )
             self._check_split(metric, dimensions)
             for calc in metric.calc:
@@ -816,11 +832,10 @@ class IR(_Model):
             self._check_change(calc, metric)
         elif isinstance(calc, (Minus, Divide)):
             self._check_split(calc, dimensions)
-            if len(metric.calc) > 1 and None in calc.split_by.values():
+            follows = calc is not metric.calc[0] and not isinstance(metric.calc[0], Divide)
+            if follows and None in calc.split_by.values():
                 raise ValueError("다른 계산 뒤에 뺄 지표는 결과의 모든 차원으로 나눈다")
-            same_rows = dimension_contents(calc.split(self.dimensions)) == dimension_contents(
-                metric.split(self.dimensions)
-            )
+            same_rows = placed_contents(calc.split(self.dimensions)) == placed_contents(metric.split(self.dimensions))
             if same_rows and (calc.metric, calc.params, calc.filters, calc.each) == (
                 metric.id, metric.params, metric.filters, metric.each
             ):

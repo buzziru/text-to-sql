@@ -690,6 +690,22 @@ VALID: dict[str, Item] = {
         "metrics": [{"id": "order_count", "calc": [
             {"type": "divide", "metric": "order_count", "split_by": {"customer_state": None}}]}],
         "dimensions": [STATE]},
+    "비율에서 전체 비율을 뺀다": {
+        "metrics": [{"id": "order_count", "calc": [
+            {"type": "divide", "metric": "customer_count"},
+            {"type": "minus", "metric": "order_count", "split_by": {"customer_state": None}}]}],
+        "dimensions": [STATE]},
+    "비율을 앞 기간의 비율과 비교한다": {
+        "metrics": [{"id": "order_count", "calc": [
+            {"type": "divide", "metric": "customer_count"},
+            {"type": "change", "time_dimension": "purchase_date", "shift": 1, "unit": "month",
+             "output": "difference"}]}],
+        "dimensions": [MONTH]},
+    "같은 지표를 서로 다른 결과 차원의 자리에 놓고 나눈다": {
+        "metrics": [*METRIC, {
+            "id": "order_count", "name": "b", "split_by": {"customer_state": None, "seller_state": "customer_state"},
+            "calc": [{"type": "divide", "metric": "order_count", "split_by": {"seller_state": None}}]}],
+        "dimensions": [STATE, {"id": "seller_state"}]},
     "지표 값 그대로인 열에 having": {
         "metrics": METRIC, "dimensions": [STATE], "having": [{"column": "order_count", "op": ">", "value": 1}]},
     "첫 구매월과 마지막 구매월로 나눈 2017년 첫 구매 고객": {
