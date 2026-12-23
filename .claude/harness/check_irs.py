@@ -31,7 +31,12 @@ def row_problems(row: dict[str, Any], ontology: Ontology) -> list[str]:
     if status not in STATUSES:
         return [f"모르는 판정 {status}"]
     if status == "ir":
-        return [] if row.get("tried") else ["다르게 적어 본 IR(tried)이 없다"]
+        tried = row.get("tried") or []
+        return [
+            *([] if row.get("shape") else ["막힌 모양의 이름(shape)이 없다"]),
+            *([] if tried else ["다르게 적어 본 IR(tried)이 없다"]),
+            *(f"tried {n}번에 ir이나 why가 없다" for n, t in enumerate(tried, 1) if not (t.get("ir") and t.get("why"))),
+        ]
     if not row.get("ir"):
         return ["IR이 없다"]
     rejected, missing = ir_problems(row["ir"], ontology)

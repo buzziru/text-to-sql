@@ -24,7 +24,10 @@ CALLS = [
     ToolCall("Glob", {"pattern": "**/*.yaml", "path": "ontology"}, False),
     ToolCall("Glob", {"pattern": "C:/a/*", "path": "ontology"}, True),
     ToolCall("Bash", {"command": f"{LOOK} ontology/metrics --find 'rate'"}, False),
+    ToolCall("Bash", {"command": f"{LOOK} ontology/metrics ontology/dimensions --show a b"}, False),
     ToolCall("Bash", {"command": f"{LOOK} tests --find 'rate'"}, True),
+    ToolCall("Bash", {"command": f"{LOOK} ontology tests --find 'rate'"}, True),
+    ToolCall("Bash", {"command": f"{LOOK} --find 'rate' ontology tests"}, True),
 ]
 
 

@@ -25,8 +25,10 @@ ROWS = [
     Row("온톨로지 부족", {"status": "ontology", "ir": UNKNOWN}, None),
     Row("온톨로지 부족인데 모두 있음", {"status": "ontology", "ir": FITS}, "온톨로지에 없는 id가 없는데"),
     Row("온톨로지 부족인데 형식이 틀림", {"status": "ontology", "ir": MALFORMED}, "validation error"),
-    Row("IR 부족", {"status": "ir", "tried": [{"ir": MALFORMED, "why": "거절"}]}, None),
-    Row("IR 부족인데 시도가 없음", {"status": "ir"}, "tried"),
+    Row("IR 부족", {"status": "ir", "shape": "짝", "tried": [{"ir": MALFORMED, "why": "거절"}]}, None),
+    Row("IR 부족인데 시도가 없음", {"status": "ir", "shape": "짝"}, "tried"),
+    Row("IR 부족인데 모양이 없음", {"status": "ir", "tried": [{"ir": MALFORMED, "why": "거절"}]}, "shape"),
+    Row("IR 부족인데 까닭이 없음", {"status": "ir", "shape": "짝", "tried": [{"ir": MALFORMED}]}, "why"),
     Row("모르는 판정", {"status": "either"}, "모르는 판정"),
 ]
 

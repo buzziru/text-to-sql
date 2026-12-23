@@ -3,6 +3,7 @@ import os
 import re
 import shlex
 import sys
+from itertools import takewhile
 from pathlib import Path
 from typing import Any
 
@@ -22,7 +23,7 @@ def read_paths(event: dict[str, Any]) -> list[str]:
         outside = [pattern] if ".." in pattern or re.match(r"[/\\\\]|\w:", pattern) else []
         return [tool_input.get("path") or ".", *outside]
     words = shlex.split(tool_input["command"].removeprefix(LOOK))
-    return [words[0] if words else "."]
+    return list(takewhile(lambda word: not word.startswith("-"), words)) or ["."]
 
 
 def refusal(event: dict[str, Any], root: Path) -> str | None:
