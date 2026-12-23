@@ -17,16 +17,19 @@ from text_to_sql.ir import (
     MetricRef,
     Minus,
     MovingAverage,
+    Op,
     RunningTotal,
     SegmentFilter,
     TimeRangeFilter,
 )
 from text_to_sql.ir_forms import all_filters, operands
+from text_to_sql.joins import VALID_ORDER, releases_orders
 from text_to_sql.ontology import Ontology, metric_parameters, params_problems, rule_parameters
 
 type Reference = tuple[str, str]
 
 BLANK_IN_TOTALS = (RunningTotal, MovingAverage, Change)
+ORDER_STATUS, DELIVERED = "order_status", "delivered"
 SUMMABLE = {"SUM", "COUNT", "COUNT_DISTINCT"}
 
 
@@ -117,6 +120,36 @@ def ir_params_problems(ir: IR, ontology: Ontology) -> Iterator[str]:
             parts += [item, item.minus] if item.minus else [item]
     for part in parts:
         yield from params_problems(part.metric, part.params, metric_parameters(part.metric, ontology), ontology)
+
+
+def ir_order_problems(ir: IR, ontology: Ontology) -> Iterator[str]:
+    """모든 상태의 주문을 셀 수 없는 지표에서 풀었는지, 배송 완료만 세면서 다른 상태를 보는지 본다."""
+    parts: list[tuple[str, str, list[Dimension], list[Filter]]] = [
+        (part.metric, part.orders, part.split(ir.dimensions), [*ir.filters, *part.filters]) for part in operands(ir)
+    ]
+    parts += [(m.id, m.orders, m.split(ir.dimensions), [*ir.filters, *m.filters]) for m in ir.metrics]
+    parts += [(h.metric, h.orders, ir.dimensions, ir.filters) for h in ir.having if isinstance(h, Having)]
+    parts += [(d.metric, d.orders, [], d.filters) for d in ir.dimensions if isinstance(d, EntityDimension)]
+    for item in all_filters(ir):
+        if isinstance(item, MetricFilter):
+            compared = [item.metric, item.minus.metric] if item.minus else [item.metric]
+            parts += [(metric, item.orders, [], item.filters) for metric in compared]
+    for metric, orders, dimensions, filters in parts:
+        if orders == "all":
+            if not releases_orders(metric, ontology):
+                yield f"{metric}: 배송 완료 주문으로만 정의된 지표라 orders에 all을 쓰지 못한다"
+        elif any(d.id == ORDER_STATUS for d in dimensions if isinstance(d, DimensionRef)) or any(
+            map(_looks_beyond_delivered, filters)
+        ):
+            yield f"{metric}: 배송 완료 주문만 세므로 다른 주문 상태를 보려면 orders를 all로 둔다"
+
+
+def _looks_beyond_delivered(item: Filter) -> bool:
+    if isinstance(item, SegmentFilter):
+        return item.rule == VALID_ORDER.rule and item.negate
+    if not isinstance(item, DimensionFilter) or item.dimension.id != ORDER_STATUS:
+        return False
+    return not (item.op in (Op.EQ, Op.IN) and item.value in (DELIVERED, [DELIVERED]))
 
 
 def ir_calc_problems(ir: IR, ontology: Ontology) -> Iterator[str]:

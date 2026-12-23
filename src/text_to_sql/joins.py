@@ -14,6 +14,7 @@ from text_to_sql.ir import (
     Filter,
     MetricFilter,
     Op,
+    OrderScope,
     Params,
     SegmentFilter,
     TimeRangeFilter,
@@ -22,6 +23,7 @@ from text_to_sql.ontology import Ontology, rule_parameters
 
 ADDITIVE = frozenset({"SUM", "COUNT"})
 VALID_ORDER = SegmentFilter(kind="segment", rule="valid_order")
+RELEASABLE_GRAINS = {"order", "order_item"}
 POSITIVE_OPS = {Op.NE: Op.EQ, Op.NOT_IN: Op.IN}
 
 
@@ -99,6 +101,20 @@ def base_metrics(metric: str, ontology: Ontology) -> list[str]:
     return [base for part in ("numerator", "denominator") for base in base_metrics(item[part], ontology)]
 
 
+def releases_orders(metric: str, ontology: Ontology) -> bool:
+    """배송 완료 조건을 풀 수 있는 지표인지 본다.
+
+    주문이나 상품 항목을 한 행으로 세고 기본 조건이 배송 완료뿐인 지표만 푼다. 고객별로 미리 계산한 값과 배송
+    기록을 쓰는 지표는 배송 완료 주문으로만 정의된다. 비율은 분자와 분모를 모두 풀 수 있어야 한다.
+    """
+    items = [ontology.metrics[base] for base in base_metrics(metric, ontology)]
+    return all(
+        item["grain"]["concept"] in RELEASABLE_GRAINS
+        and [entry["rule"] for entry in item["default_filters"]] == [VALID_ORDER.rule]
+        for item in items
+    )
+
+
 def plan_joins(
     metric: str,
     dimensions: Iterable[Dimension],
@@ -106,12 +122,14 @@ def plan_joins(
     ontology: Ontology,
     per: str | None = None,
     params: Params | None = None,
+    orders: OrderScope = "delivered",
 ) -> JoinPlan | Rejection:
     """비율이 아닌 지표 하나의 조인 계획을 만든다. 지표의 `default_filters`도 필터로 넣는다.
 
     `dimensions`와 `filters`는 그 지표에 걸리는 것이다(`Measure.split`으로 바꾼 차원, IR과 지표의 조건).
     `per`는 지표를 개체마다 집계할 때(`MetricFilter`, `EntityDimension`) 그 개체의 개념이다.
     `params`는 지표가 받는 파라미터의 값이고, 그 파라미터를 받는 `default_filters`에 넘긴다.
+    `orders`가 `all`이면 `default_filters`에서 배송 완료 조건을 뺀다. `releases_orders`인 지표에만 쓴다.
     """
     item = ontology.metrics[metric]
     grain = item["grain"]["concept"]
@@ -140,6 +158,7 @@ def plan_joins(
             kind="segment", rule=rule, params={name: values[name] for name in rule_parameters(rule, ontology)}
         )
         for rule in (entry["rule"] for entry in item["default_filters"])
+        if orders == "delivered" or rule != VALID_ORDER.rule
     ]
     (order,) = _filter_nodes(VALID_ORDER, ontology)
     to_orders = frozenset(step.relationship for step in _path(grain, order.concept, ontology) if step.fans_out)

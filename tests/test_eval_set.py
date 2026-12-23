@@ -16,7 +16,7 @@ from text_to_sql.config import DB_PATH
 from text_to_sql.ir import IR, DimensionRef, MetricRef, Op, Share
 from text_to_sql.ir_forms import ir_forms
 from text_to_sql.ontology import load_ontology
-from text_to_sql.validate import ir_calc_problems, ir_params_problems, missing_ids
+from text_to_sql.validate import ir_calc_problems, ir_order_problems, ir_params_problems, missing_ids
 
 type Item = dict[str, Any]
 type Rows = list[tuple[Any, ...]]
@@ -402,4 +402,5 @@ def test_gold_ir_fits_ontology(pair: Pair) -> None:
     ir = IR.model_validate(pair.ir)
     if missing_ids([ir], ONTOLOGY):
         pytest.skip("온톨로지에 없는 id를 쓴다")
-    assert [*ir_params_problems(ir, ONTOLOGY), *ir_calc_problems(ir, ONTOLOGY)] == []
+    problems = [ir_params_problems, ir_calc_problems, ir_order_problems]
+    assert [problem for find in problems for problem in find(ir, ONTOLOGY)] == []

@@ -97,6 +97,7 @@ COMPARISON_OPS = frozenset({Op.EQ, Op.NE, Op.GT, Op.GTE, Op.LT, Op.LTE, Op.BETWE
 
 Scalar = str | int | float | bool
 Params = dict[str, Annotated[int, Field(strict=True)]]
+OrderScope = Literal["delivered", "all"]
 
 
 def check_value(op: Op, value: Scalar | list[Scalar] | None) -> None:
@@ -234,6 +235,17 @@ class SegmentFilter(_Model):
     negate: bool = False
 
 
+class _Counted(_Model):
+    """지표가 세는 주문의 범위.
+
+    지표는 배송 완료 주문만 센다. `orders`가 `all`이면 취소와 배송 중을 포함한 모든 상태의 주문을 센다. 일부
+    상태만 세려면(취소한 주문 수) `all`로 두고 `filters`에 주문 상태 조건을 건다. 주문 상태로 결과를 나눌 때도
+    `all`로 둔다. 적은 지표에만 걸리므로 다른 지표와 개체별 지표 조건에는 따로 적는다.
+    """
+
+    orders: OrderScope = "delivered"
+
+
 class Subtrahend(_Model):
     """앞에 적은 지표에서 뺄 다른 지표.
 
@@ -245,7 +257,7 @@ class Subtrahend(_Model):
     absolute: bool = False
 
 
-class MetricFilter(_Model):
+class MetricFilter(_Counted):
     """개체마다 지표를 집계해 조건을 만족하는 개체만 남긴다.
 
     집계할 행이 없는 개체의 개수 지표는 0이고, 그 밖의 지표는 비어 조건을 만족하지 않는다. 6~8월에
@@ -257,7 +269,7 @@ class MetricFilter(_Model):
     적는다.
 
     `minus`가 있으면 개체마다 두 지표의 차이를 구해 조건을 건다(결제 금액과 주문 금액이 1 넘게
-    다른 주문). `filters`는 두 지표에 모두 걸린다. 차이가 비면 그 개체는 남기지 않는다.
+    다른 주문). `filters`와 `orders`는 두 지표에 모두 걸린다. 차이가 비면 그 개체는 남기지 않는다.
     """
 
     kind: Literal["metric"]
@@ -303,6 +315,17 @@ def number_range(op: Op, value: Scalar | list[Scalar]) -> tuple[Bound, Bound]:
     elif op == Op.BETWEEN:
         low, high = (numbers[0], 0), (numbers[1], 0)
     return low, high
+
+
+def filtered_dimensions(filters: list[Filter]) -> set[str]:
+    """차원 조건과 시간 범위를 건 차원을 모은다."""
+    found: set[str] = set()
+    for f in filters:
+        if isinstance(f, TimeRangeFilter):
+            found.add(f.dimension)
+        elif isinstance(f, DimensionFilter):
+            found.add(f.dimension.id or f.dimension.model_dump_json(exclude={"name"}))
+    return found
 
 
 def check_conflict(filters: list[Filter]) -> None:
@@ -377,7 +400,7 @@ def check_distinct(dimensions: list[Dimension]) -> None:
         raise ValueError(f"내용이 같은 차원이 두 번 있다: {repeated}. 한 개체 안의 짝은 IR로 적지 못한다")
 
 
-class EntityDimension(_Model):
+class EntityDimension(_Counted):
     """개체마다 지표를 집계한 값으로 결과를 나누는 차원.
 
     주문의 판매자 수별 배송 일수는 per order, metric seller_count다. `filters`는 `MetricFilter`처럼
@@ -443,7 +466,7 @@ class Each(_Model):
     skip_empty: bool = False
 
 
-class Measure(_Model):
+class Measure(_Counted):
     """지표 하나를 집계하는 조건. 지표마다 따로 집계해 결과의 차원값으로 결합한다.
 
     `filters`는 IR의 `filters`에 더해 이 지표에만 건다(전체 리뷰 수 옆의 1~2점 리뷰 수). 모든 지표에
@@ -559,6 +582,11 @@ class Divide(Measure):
     같고 온톨로지에 그 비율 지표가 있으면 그 지표를 쓴다.
     같은 지표를 더 넓은 묶음의 값으로 나눌 때는 `share`를 쓴다.
 
+    `orders`는 나누어질 지표와 같게 적는다. 전체 주문 가운데 취소한 주문의 비율은 두 지표를 모두 `all`로 두고
+    나누어질 지표의 `filters`에만 주문 상태를 건다. 나눌 지표에만 어떤 차원의 조건을 걸면 나누어질 지표가 그
+    조건 밖의 값까지 세므로 거절한다. 결과를 그 차원으로 나눴으면 행마다 한 값만 세므로 받는다(주마다 SP
+    매출의 몇 배인지).
+
     `divide` 뒤의 `change`는 비교 기간에서도 비율을 구한 뒤 비교한다. 결과를 그 시간 차원으로 나누지
     않았으면 나눌 지표의 `filters`에 있는 기간도 함께 앞당긴다.
     """
@@ -604,7 +632,7 @@ class MetricRef(Measure):
         return self.name or self.id
 
 
-class Having(_Model):
+class Having(_Counted):
     """결과 행마다 집계한 지표에 거는 조건(SQL의 HAVING). 결과에 없는 지표도 쓸 수 있다.
 
     `calc`를 하기 전의 지표 값과 비교하고, 행은 `calc`를 마친 뒤에 거른다. IR의 `filters`만 걸리고 지표
@@ -721,6 +749,7 @@ class IR(_Model):
                     "divide 뒤에 change나 minus를 잇거나, running_total 뒤에 minus를 잇는다"
                 )
             self._check_split(metric, dimensions)
+            self._check_ratio(metric)
             for calc in metric.calc:
                 self._check_calc(calc, metric, dimensions)
         self._check_measures()
@@ -752,6 +781,23 @@ class IR(_Model):
                 continue
             if not isinstance(dimension, DimensionRef) or dimension.id is None:
                 raise ValueError(f"split_by의 '{ref}'는 온톨로지 차원이 아니라 다른 차원으로 바꾸지 못한다")
+
+    def _check_ratio(self, metric: MetricRef) -> None:
+        """나누어질 지표와 나눌 지표가 세는 주문과 조건을 건 차원이 맞는지 본다."""
+        divide = next((calc for calc in metric.calc if isinstance(calc, Divide)), None)
+        if divide is None:
+            return
+        for part in (metric, *(calc for calc in metric.calc if isinstance(calc, Minus))):
+            if part.orders != divide.orders:
+                raise ValueError(
+                    "나누어질 지표와 나눌 지표의 orders가 다르다. 일부 상태의 비율이면 둘 다 all로 두고 "
+                    "나누어질 지표의 filters에 주문 상태를 건다"
+                )
+        split = {d.id for d in metric.split(self.dimensions) if isinstance(d, DimensionRef) and d.id is not None}
+        matched = filtered_dimensions([*self.filters, *metric.filters]) | split
+        unmatched = filtered_dimensions(divide.filters) - matched
+        if unmatched:
+            raise ValueError(f"나눌 지표에만 조건을 건 차원이 있다: {sorted(unmatched)}. 나누어질 지표에도 조건을 건다")
 
     def _check_measures(self) -> None:
         """결과 행을 만들 지표가 있는지, `each`를 쓸 수 있는지, 조건이 서로 어긋나지 않는지 본다."""
@@ -841,8 +887,8 @@ class IR(_Model):
                 same_rows = same_rows and placed_contents(moved.split(self.dimensions)) == placed_contents(
                     divide.split(self.dimensions)
                 )
-            if same_rows and (calc.metric, calc.params, calc.filters, calc.each) == (
-                metric.id, metric.params, metric.filters, metric.each
+            if same_rows and (calc.metric, calc.params, calc.filters, calc.each, calc.orders) == (
+                metric.id, metric.params, metric.filters, metric.each, metric.orders
             ):
                 raise ValueError(f"같은 지표를 같은 조건으로 {calc.type}하면 늘 같은 값이다")
         else:

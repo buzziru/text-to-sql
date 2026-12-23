@@ -6,7 +6,7 @@ import pytest
 from test_ontology import REFERENCE_DATES, SAMPLE_PARAMS, resolve
 
 from text_to_sql.config import DB_PATH
-from text_to_sql.ir import DimensionFilter, DimensionRef, Filter, Op, Scalar, SegmentFilter
+from text_to_sql.ir import DimensionFilter, DimensionRef, Filter, Op, OrderScope, Scalar, SegmentFilter
 from text_to_sql.joins import VALID_ORDER, ExistsFilter, JoinPlan, Node, Rejection, plan_joins
 from text_to_sql.ontology import Ontology, load_ontology
 
@@ -188,8 +188,8 @@ def exists_sql(
     return f"{keyword} (SELECT 1 FROM {clause} WHERE {' AND '.join(conditions)})"
 
 
-def planned_keys(metric: str, filters: Iterable[Filter], key: str) -> str:
-    plan = plan_joins(metric, [], filters, ONTOLOGY, params=SAMPLE_PARAMS)
+def planned_keys(metric: str, filters: Iterable[Filter], key: str, orders: OrderScope = "delivered") -> str:
+    plan = plan_joins(metric, [], filters, ONTOLOGY, params=SAMPLE_PARAMS, orders=orders)
     assert isinstance(plan, JoinPlan)
     assert plan.exists_filters
     clause, aliases = aliased_from(plan)

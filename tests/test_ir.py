@@ -13,7 +13,7 @@ from text_to_sql.ir import (
 )
 from text_to_sql.ir_forms import BASIC, ir_forms
 from text_to_sql.ontology import load_ontology
-from text_to_sql.validate import Reference, missing_ids, referenced_ids
+from text_to_sql.validate import Reference, ir_order_problems, missing_ids, referenced_ids
 
 type Item = dict[str, Any]
 
@@ -85,6 +85,14 @@ NO_MISMATCH = {"needs에 없다": set(), "needs에만 있다": set()}
 @pytest.mark.parametrize("example", EXAMPLES, ids=[e["id"] for e in EXAMPLES])
 def test_example_needs_list_exactly_the_missing_ids(example: Item) -> None:
     assert needs_mismatch([IR.model_validate(example["ir"])], example["needs"]) == NO_MISMATCH
+
+
+WITH_METRICS = [e for e in EXAMPLES if not any(need.startswith("metric:") for need in e["needs"])]
+
+
+@pytest.mark.parametrize("example", WITH_METRICS, ids=[e["id"] for e in WITH_METRICS])
+def test_example_counts_the_orders_it_looks_at(example: Item) -> None:
+    assert list(ir_order_problems(IR.model_validate(example["ir"]), LOADED)) == []
 
 
 EVERY_PLACE = {
