@@ -3,7 +3,7 @@ reference_dates:
     name: Analysis Start Date
     value: 2017-01-01
     description: >
-      분석 시작일. 2016년은 주문이 몇 달에 몰려 끊겨 있어 코호트, RFM, 월별 추이는 이 날부터 본다.
+      분석 시작일. 2016년은 주문이 몇 달에 몰려 끊겨 있어 코호트, RFM, 월별 추이는 이 날부터 본다. RFM은 첫 구매가 이 날 이후인 고객만 대상으로 한다.
 
   - id: observation_end_date
     name: Observation End Date
