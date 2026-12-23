@@ -1,0 +1,50 @@
+from pathlib import Path
+from typing import Any, NamedTuple
+
+import agent_reads
+import pytest
+from evaluator_shell import LOOK
+
+
+class ToolCall(NamedTuple):
+    tool: str
+    tool_input: dict[str, Any]
+    refused: bool
+
+
+CALLS = [
+    ToolCall("Read", {"file_path": "src/text_to_sql/ir.py"}, False),
+    ToolCall("Read", {"file_path": "_workspace/question-check/a/questions.jsonl"}, False),
+    ToolCall("Read", {"file_path": "eval/test.jsonl"}, True),
+    ToolCall("Read", {"file_path": "ontology/../eval/test.jsonl"}, True),
+    ToolCall("Read", {"file_path": "ontology_notes.md"}, True),
+    ToolCall("Grep", {"pattern": "x", "path": "ontology"}, False),
+    ToolCall("Grep", {"pattern": "x"}, True),
+    ToolCall("Grep", {"pattern": "x", "path": "ontology", "glob": "../eval/*"}, True),
+    ToolCall("Glob", {"pattern": "**/*.yaml", "path": "ontology"}, False),
+    ToolCall("Glob", {"pattern": "C:/a/*", "path": "ontology"}, True),
+    ToolCall("Bash", {"command": f"{LOOK} ontology/metrics --find 'rate'"}, False),
+    ToolCall("Bash", {"command": f"{LOOK} ontology/metrics ontology/dimensions --show a b"}, False),
+    ToolCall("Bash", {"command": f"{LOOK} tests --find 'rate'"}, True),
+    ToolCall("Bash", {"command": f"{LOOK} ontology tests --find 'rate'"}, True),
+    ToolCall("Bash", {"command": f"{LOOK} --find 'rate' ontology tests"}, True),
+]
+
+
+@pytest.mark.parametrize("case", CALLS, ids=lambda case: f"{case.tool}-{case.tool_input}")
+def test_question_reviewer_reads_only_its_inputs(case: ToolCall, tmp_path: Path) -> None:
+    event = {"agent_type": "question-reviewer", "tool_name": case.tool, "tool_input": case.tool_input}
+    assert (agent_reads.refusal(event, tmp_path) is not None) is case.refused
+
+
+def test_absolute_paths_are_compared_with_the_project(tmp_path: Path) -> None:
+    event = {"agent_type": "question-reviewer", "tool_name": "Read"}
+    inside, outside = str(tmp_path / "ontology" / "a.yaml"), str(tmp_path / "docs" / "plan.md")
+    assert agent_reads.refusal({**event, "tool_input": {"file_path": inside}}, tmp_path) is None
+    assert agent_reads.refusal({**event, "tool_input": {"file_path": outside}}, tmp_path) is not None
+
+
+def test_other_sessions_are_not_checked(tmp_path: Path) -> None:
+    event = {"tool_name": "Read", "tool_input": {"file_path": "docs/plan.md"}}
+    assert agent_reads.refusal(event, tmp_path) is None
+    assert agent_reads.refusal({**event, "agent_type": "reader"}, tmp_path) is None

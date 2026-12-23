@@ -228,12 +228,8 @@ NULL은 비교할 값이 없다는 뜻이다. 시각 비교는 한쪽 시각이 
 | --- | --- | --- | --- |
 | `customer_unique_id` | VARCHAR | | 실제 고객 식별자 |
 | `first_purchase_at` | TIMESTAMP | | 첫 주문 시각 |
-| `first_purchase_month` | DATE | | 첫 주문 월의 1일. 첫 구매월 코호트 |
 | `last_purchase_at` | TIMESTAMP | | 마지막 주문 시각 |
 | `purchase_date_count` | BIGINT | | 주문한 날짜 수. 같은 날 여러 주문은 하루로 센다 |
-| `order_count` | BIGINT | | 주문 수 |
-| `product_amount_sum` | DECIMAL(38,2) | | `product_amount`의 합 |
-| `order_total_amount_sum` | DECIMAL(38,2) | | `order_total_amount`의 합 |
 | `second_purchase_at` | TIMESTAMP | 있음 | 첫 주문 날짜 다음 날 이후의 첫 주문 시각. 재구매하지 않았으면 NULL |
 | `first_order_late` | BOOLEAN | 있음 | 첫 주문이 배송 예정일보다 늦게 왔는지. 첫 주문일에 주문이 여럿이면 가장 이른 주문 |
 | `first_order_review_score` | DOUBLE | 있음 | 첫 주문의 리뷰 점수 |
@@ -246,8 +242,7 @@ NULL은 비교할 값이 없다는 뜻이다. 시각 비교는 한쪽 시각이 
 | --- | --- | --- | --- |
 | `customer_unique_id` | VARCHAR | | 실제 고객 식별자 |
 | `recency_days` | BIGINT | | 마지막 주문일부터 기준일까지의 일수 |
-| `purchase_date_count` | BIGINT | | 주문한 날짜 수. 같은 날 여러 주문은 하루로 센다 |
-| `monetary` | DOUBLE | | 주문한 날 하루당 평균 상품 금액. `product_amount_sum` / `purchase_date_count` |
+| `monetary` | DOUBLE | | 주문한 날 하루당 평균 상품 금액 |
 | `r_score` | INTEGER | | 최근성 점수. 60일 이하 3, 365일 이하 2, 그보다 길면 1 |
 | `f_score` | INTEGER | | 빈도 점수. 주문한 날짜가 2일 이상이면 2, 하루면 1 |
 | `m_score` | INTEGER | | 금액 점수. 270 이상 3, 69 초과 270 미만 2, 69 이하 1 |
@@ -269,8 +264,6 @@ NULL은 비교할 값이 없다는 뜻이다. 시각 비교는 한쪽 시각이 
 | 컬럼 | 타입 | NULL | 의미 |
 | --- | --- | --- | --- |
 | `seller_id` | VARCHAR | | 판매자 식별자 |
-| `product_amount` | DECIMAL(38,2) | | 판 상품 가격의 합 |
-| `revenue_decile` | BIGINT | | 매출 십분위. 1이 매출 상위 10% |
 | `longest_streak_month_count` | BIGINT | | 판매 실적이 끊기지 않고 이어진 가장 긴 개월 수 |
 
 ### gold.dim_products

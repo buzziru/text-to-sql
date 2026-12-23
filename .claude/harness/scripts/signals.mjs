@@ -24,6 +24,7 @@ function roundsOf(es) {
 }
 // 3-6: 이 이름의 eval-start는 PR 전 검토 호출이다.
 const REVIEWER = 'pr-reviewer';
+const EVALUATOR = 'code-evaluator';
 const minutes = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 60000);
 
 const a = parseArgs(process.argv.slice(2));
@@ -65,7 +66,7 @@ if (cmd === 'pending') {
 } else if (cmd === 'rounds') {
   for (const [task, rs] of roundsOf(entries())) console.log(task + '\t' + rs.map((e) => (e.counts ? e.counts[0] + e.counts[1] : '?')).join(','));
 } else if (cmd === 'time') {
-  // 작업 시간: 그 작업의 마지막 줄 at - 마지막 pr의 start. 평가 시간: pr-reviewer가 아닌 첫 eval-start부터 마지막 round까지.
+  // 작업 시간: 그 작업의 마지막 줄 at - 마지막 pr의 start. 평가 시간: code-evaluator의 첫 eval-start부터 마지막 round까지.
   // 검토 횟수: pr-reviewer eval-start 수(3-6). 모르면 -.
   const es = entries().filter((e) => e.at);
   const rounds = roundsOf(es);
@@ -75,7 +76,7 @@ if (cmd === 'pending') {
   for (const [task, p] of prs) {
     const rs = rounds.get(task) || [];
     const mine = es.filter((e) => e.task === task);
-    const st = mine.find((e) => e.kind === 'eval-start' && e.agent !== REVIEWER);
+    const st = mine.find((e) => e.kind === 'eval-start' && e.agent === EVALUATOR);
     const reviews = mine.filter((e) => e.kind === 'eval-start' && e.agent === REVIEWER).length;
     const end = mine.reduce((m, e) => (['pr', 'eval-start', 'round'].includes(e.kind) && e.at > m ? e.at : m), '');
     const lastRound = rs.reduce((m, e) => (e.at > m ? e.at : m), '');

@@ -17,7 +17,7 @@ class ShellCall(NamedTuple):
     refused: bool
 
 
-@pytest.mark.parametrize("agent", ["code-evaluator", "pr-reviewer"])
+@pytest.mark.parametrize("agent", ["code-evaluator", "pr-reviewer", "question-reviewer"])
 @pytest.mark.parametrize("case", [
     ShellCall(f"{LOOK} src/text_to_sql/ir.py", False),
     ShellCall(f"{LOOK} ontology tests --find 'a|b(c)$'", False),

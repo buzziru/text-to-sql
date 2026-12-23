@@ -5,22 +5,100 @@ from collections.abc import Iterator
 from text_to_sql.ir import (
     IR,
     Change,
+    Dimension,
+    DimensionFilter,
     DimensionRef,
     Divide,
     EntityDimension,
+    Filter,
     Having,
+    Measure,
     MetricFilter,
     MetricRef,
     Minus,
     MovingAverage,
     RunningTotal,
     SegmentFilter,
+    TimeRangeFilter,
 )
 from text_to_sql.ir_forms import all_filters, operands
 from text_to_sql.ontology import Ontology, metric_parameters, params_problems, rule_parameters
 
+type Reference = tuple[str, str]
+
 BLANK_IN_TOTALS = (RunningTotal, MovingAverage, Change)
 SUMMABLE = {"SUM", "COUNT", "COUNT_DISTINCT"}
+
+
+def referenced_ids(ir: IR) -> set[Reference]:
+    """IR이 온톨로지에서 가리키는 id를 (종류, id) 쌍으로 모은다."""
+    refs: set[Reference] = set()
+
+    def dimension(ref: Dimension) -> None:
+        if isinstance(ref, EntityDimension):
+            refs.update({("metric", ref.metric), ("concept", ref.per)})
+            for inner in ref.filters:
+                condition(inner)
+        elif ref.id is not None:
+            refs.add(("dimension", ref.id))
+            if ref.grain is not None:
+                refs.add(("time_grain", f"{ref.id}/{ref.grain}"))
+        elif ref.elapsed is not None:
+            refs.update({("dimension", ref.elapsed.start), ("dimension", ref.elapsed.end)})
+
+    def condition(item: Filter) -> None:
+        if isinstance(item, DimensionFilter):
+            dimension(item.dimension)
+        elif isinstance(item, TimeRangeFilter):
+            refs.add(("dimension", item.dimension))
+        elif isinstance(item, SegmentFilter):
+            refs.add(("rule", item.rule))
+        elif isinstance(item, MetricFilter):
+            refs.update({("metric", item.metric), ("concept", item.per)})
+            if item.minus is not None:
+                refs.add(("metric", item.minus.metric))
+            for inner in item.filters:
+                condition(inner)
+
+    def measure(item: Measure) -> None:
+        for ref in item.split(ir.dimensions):
+            dimension(ref)
+        for inner in item.filters:
+            condition(inner)
+        if item.each is not None:
+            refs.update({("dimension", item.each.id), ("time_grain", f"{item.each.id}/{item.each.grain}")})
+
+    for metric in ir.metrics:
+        refs.add(("metric", metric.id))
+        measure(metric)
+        for calc in metric.calc:
+            if isinstance(calc, Change):
+                refs.add(("dimension", calc.time_dimension))
+            elif isinstance(calc, (Minus, Divide)):
+                refs.add(("metric", calc.metric))
+                measure(calc)
+    for ref in ir.dimensions:
+        dimension(ref)
+    for item in ir.filters:
+        condition(item)
+    for having in ir.having:
+        if isinstance(having, Having):
+            refs.add(("metric", having.metric))
+    return refs
+
+
+def missing_ids(irs: list[IR], ontology: Ontology) -> set[Reference]:
+    """IR이 가리키지만 온톨로지에 없는 id를 모은다."""
+    known = {
+        "time_grain": {
+            f"{id_}/{grain}" for id_, item in ontology.dimensions.items() for grain in item.get("time_grains", [])
+        },
+        "metric": ontology.metrics.keys(),
+        "dimension": ontology.dimensions.keys(),
+        "rule": ontology.rules.keys(),
+        "concept": ontology.concepts.keys(),
+    }
+    return {(kind, name) for ir in irs for kind, name in referenced_ids(ir) if name not in known[kind]}
 
 
 def ir_params_problems(ir: IR, ontology: Ontology) -> Iterator[str]:

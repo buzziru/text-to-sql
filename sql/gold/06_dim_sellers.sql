@@ -6,7 +6,6 @@ WITH params AS (
 seller_items AS (
     SELECT
         i.seller_id,
-        i.price,
         p.start_date,
         DATE_TRUNC('month', f.order_purchase_timestamp)::DATE AS order_month
     FROM gold.fact_orders f
@@ -32,27 +31,13 @@ streaks AS (
         FROM seller_items
     )
     GROUP BY seller_id, streak_id
-),
-
-sellers AS (
-    SELECT
-        seller_id,
-        SUM(price) AS product_amount
-    FROM seller_items
-    GROUP BY seller_id
 )
 
 SELECT
-    s.seller_id,
-    s.product_amount,
-    NTILE(10) OVER (ORDER BY s.product_amount DESC, s.seller_id) AS revenue_decile,
-    MAX(t.month_count) AS longest_streak_month_count
-FROM sellers s
-
-INNER JOIN streaks t
-    ON s.seller_id = t.seller_id
-
-GROUP BY s.seller_id, s.product_amount;
+    seller_id,
+    MAX(month_count) AS longest_streak_month_count
+FROM streaks
+GROUP BY seller_id;
 
 ALTER TABLE gold.dim_sellers
 ADD PRIMARY KEY (seller_id);

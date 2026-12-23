@@ -61,7 +61,7 @@ class FanOut(NamedTuple):
 
 @pytest.mark.parametrize("case", [
     FanOut("payment_amount", "product_category", (ITEM,)),
-    FanOut("payment_amount", "seller_revenue_decile", (ITEM,)),
+    FanOut("payment_amount", "seller_longest_streak", (ITEM,)),
 ])
 def test_additive_metric_is_rejected_on_fan_out(case: FanOut) -> None:
     expected = Rejection(case.metric, {case.dimension: case.fan_outs})
@@ -110,7 +110,7 @@ def test_filter_without_fan_out_applies_to_joined_row() -> None:
     assert not result.exists_filters
 
 
-@pytest.mark.parametrize("dimension", ["product_category", "seller_revenue_decile"])
+@pytest.mark.parametrize("dimension", ["product_category", "seller_longest_streak"])
 def test_filter_shares_row_with_dimension_on_same_fan_out(dimension: str) -> None:
     condition = equals("product_category")
     result = plan("order_count", [dimension], [condition])
@@ -120,7 +120,7 @@ def test_filter_shares_row_with_dimension_on_same_fan_out(dimension: str) -> Non
 
 
 def test_filters_on_same_fan_out_share_one_exists() -> None:
-    conditions = [equals("product_category"), equals("seller_revenue_decile", 1)]
+    conditions = [equals("product_category"), equals("seller_longest_streak", 1)]
     (group,) = plan("order_count", filters=conditions).exists_filters
     assert group.filters == conditions
     assert relationships(group.joins).count(ITEM) == 1
@@ -150,7 +150,7 @@ def test_lone_negative_filter_on_fan_out_means_no_matching_row(case: NegativeFil
 
 
 def test_negative_filter_applies_to_the_row_shared_with_another_filter() -> None:
-    conditions = [category(Op.NE, "x"), equals("seller_revenue_decile", 1)]
+    conditions = [category(Op.NE, "x"), equals("seller_longest_streak", 1)]
     (group,) = plan("order_count", filters=conditions).exists_filters
     assert not group.negated
     assert group.filters == conditions
@@ -164,7 +164,7 @@ def test_negative_filters_on_same_fan_out_each_exclude_every_row() -> None:
 
 
 def test_negative_filters_beside_a_positive_filter_share_its_row() -> None:
-    conditions = [category(Op.NE, "x"), category(Op.NE, "y"), equals("seller_revenue_decile", 1)]
+    conditions = [category(Op.NE, "x"), category(Op.NE, "y"), equals("seller_longest_streak", 1)]
     (group,) = plan("order_count", filters=conditions).exists_filters
     assert not group.negated
     assert group.filters == conditions
@@ -292,7 +292,7 @@ def test_time_range_filter_reaches_dimension_source() -> None:
 
 
 def test_base_metrics_splits_ratio() -> None:
-    assert base_metrics("freight_per_order", ONTOLOGY) == ["freight_amount", "order_count"]
+    assert base_metrics("average_order_value", ONTOLOGY) == ["product_revenue", "order_count"]
     assert base_metrics("order_count", ONTOLOGY) == ["order_count"]
 
 

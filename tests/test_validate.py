@@ -174,7 +174,7 @@ MONTHS_SINCE_FIRST = Elapsed(start="first_purchase_date", end="purchase_date", u
 ALONG = [
     Along("시간 차원, grain 있음", DimensionRef(id="purchase_date", grain=Grain.MONTH), True),
     Along("시간 차원, grain 없음", DimensionRef(id="purchase_date"), True),
-    Along("수치 차원", DimensionRef(id="seller_revenue_decile"), True),
+    Along("수치 차원", DimensionRef(id="seller_longest_streak"), True),
     Along("구간으로 묶은 수치 차원", DimensionRef(id="recency_days", bins=[100, 500]), True),
     Along("elapsed", DimensionRef(elapsed=MONTHS_SINCE_FIRST, name="months"), True),
     Along("개체의 등급", EntityDimension(metric="order_count", per="customer", ntile=4, name="grade"), True),
