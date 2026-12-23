@@ -39,7 +39,7 @@ select = ["E", "F", "I", "B", "ANN", "PT011"]
 raises-extend-require-match-for = ["pydantic.ValidationError"]
 
 [tool.ruff.lint.isort]
-known-first-party = ["text_to_sql", "look", "read_limit", "review_diffs", "stale_terms", "test_handoff"]
+known-first-party = ["text_to_sql", "look", "lookup_total", "read_limit", "review_diffs", "stale_terms", "test_handoff"]
 
 [tool.pytest.ini_options]
 pythonpath = [".claude/hooks", ".claude/harness"]
