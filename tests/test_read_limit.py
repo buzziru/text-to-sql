@@ -3,7 +3,7 @@ import os
 import subprocess
 import sys
 from pathlib import Path
-from typing import NamedTuple
+from typing import Any, NamedTuple
 
 import pytest
 
@@ -20,6 +20,19 @@ def state(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
 def refused(folder: Path, name: str, offset: int, limit: int, session: str = "s1") -> bool:
     given = {"file_path": str(folder / name), "offset": offset, "limit": limit}
     return read_limit.refusal({"session_id": session, "cwd": str(folder), "tool_input": given}, 100) is not None
+
+
+def start_hook(event: dict[str, Any], temp: Path) -> subprocess.Popen[bytes]:
+    hook = subprocess.Popen(
+        [sys.executable, read_limit.__file__],
+        stdin=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+        env={**os.environ, "TMPDIR": str(temp), "TEMP": str(temp), "TMP": str(temp)},
+    )
+    assert hook.stdin is not None
+    hook.stdin.write(json.dumps(event).encode())
+    hook.stdin.close()
+    return hook
 
 
 class Declaration(NamedTuple):
@@ -87,16 +100,26 @@ def test_compaction_clears_only_its_own_session(tmp_path: Path) -> None:
     [matcher] = [entry["matcher"] for entry in hooks for h in entry["hooks"] if "read_limit" in h["command"]]
     assert matcher == "compact"
     folder = tmp_path / "claude-read-limit"
-    folder.mkdir()
     for session in ("s1", "s2"):
-        (folder / f"{session}.jsonl").write_text("", encoding="utf-8")
-    subprocess.run(
-        [sys.executable, read_limit.__file__],
-        input=json.dumps({"hook_event_name": "SessionStart", "session_id": "s1"}).encode(),
-        env={**os.environ, "TMPDIR": str(tmp_path), "TEMP": str(tmp_path), "TMP": str(tmp_path)},
-        check=True,
-    )
-    assert [path.name for path in folder.iterdir()] == ["s2.jsonl"]
+        (folder / session).mkdir(parents=True)
+        (folder / session / "a.json").write_text("[]", encoding="utf-8")
+    hook = start_hook({"hook_event_name": "SessionStart", "session_id": "s1"}, tmp_path)
+    assert hook.wait() == 0
+    assert [path.name for path in folder.iterdir()] == ["s2"]
+
+
+def test_parallel_reads_are_all_recorded(tmp_path: Path) -> None:
+    limit = json.loads(read_limit.SETTINGS.read_text(encoding="utf-8"))["bashOutputMaxChars"]
+    big = tmp_path / "big.md"
+    big.write_text(("가" * (limit // 8 - 1) + "\n") * 9, encoding="utf-8")
+
+    def read(line: int) -> subprocess.Popen[bytes]:
+        given = {"file_path": str(big), "offset": line, "limit": 1}
+        event = {"hook_event_name": "PreToolUse", "session_id": "s1", "cwd": str(tmp_path), "tool_input": given}
+        return start_hook(event, tmp_path)
+
+    assert [hook.wait() for hook in [read(line) for line in range(1, 9)]] == [0] * 8
+    assert read(9).wait() == 2
 
 
 def test_limit_is_set_for_shell_and_read() -> None:
