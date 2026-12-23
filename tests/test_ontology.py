@@ -456,6 +456,18 @@ def test_average_delay_days_matches_silver_order_dates(con: duckdb.DuckDBPyConne
     assert metric_value(con, "average_delay_days") == pytest.approx(statistics.mean(d for d in delays if d > 0))
 
 
+def test_average_delivery_days_matches_silver_order_dates(con: duckdb.DuckDBPyConnection) -> None:
+    rows = con.execute(
+        "SELECT order_status, order_purchase_timestamp, order_delivered_customer_date FROM silver.orders"
+    ).fetchall()
+    days = [
+        (delivered.date() - purchased.date()).days
+        for status, purchased, delivered in rows
+        if status == "delivered" and delivered is not None
+    ]
+    assert metric_value(con, "average_delivery_days") == pytest.approx(statistics.mean(days))
+
+
 def population(item: Item, key: str | list[str]) -> str:
     return filtered(f"DISTINCT {key}", item)
 
