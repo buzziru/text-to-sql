@@ -175,6 +175,22 @@ BED = dimension_filter(CATEGORY, "=", "bed_bath_table")
 TOYS = dimension_filter(CATEGORY, "=", "toys")
 HAS_ITEM = {"kind": "metric", "metric": "order_item_count", "per": "order", "op": ">=", "value": 1}
 HAS_ORDER = {"kind": "metric", "metric": "order_count", "per": "customer", "op": ">=", "value": 1}
+CANCELED = dimension_filter({"id": "order_status"}, "=", "canceled")
+SP = dimension_filter(STATE, "=", "SP")
+RJ = dimension_filter(STATE, "=", "RJ")
+ALL_ORDERS = {"id": "order_count", "orders": "all"}
+
+
+def divide(metric: str, **fields: str | list[Item] | dict[str, None]) -> Item:
+    return {"type": "divide", "metric": metric} | fields
+
+
+def minus(metric: str, **fields: str | list[Item] | dict[str, None]) -> Item:
+    return {"type": "minus", "metric": metric} | fields
+
+
+ORDERS_DIFFER = "나누어질 지표와 나눌 지표의 orders가 다르다"
+ONLY_DIVISOR = "나눌 지표에만 조건을 건 차원이 있다"
 
 
 class Invalid(NamedTuple):
@@ -590,6 +606,35 @@ INVALID = {
     "개체별 집계 차원 안에서 어긋난다": Invalid(
         "한 행이 함께 만족할 수 없는 조건이다",
         {"metrics": METRIC, "dimensions": [SELLERS | {"filters": [BED, TOYS]}]}),
+    "나누어질 지표만 모든 주문을 센다": Invalid(
+        ORDERS_DIFFER, {"metrics": [ALL_ORDERS | {"calc": [divide("customer_count")]}]}),
+    "나눌 지표만 모든 주문을 센다": Invalid(
+        ORDERS_DIFFER, {"metrics": [{"id": "order_count", "calc": [divide("order_count", orders="all")]}]}),
+    "divide 뒤에 뺄 지표만 배송 완료 주문을 센다": Invalid(
+        ORDERS_DIFFER,
+        {"metrics": [ALL_ORDERS | {"calc": [
+            divide("customer_count", orders="all"), minus("order_item_count")]}]}),
+    "divide 뒤에 뺄 지표만 모든 주문을 센다": Invalid(
+        ORDERS_DIFFER,
+        {"metrics": [{"id": "order_count", "calc": [
+            divide("customer_count"), minus("order_item_count", orders="all")]}]}),
+    "나눌 지표에만 차원 조건을 건다": Invalid(
+        f"{ONLY_DIVISOR}: ['customer_state']",
+        {"metrics": [{"id": "product_revenue", "calc": [divide("product_revenue", filters=[SP])]}]}),
+    "나눌 지표에만 시간 범위를 건다": Invalid(
+        f"{ONLY_DIVISOR}: ['purchase_date']",
+        {"metrics": [{"id": "order_count", "calc": [divide("customer_count", filters=[YEARS])]}]}),
+    "나눌 지표에만 주문 상태를 건다": Invalid(
+        f"{ONLY_DIVISOR}: ['order_status']",
+        {"metrics": [ALL_ORDERS | {"calc": [divide("order_count", orders="all", filters=[CANCELED])]}]}),
+    "나눌 지표에만 조건을 건 차원과 다른 차원으로 나눈다": Invalid(
+        f"{ONLY_DIVISOR}: ['customer_state']",
+        {"metrics": [{"id": "product_revenue", "calc": [divide("product_revenue", filters=[SP])]}],
+         "dimensions": [MONTH]}),
+    "divide 뒤에 뺄 지표에는 나눌 지표의 차원 조건이 없다": Invalid(
+        f"{ONLY_DIVISOR}: ['customer_state']",
+        {"metrics": [{"id": "order_count", "filters": [SP], "calc": [
+            divide("customer_count", filters=[SP]), minus("order_item_count")]}]}),
 }
 
 
@@ -719,6 +764,25 @@ VALID: dict[str, Item] = {
         "dimensions": [STATE], "filters": [YEARS],
         "having": [{"column": f"with_{part}", "op": ">", "value": 0}
                    for part in ("calc", "filters", "split_by", "each")]},
+    "모든 주문 가운데 취소한 주문의 비율": {
+        "metrics": [ALL_ORDERS | {"filters": [CANCELED], "calc": [divide("order_count", orders="all")]}]},
+    "모든 주문에서 배송 완료 주문을 뺀다": {
+        "metrics": [ALL_ORDERS | {"calc": [minus("order_count")]}]},
+    "모든 주문의 비율끼리 뺀다": {
+        "metrics": [ALL_ORDERS | {"filters": [CANCELED], "calc": [
+            divide("order_count", orders="all"),
+            minus("order_count", orders="all", filters=[dimension_filter({"id": "order_status"}, "=", "shipped")])]}]},
+    "나누어질 지표와 나눌 지표가 같은 차원의 다른 값을 본다": {
+        "metrics": [{"id": "product_revenue", "filters": [RJ], "calc": [divide("product_revenue", filters=[SP])]}]},
+    "나누어질 지표와 나눌 지표가 다른 기간을 본다": {
+        "metrics": [{"id": "order_count", "filters": [NEXT_YEAR], "calc": [divide("order_count", filters=[YEARS])]}]},
+    "주마다 SP 매출의 몇 배인지": {
+        "metrics": [{"id": "product_revenue", "calc": [
+            divide("product_revenue", filters=[SP], split_by={"customer_state": None})]}],
+        "dimensions": [STATE]},
+    "divide 뒤에 뺄 지표에도 나눌 지표의 차원 조건을 건다": {
+        "metrics": [{"id": "order_count", "filters": [SP], "calc": [
+            divide("customer_count", filters=[SP]), minus("order_item_count", filters=[SP])]}]},
 }
 
 

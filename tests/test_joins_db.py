@@ -1,5 +1,6 @@
 from collections.abc import Callable, Iterable, Iterator
 from dataclasses import replace
+from typing import NamedTuple
 
 import duckdb
 import pytest
@@ -191,11 +192,11 @@ def exists_sql(
 def planned_keys(metric: str, filters: Iterable[Filter], key: str, orders: OrderScope = "delivered") -> str:
     plan = plan_joins(metric, [], filters, ONTOLOGY, params=SAMPLE_PARAMS, orders=orders)
     assert isinstance(plan, JoinPlan)
-    assert plan.exists_filters
+    assert orders == "all" or plan.exists_filters
     clause, aliases = aliased_from(plan)
     conditions = [condition_sql(item, aliases, ONTOLOGY) for item in plan.row_filters]
     conditions += [exists_sql(exists, aliases, ONTOLOGY) for exists in plan.exists_filters]
-    return f"SELECT DISTINCT t0.{key} FROM {clause} WHERE {' AND '.join(conditions)}"
+    return f"SELECT DISTINCT t0.{key} FROM {clause} WHERE {' AND '.join(['TRUE', *conditions])}"
 
 
 def planned_orders(*filters: Filter) -> str:
@@ -342,3 +343,34 @@ def test_customer_metric_plan_reaches_only_delivered_order_values(
     planned = planned_customer_values(plan, dimension, ONTOLOGY)
     assert row_count(f"({planned} EXCEPT {expected})") == 0
     assert row_count(f"({expected} EXCEPT {planned})") == 0
+
+
+ORDERS = "SELECT order_id FROM silver.orders"
+
+
+class ReleasedOrders(NamedTuple):
+    filters: list[Filter]
+    expected: str
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        pytest.param(ReleasedOrders([], ORDERS), id="조건 없음"),
+        pytest.param(
+            ReleasedOrders([where("order_status", Op.EQ, "canceled")], f"{ORDERS} WHERE order_status = 'canceled'"),
+            id="취소 상태",
+        ),
+        pytest.param(
+            ReleasedOrders(
+                [where("product_category", Op.EQ, "office_furniture")],
+                f"{ORDERS} INTERSECT {orders_with_item("category = 'office_furniture'")}",
+            ),
+            id="상품 카테고리",
+        ),
+    ],
+)
+def test_released_order_count_covers_orders_of_every_status(row_count: RowCount, case: ReleasedOrders) -> None:
+    assert row_count(f"(({case.expected}) EXCEPT ({DELIVERED_ORDERS}))") > 0
+    planned = planned_keys("order_count", case.filters, "order_id", orders="all")
+    assert_same_rows(row_count, planned, case.expected)

@@ -9,6 +9,7 @@ from text_to_sql.ir import (
     Calc,
     Change,
     Dimension,
+    DimensionFilter,
     DimensionRef,
     Divide,
     Each,
@@ -21,6 +22,7 @@ from text_to_sql.ir import (
     Minus,
     MovingAverage,
     Op,
+    OrderScope,
     Params,
     PeriodUnit,
     RunningTotal,
@@ -29,7 +31,7 @@ from text_to_sql.ir import (
     TimeRangeFilter,
 )
 from text_to_sql.ontology import load_ontology
-from text_to_sql.validate import ir_calc_problems, ir_params_problems
+from text_to_sql.validate import ir_calc_problems, ir_order_problems, ir_params_problems
 
 ONTOLOGY = load_ontology()
 
@@ -255,3 +257,147 @@ def test_shown_totals_need_addable_metrics(case: Shown) -> None:
     else:
         assert len(problems) == 1, problems
         assert case.rejected in problems[0] and "shown" in problems[0] and "누적" not in problems[0]
+
+
+ORDER_STATUS = DimensionRef(id="order_status")
+CANCELED = DimensionFilter(kind="dimension", dimension=ORDER_STATUS, op=Op.EQ, value="canceled")
+DELIVERED = DimensionFilter(kind="dimension", dimension=ORDER_STATUS, op=Op.EQ, value="delivered")
+ALL_ORDERS = MetricRef(id="order_count", orders="all")
+BY_STATE = DimensionRef(id="customer_state")
+
+
+def released_result(metric: str, orders: OrderScope) -> IR:
+    return IR(metrics=[MetricRef(id=metric, orders=orders)])
+
+
+def released_minus(metric: str, orders: OrderScope) -> IR:
+    calc = Minus(type="minus", metric=metric, orders=orders)
+    return IR(metrics=[MetricRef(id="order_count", orders="all", calc=[calc])])
+
+
+def released_divide(metric: str, orders: OrderScope) -> IR:
+    calc = Divide(type="divide", metric=metric, orders=orders)
+    return IR(metrics=[MetricRef(id="order_count", orders=orders, calc=[calc])])
+
+
+def released_having(metric: str, orders: OrderScope) -> IR:
+    condition = Having(metric=metric, orders=orders, op=Op.GT, value=0)
+    return IR(metrics=[ALL_ORDERS], dimensions=[BY_STATE], having=[condition])
+
+
+def released_metric_filter(metric: str, orders: OrderScope) -> IR:
+    condition = MetricFilter(kind="metric", metric=metric, orders=orders, per="customer", op=Op.GTE, value=1)
+    return IR(metrics=[ALL_ORDERS], filters=[condition])
+
+
+def released_metric_filter_minus(metric: str, orders: OrderScope) -> IR:
+    condition = MetricFilter(
+        kind="metric", metric="order_item_count", orders=orders, minus=Subtrahend(metric=metric),
+        per="customer", op=Op.GTE, value=1,
+    )
+    return IR(metrics=[ALL_ORDERS], filters=[condition])
+
+
+def released_entity_dimension(metric: str, orders: OrderScope) -> IR:
+    dimension = EntityDimension(metric=metric, orders=orders, per="customer", name="group")
+    return IR(metrics=[ALL_ORDERS], dimensions=[dimension])
+
+
+@pytest.mark.parametrize("metric", [
+    "repeat_customer_count", "late_order_count", "median_days_to_second_purchase", "repeat_customer_rate",
+])
+@pytest.mark.parametrize("build", [
+    released_result, released_minus, released_divide, released_having, released_metric_filter,
+    released_metric_filter_minus, released_entity_dimension,
+])
+def test_only_order_metrics_release_delivered_in_every_place(
+    build: Callable[[str, OrderScope], IR], metric: str
+) -> None:
+    problems = list(ir_order_problems(build(metric, "all"), ONTOLOGY))
+    assert len(problems) == 1, problems
+    assert list(ir_order_problems(build(metric, "delivered"), ONTOLOGY)) == []
+    for releasable in ("customer_count", "average_order_value"):
+        assert list(ir_order_problems(build(releasable, "all"), ONTOLOGY)) == []
+
+
+def status_in_result(orders: OrderScope, status: DimensionFilter) -> IR:
+    return IR(metrics=[MetricRef(id="customer_count", orders=orders, filters=[status])])
+
+
+def status_in_ir(orders: OrderScope, status: DimensionFilter) -> IR:
+    return IR(metrics=[MetricRef(id="customer_count", orders=orders)], filters=[status])
+
+
+def status_in_minus(orders: OrderScope, status: DimensionFilter) -> IR:
+    calc = Minus(type="minus", metric="customer_count", orders=orders, filters=[status])
+    return IR(metrics=[MetricRef(id="order_count", orders="all", calc=[calc])])
+
+
+def status_around_having(orders: OrderScope, status: DimensionFilter) -> IR:
+    condition = Having(metric="customer_count", orders=orders, op=Op.GT, value=0)
+    return IR(metrics=[ALL_ORDERS], dimensions=[BY_STATE], filters=[status], having=[condition])
+
+
+def status_in_metric_filter(orders: OrderScope, status: DimensionFilter) -> IR:
+    condition = MetricFilter(
+        kind="metric", metric="order_count", orders=orders, per="customer", op=Op.GTE, value=1, filters=[status],
+    )
+    return IR(metrics=[MetricRef(id="customer_count")], filters=[condition])
+
+
+def status_in_entity_dimension(orders: OrderScope, status: DimensionFilter) -> IR:
+    dimension = EntityDimension(metric="order_count", orders=orders, per="customer", filters=[status], name="group")
+    return IR(metrics=[MetricRef(id="customer_count")], dimensions=[dimension])
+
+
+@pytest.mark.parametrize("build", [
+    status_in_result, status_in_ir, status_in_minus, status_around_having, status_in_metric_filter,
+    status_in_entity_dimension,
+])
+def test_other_status_filter_needs_all_orders_in_every_place(
+    build: Callable[[OrderScope, DimensionFilter], IR]
+) -> None:
+    problems = list(ir_order_problems(build("delivered", CANCELED), ONTOLOGY))
+    assert len(problems) == 1, problems
+    assert list(ir_order_problems(build("all", CANCELED), ONTOLOGY)) == []
+    assert list(ir_order_problems(build("delivered", DELIVERED), ONTOLOGY)) == []
+
+
+def split_result(orders: OrderScope) -> IR:
+    return IR(metrics=[MetricRef(id="order_count", orders=orders)], dimensions=[ORDER_STATUS])
+
+
+def split_by_result(orders: OrderScope) -> IR:
+    moved = MetricRef(id="order_count", name="moved", orders=orders, split_by={"customer_state": "order_status"})
+    return IR(metrics=[ALL_ORDERS, moved], dimensions=[BY_STATE])
+
+
+def split_minus(orders: OrderScope) -> IR:
+    calc = Minus(type="minus", metric="customer_count", orders=orders)
+    return IR(metrics=[MetricRef(id="order_count", orders="all", calc=[calc])], dimensions=[ORDER_STATUS])
+
+
+def split_by_divide(orders: OrderScope) -> IR:
+    calc = Divide(type="divide", metric="customer_count", orders=orders, split_by={"customer_state": "order_status"})
+    return IR(metrics=[MetricRef(id="order_count", orders=orders, calc=[calc])], dimensions=[BY_STATE])
+
+
+def split_having(orders: OrderScope) -> IR:
+    condition = Having(metric="customer_count", orders=orders, op=Op.GT, value=0)
+    return IR(metrics=[ALL_ORDERS], dimensions=[ORDER_STATUS], having=[condition])
+
+
+@pytest.mark.parametrize("build", [split_result, split_by_result, split_minus, split_by_divide, split_having])
+def test_splitting_by_status_needs_all_orders_in_every_place(build: Callable[[OrderScope], IR]) -> None:
+    problems = list(ir_order_problems(build("delivered"), ONTOLOGY))
+    assert len(problems) == 1, problems
+    assert list(ir_order_problems(build("all"), ONTOLOGY)) == []
+
+
+def test_status_outside_entity_aggregates_does_not_reach_them() -> None:
+    condition = MetricFilter(kind="metric", metric="order_count", per="customer", op=Op.GTE, value=1)
+    dimension = EntityDimension(metric="order_count", per="customer", name="group")
+    by_status = IR(metrics=[ALL_ORDERS], dimensions=[ORDER_STATUS, dimension], filters=[condition])
+    canceled = IR(metrics=[ALL_ORDERS], dimensions=[dimension], filters=[condition, CANCELED])
+    for ir in (by_status, canceled):
+        assert list(ir_order_problems(ir, ONTOLOGY)) == []
