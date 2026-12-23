@@ -236,7 +236,7 @@ def test_metrics_on_all_orders_count_valid_orders_by_default() -> None:
     missing = [
         id_ for id_, item in METRICS.items()
         if item["aggregation"] != "RATIO"
-        and item["source"]["table"].startswith("gold.fact_order")
+        and item["source"]["table"] != "gold.dim_customers"
         and {"rule": "valid_order"} not in item["default_filters"]
     ]
     assert missing == []
