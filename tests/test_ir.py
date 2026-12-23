@@ -9,40 +9,19 @@ from pydantic import ValidationError
 
 from text_to_sql.ir import (
     IR,
-    Change,
-    Dimension,
-    DimensionFilter,
-    Divide,
-    EntityDimension,
-    Filter,
-    Having,
-    Measure,
-    MetricFilter,
-    Minus,
     Scalar,
-    SegmentFilter,
-    TimeRangeFilter,
 )
 from text_to_sql.ir_forms import BASIC, ir_forms
 from text_to_sql.ontology import load_ontology
+from text_to_sql.validate import Reference, missing_ids, referenced_ids
 
 type Item = dict[str, Any]
-type Reference = tuple[str, str]
 
 ROOT = Path(__file__).resolve().parent.parent
 QUESTIONS = ROOT / "docs" / "ir_questions.md"
 
 
 LOADED = load_ontology()
-KNOWN = {
-    "time_grain": {
-        f"{id_}/{grain}" for id_, item in LOADED.dimensions.items() for grain in item.get("time_grains", [])
-    },
-    "metric": LOADED.metrics.keys(),
-    "dimension": LOADED.dimensions.keys(),
-    "rule": LOADED.rules.keys(),
-    "concept": LOADED.concepts.keys(),
-}
 
 
 def load_examples() -> list[Item]:
@@ -52,63 +31,6 @@ def load_examples() -> list[Item]:
 
 
 EXAMPLES = load_examples()
-
-
-def referenced_ids(ir: IR) -> set[Reference]:
-    """IR이 온톨로지에서 가리키는 id를 (종류, id) 쌍으로 모은다."""
-    refs: set[Reference] = set()
-
-    def dimension(ref: Dimension) -> None:
-        if isinstance(ref, EntityDimension):
-            refs.update({("metric", ref.metric), ("concept", ref.per)})
-            for inner in ref.filters:
-                condition(inner)
-        elif ref.id is not None:
-            refs.add(("dimension", ref.id))
-            if ref.grain is not None:
-                refs.add(("time_grain", f"{ref.id}/{ref.grain}"))
-        elif ref.elapsed is not None:
-            refs.update({("dimension", ref.elapsed.start), ("dimension", ref.elapsed.end)})
-
-    def condition(item: Filter) -> None:
-        if isinstance(item, DimensionFilter):
-            dimension(item.dimension)
-        elif isinstance(item, TimeRangeFilter):
-            refs.add(("dimension", item.dimension))
-        elif isinstance(item, SegmentFilter):
-            refs.add(("rule", item.rule))
-        elif isinstance(item, MetricFilter):
-            refs.update({("metric", item.metric), ("concept", item.per)})
-            if item.minus is not None:
-                refs.add(("metric", item.minus.metric))
-            for inner in item.filters:
-                condition(inner)
-
-    def measure(item: Measure) -> None:
-        for ref in item.split(ir.dimensions):
-            dimension(ref)
-        for inner in item.filters:
-            condition(inner)
-        if item.each is not None:
-            refs.update({("dimension", item.each.id), ("time_grain", f"{item.each.id}/{item.each.grain}")})
-
-    for metric in ir.metrics:
-        refs.add(("metric", metric.id))
-        measure(metric)
-        for calc in metric.calc:
-            if isinstance(calc, Change):
-                refs.add(("dimension", calc.time_dimension))
-            elif isinstance(calc, (Minus, Divide)):
-                refs.add(("metric", calc.metric))
-                measure(calc)
-    for ref in ir.dimensions:
-        dimension(ref)
-    for item in ir.filters:
-        condition(item)
-    for having in ir.having:
-        if isinstance(having, Having):
-            refs.add(("metric", having.metric))
-    return refs
 
 
 def month_end_ranges(node: object) -> list[str]:
@@ -152,13 +74,8 @@ def parse_needs(needs: list[str]) -> set[Reference]:
     return {(kind, name) for kind, _, name in pairs}
 
 
-def missing_ids(irs: list[IR]) -> set[Reference]:
-    refs = {ref for ir in irs for ref in referenced_ids(ir)}
-    return {(kind, name) for kind, name in refs if name not in KNOWN[kind]}
-
-
 def needs_mismatch(irs: list[IR], needs: list[str]) -> dict[str, set[Reference]]:
-    missing, listed = missing_ids(irs), parse_needs(needs)
+    missing, listed = missing_ids(irs, LOADED), parse_needs(needs)
     return {"needs에 없다": missing - listed, "needs에만 있다": listed - missing}
 
 

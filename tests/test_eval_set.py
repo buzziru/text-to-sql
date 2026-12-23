@@ -9,14 +9,14 @@ from typing import Any, NamedTuple
 import duckdb
 import pytest
 from pydantic import BaseModel, create_model
-from test_ir import NO_MISMATCH, listed_forms, missing_ids, month_end_ranges, needs_mismatch
+from test_ir import NO_MISMATCH, listed_forms, month_end_ranges, needs_mismatch
 from test_ontology import METRICS, metric_sql
 
 from text_to_sql.config import DB_PATH
 from text_to_sql.ir import IR, DimensionRef, MetricRef, Op, Share
 from text_to_sql.ir_forms import ir_forms
 from text_to_sql.ontology import load_ontology
-from text_to_sql.validate import ir_calc_problems, ir_params_problems
+from text_to_sql.validate import ir_calc_problems, ir_params_problems, missing_ids
 
 type Item = dict[str, Any]
 type Rows = list[tuple[Any, ...]]
@@ -400,6 +400,6 @@ def test_gold_ranges_end_on_next_day(pair: Pair) -> None:
 @pytest.mark.parametrize("pair", PAIRS, ids=[f"{p.id}-{p.position}" for p in PAIRS])
 def test_gold_ir_fits_ontology(pair: Pair) -> None:
     ir = IR.model_validate(pair.ir)
-    if missing_ids([ir]):
+    if missing_ids([ir], ONTOLOGY):
         pytest.skip("온톨로지에 없는 id를 쓴다")
     assert [*ir_params_problems(ir, ONTOLOGY), *ir_calc_problems(ir, ONTOLOGY)] == []
