@@ -466,7 +466,7 @@ N05의 `after_month`가 경과 기간 차원이다.
 ### Q32 주문부터 배송 완료까지 10일 넘게 걸린 주문은 몇 건인가?
 
 ```json
-{"id": "Q32", "needs": ["dimension:delivered_date"], "ir": {
+{"id": "Q32", "needs": [], "ir": {
   "metrics": [{"id": "order_count"}],
   "filters": [{"kind": "dimension", "dimension": {"elapsed": {"start": "purchase_date", "end": "delivered_date", "unit": "day"}}, "op": ">", "value": 10}]
 }}
@@ -1054,14 +1054,14 @@ Q29는 관측 기간과 관계없이 재구매한 고객 수를 세므로 Q29의
 "받은 기록이 없다"는 그날까지 받은 건수가 0이라는 개체별 지표 조건으로 적는다. 받은 날이 없는 주문과 그 뒤에 받은 주문이 모두 든다. 30일이 지났다는 조건은 넘긴 날의 범위로 바꿔 적는다.
 
 ```json
-{"id": "Q75", "needs": ["dimension:order", "dimension:handover_date", "time_grain:handover_date/day", "dimension:delivered_date", "dimension:order_status", "metric:placed_order_count"], "ir": {
-  "metrics": [{"id": "placed_order_count"}],
-  "dimensions": [{"id": "order"}, {"id": "handover_date", "grain": "day"}],
+{"id": "Q75", "needs": ["dimension:order"], "ir": {
+  "metrics": [{"id": "order_count"}],
+  "dimensions": [{"id": "order"}, {"id": "carrier_date", "grain": "day"}],
   "filters": [
-    {"kind": "time_range", "dimension": "handover_date", "end": "2018-08-02"},
-    {"kind": "metric", "metric": "placed_order_count", "per": "order", "op": "=", "value": 0, "filters": [{"kind": "time_range", "dimension": "delivered_date", "end": "2018-09-01"}]},
+    {"kind": "time_range", "dimension": "carrier_date", "end": "2018-08-02"},
+    {"kind": "metric", "metric": "order_count", "per": "order", "op": "=", "value": 0, "filters": [{"kind": "time_range", "dimension": "delivered_date", "end": "2018-09-01"}]},
     {"kind": "dimension", "dimension": {"id": "order_status"}, "op": "!=", "value": "canceled"}
   ],
-  "order_by": [{"by": "handover_date"}]
+  "order_by": [{"by": "carrier_date"}]
 }}
 ```

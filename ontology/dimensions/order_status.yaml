@@ -1,0 +1,15 @@
+id: order_status
+
+name: Order Status
+
+aliases:
+  - 주문 상태별
+
+description: >
+  주문이 지금 어느 단계에 있는지다. 지표는 배송 완료 주문만 세므로, 상태로 나누거나 거르려면 배송 완료 조건을 풀어야 한다.
+
+source:
+  concept: order
+  attribute: order_status
+
+data_type: string

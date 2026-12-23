@@ -1,0 +1,22 @@
+id: estimated_date
+
+name: Estimated Date
+
+aliases:
+  - {text: 예정일, grain: day}
+  - {text: 예정 월, grain: month}
+
+description: >
+  주문할 때 고객에게 안내한 도착 예정일이다. 실제로 받은 날이 아니다.
+
+source:
+  concept: order
+  attribute: estimated_delivery_date
+
+data_type: timestamp
+
+time_grains:
+  - day
+  - month
+  - quarter
+  - year

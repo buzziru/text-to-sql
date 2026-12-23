@@ -1,0 +1,25 @@
+id: approved_date
+
+name: Approved Date
+
+aliases:
+  - 승인 시점
+  - {text: 승인일, grain: day}
+  - {text: 승인 월, grain: month}
+
+description: >
+  결제가 승인된 날이다. 승인 기록이 없는 주문은 값이 없다.
+
+source:
+  concept: order
+  attribute: approved_at
+
+data_type: timestamp
+
+null_label: 승인 기록 없음
+
+time_grains:
+  - day
+  - month
+  - quarter
+  - year

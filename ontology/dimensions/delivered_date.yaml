@@ -1,0 +1,25 @@
+id: delivered_date
+
+name: Delivered Date
+
+aliases:
+  - 수령 시점
+  - {text: 수령일, grain: day}
+  - {text: 수령 월, grain: month}
+
+description: >
+  고객이 상품을 받은 날이다. 받은 기록이 없는 주문은 값이 없다.
+
+source:
+  concept: order
+  attribute: delivered_customer_date
+
+data_type: timestamp
+
+null_label: 수령 기록 없음
+
+time_grains:
+  - day
+  - month
+  - quarter
+  - year
