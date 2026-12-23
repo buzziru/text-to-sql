@@ -1,5 +1,6 @@
 import json
 import re
+from datetime import date, timedelta
 from pathlib import Path
 from typing import Any, NamedTuple
 
@@ -91,6 +92,34 @@ def referenced_ids(ir: IR) -> set[Reference]:
         if isinstance(having, Having):
             refs.add(("metric", having.metric))
     return refs
+
+
+def month_end_ranges(node: object) -> list[str]:
+    """`end`는 포함하지 않으므로 월말이면 마지막 날을 잘못 적은 것으로 본다."""
+    if isinstance(node, list):
+        return [end for item in node for end in month_end_ranges(item)]
+    if not isinstance(node, dict):
+        return []
+    found = month_end_ranges(list(node.values()))
+    if node.get("kind") == "time_range" and node.get("end"):
+        end = str(node["end"])
+        if (date.fromisoformat(end) + timedelta(days=1)).day == 1:
+            found.append(end)
+    return found
+
+
+def test_month_end_ranges_finds_inclusive_end() -> None:
+    def nested(end: str) -> Item:
+        time_range = {"kind": "time_range", "dimension": "purchase_date", "start": "2017-01-01", "end": end}
+        return {"filters": [{"kind": "metric", "filters": [time_range]}]}
+
+    assert month_end_ranges(nested("2017-12-31")) == ["2017-12-31"]
+    assert month_end_ranges(nested("2018-01-01")) == []
+
+
+@pytest.mark.parametrize("example", EXAMPLES, ids=lambda example: example["id"])
+def test_example_ranges_end_on_next_day(example: Item) -> None:
+    assert month_end_ranges(example) == []
 
 
 def test_every_question_has_an_example() -> None:
@@ -403,6 +432,11 @@ INVALID = {
         {
         "metrics": METRIC, "dimensions": [STATE],
         "having": [{"dimension": "purchase_date", "op": "=", "value": "SP"}]}),
+    "having.dimension이 bins로 묶은 차원": Invalid(
+        "having.dimension 'delivery_distance'은 bins로 묶어 비교할 값이 없다",
+        {
+        "metrics": METRIC, "dimensions": [{"id": "delivery_distance", "bins": [100]}],
+        "having": [{"dimension": "delivery_distance", "op": ">", "value": 100}]}),
     "having의 차원 조건에 값이 없다": Invalid(
         "DimensionHaving]\n  Value error, =의 value는 값 하나다",
         {"metrics": METRIC, "dimensions": [STATE], "having": [{"dimension": "customer_state", "op": "="}]}),

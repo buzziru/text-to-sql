@@ -815,7 +815,7 @@ Q29는 관측 기간과 관계없이 재구매한 고객 수를 세므로 Q29의
     {"elapsed": {"start": "first_purchase_date", "end": "purchase_date", "unit": "month"}, "name": "months"}
   ],
   "filters": [
-    {"kind": "time_range", "dimension": "first_purchase_date", "start": "2018-01-01", "end": "2018-03-31"}
+    {"kind": "time_range", "dimension": "first_purchase_date", "start": "2018-01-01", "end": "2018-04-01"}
   ],
   "having": [
     {"dimension": "months", "op": "in", "value": [1, 2]}
@@ -856,7 +856,7 @@ Q29는 관측 기간과 관계없이 재구매한 고객 수를 세므로 Q29의
     {"id": "product_revenue"}
   ],
   "filters": [
-    {"kind": "time_range", "dimension": "purchase_date", "start": "2018-07-01", "end": "2018-12-31"}
+    {"kind": "time_range", "dimension": "purchase_date", "start": "2018-07-01", "end": "2019-01-01"}
   ]
 }}
 ```

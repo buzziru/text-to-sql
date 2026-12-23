@@ -9,7 +9,7 @@ from typing import Any, NamedTuple
 import duckdb
 import pytest
 from pydantic import BaseModel, create_model
-from test_ir import NO_MISMATCH, listed_forms, missing_ids, needs_mismatch
+from test_ir import NO_MISMATCH, listed_forms, missing_ids, month_end_ranges, needs_mismatch
 from test_ontology import METRICS, metric_sql
 
 from text_to_sql.config import DB_PATH
@@ -377,6 +377,11 @@ def test_each_set_covers_every_ir_form_and_kind(name: str) -> None:
     forms = set().union(*(ir_forms(IR.model_validate(ir)) for row in rows for ir in row["ir"]))
     assert set().union(*listed_forms().values()) - forms == set()
     assert {row["kind"] for row in rows} == {"normal", "ambiguous", "reject"}
+
+
+@pytest.mark.parametrize("pair", PAIRS, ids=[f"{p.id}-{p.position}" for p in PAIRS])
+def test_gold_ranges_end_on_next_day(pair: Pair) -> None:
+    assert month_end_ranges(pair.ir) == []
 
 
 @pytest.mark.parametrize("pair", PAIRS, ids=[f"{p.id}-{p.position}" for p in PAIRS])
