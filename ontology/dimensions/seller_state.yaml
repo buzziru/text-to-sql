@@ -20,6 +20,8 @@ result_notes:
     text: 여러 주의 판매자가 상품을 판 주문은 주마다 세므로, 판매자 주별 지연 주문 수의 합이 전체 지연 주문 수보다 클 수 있다.
   - metric: delivery_recorded_order_count
     text: 여러 주의 판매자가 상품을 판 주문은 주마다 세므로, 판매자 주별 합이 전체보다 클 수 있다.
+  - metric: overpaid_order_count
+    text: 여러 주의 판매자가 상품을 판 주문은 주마다 세므로, 판매자 주별 초과 결제 주문 수의 합이 전체 초과 결제 주문 수보다 클 수 있다.
   - metric: customer_count
     text: 여러 주의 판매자에게 산 고객은 주마다 세므로, 판매자 주별 고객 수의 합이 전체 고객 수보다 클 수 있다.
   - metric: repeat_customer_count
