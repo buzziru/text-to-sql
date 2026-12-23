@@ -1,0 +1,44 @@
+metrics:
+  - id: observable_customer_count
+    name: Observable Customer Count
+    aliases:
+      - N일 관측 가능 고객 수
+      - N일 재구매율 분모
+
+    description: >
+      첫 구매 후 N일을 관측할 수 있는 고객의 수.
+
+    aggregation: COUNT_DISTINCT
+
+    grain:
+      concept: customer
+      attribute: customer_unique_id
+
+    source:
+      table: gold.dim_customers
+      column: customer_unique_id
+
+    default_filters:
+      - rule: observable
+
+  - id: repeat_customer_count_within
+    name: Repeat Customer Count Within
+    aliases:
+      - N일 관측 고객 중 재구매 고객 수
+
+    description: >
+      N일 내 재구매 고객의 수.
+
+    aggregation: COUNT_DISTINCT
+
+    grain:
+      concept: customer
+      attribute: customer_unique_id
+
+    source:
+      table: gold.dim_customers
+      column: customer_unique_id
+
+    default_filters:
+      - rule: observable
+      - rule: repeat_within

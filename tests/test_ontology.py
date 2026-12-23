@@ -11,6 +11,7 @@ import pytest
 import yaml
 
 from text_to_sql.config import DB_PATH
+from text_to_sql.ir import Params
 from text_to_sql.ontology import load_ontology
 
 type Item = dict[str, Any]
@@ -103,22 +104,27 @@ def test_relationship(item: Item, con: duckdb.DuckDBPyConnection, columns: Colum
 SCOPE_KEYS = {"order": "order_id", "customer": "customer_unique_id"}
 
 
-def resolve(condition: str) -> str:
+SAMPLE_PARAMS: Params = {"days": 90}
+
+
+def resolve(condition: str, params: Params = SAMPLE_PARAMS) -> str:
     def literal(match: re.Match[str]) -> str:
+        if match.group(1) in params:
+            return str(params[match.group(1)])
         return f"DATE '{REFERENCE_DATES[match.group(1)]}'"
     return re.sub(r"\{(\w+)\}", literal, condition)
 
 
-def rule_filter(rule: Item) -> str:
+def rule_filter(rule: Item, params: Params) -> str:
     key = SCOPE_KEYS[rule["scope"]["concept"]]
-    return f"{key} IN (SELECT {key} FROM {rule['scope']['table']} WHERE {resolve(rule['condition'])})"
+    return f"{key} IN (SELECT {key} FROM {rule['scope']['table']} WHERE {resolve(rule['condition'], params)})"
 
 
-def filtered(select: str, item: Item) -> str:
+def filtered(select: str, item: Item, params: Params = SAMPLE_PARAMS) -> str:
     sql = f"SELECT {select} FROM {item['source']['table']}"
     rules = [RULES[f["rule"]] for f in item["default_filters"]]
     if rules:
-        sql += " WHERE " + " AND ".join(rule_filter(r) for r in rules)
+        sql += " WHERE " + " AND ".join(rule_filter(r, params) for r in rules)
     return sql
 
 
@@ -129,11 +135,11 @@ AGGREGATES = {
 OPERATIONS = {"add": "{} + {}", "days_between": "DATE_DIFF('day', CAST({} AS DATE), CAST({} AS DATE))"}
 
 
-def metric_sql(item: Item) -> str:
+def metric_sql(item: Item, params: Params = SAMPLE_PARAMS) -> str:
     source = item["source"]
     columns = [f"{source['table']}.{column}" for column in as_list(source["column"])]
     value = OPERATIONS[source["operation"]].format(*columns) if "operation" in source else columns[0]
-    return filtered(AGGREGATES[item["aggregation"]].format(value), item)
+    return filtered(AGGREGATES[item["aggregation"]].format(value), item, params)
 
 
 @each(BASE_METRICS)
@@ -285,7 +291,7 @@ class Description(NamedTuple):
 @pytest.mark.parametrize("case", [
     Description("분석 시작일 2017-01-01 이후 처음 구매한 고객.", True),
     Description(f"주문 상태 조건은 {RULES['valid_order']['condition']}이다.", True),
-    Description("조건: " + RULES["observable_30d"]["condition"].replace(" AND ", "\n    AND "), True),
+    Description("조건: " + RULES["observable"]["condition"].replace(" AND ", "\n    AND "), True),
     Description("분석 시작일(analysis_start_date) 이후 처음 구매한 고객.", False),
 ])
 def test_copied_facts_finds_dates_and_conditions(case: Description) -> None:
@@ -293,11 +299,11 @@ def test_copied_facts_finds_dates_and_conditions(case: Description) -> None:
     assert bool(copied_facts(doc)) == case.copied
 
 
-def metric_value(con: duckdb.DuckDBPyConnection, metric_id: str) -> float:
+def metric_value(con: duckdb.DuckDBPyConnection, metric_id: str, params: Params = SAMPLE_PARAMS) -> float:
     item = METRICS[metric_id]
     if item["aggregation"] != "RATIO":
-        return fetch_row(con, metric_sql(item))[0]
-    return metric_value(con, item["numerator"]) / metric_value(con, item["denominator"])
+        return fetch_row(con, metric_sql(item, params))[0]
+    return metric_value(con, item["numerator"], params) / metric_value(con, item["denominator"], params)
 
 
 @pytest.fixture(scope="module")
@@ -382,28 +388,33 @@ def repeat_verdict(first: date, second: date | None, days: int) -> bool | None:
     return False if fully_observed else None
 
 
-CUSTOMER_RULE_EXPECTATIONS = {
-    "repeat_customer": lambda first, second, date_count: date_count >= 2,
-    **{
-        f"repeat_within_{n}d": lambda first, second, date_count, n=n: repeat_verdict(first, second, n)
-        for n in (30, 90, 180, 365)
-    },
-}
+class CustomerRule(NamedTuple):
+    rule: str
+    days: int
 
 
-@pytest.mark.parametrize("rule_id", CUSTOMER_RULE_EXPECTATIONS)
+CUSTOMER_RULE_CASES = [
+    CustomerRule("repeat_customer", 0),
+    *(CustomerRule("repeat_within", days) for days in (30, 45, 90, 180, 365)),
+]
+
+
+@pytest.mark.parametrize("case", CUSTOMER_RULE_CASES)
 def test_customer_rule_matches_purchase_dates(
-    con: duckdb.DuckDBPyConnection, purchase_timestamps: dict[str, list[datetime]], rule_id: str
+    con: duckdb.DuckDBPyConnection, purchase_timestamps: dict[str, list[datetime]], case: CustomerRule
 ) -> None:
-    rule = RULES[rule_id]
+    rule = RULES[case.rule]
     actual = dict(con.execute(
-        f"SELECT customer_unique_id, ({resolve(rule['condition'])}) FROM {rule['scope']['table']}"
+        f"SELECT customer_unique_id, ({resolve(rule['condition'], {'days': case.days})}) FROM {rule['scope']['table']}"
     ).fetchall())
-    expect = CUSTOMER_RULE_EXPECTATIONS[rule_id]
     expected = {}
     for customer, timestamps in purchase_timestamps.items():
-        days = purchase_dates(timestamps)
-        expected[customer] = expect(days[0], days[1] if len(days) > 1 else None, len(days))
+        dates = purchase_dates(timestamps)
+        second = dates[1] if len(dates) > 1 else None
+        if case.rule == "repeat_customer":
+            expected[customer] = second is not None
+        else:
+            expected[customer] = repeat_verdict(dates[0], second, case.days)
     assert actual.keys() == expected.keys()
     mismatched = [(c, actual[c], expected[c]) for c in expected if actual[c] is not expected[c]]
     assert mismatched[:5] == [], f"{len(mismatched)}명이 다르다"
@@ -420,7 +431,7 @@ def test_first_purchase_month_is_month_grain_of_first_purchase_date(con: duckdb.
     assert mismatched == 0
 
 
-@pytest.mark.parametrize("days", [30, 90, 180, 365])
+@pytest.mark.parametrize("days", [30, 45, 90, 180, 365])
 def test_repeat_rate_matches_purchase_dates(
     con: duckdb.DuckDBPyConnection, first_two_purchase_dates: list[FirstTwo], days: int
 ) -> None:
@@ -431,10 +442,10 @@ def test_repeat_rate_matches_purchase_dates(
         if first >= start and (end - first).days >= days
     ]
     repeated = sum(second is not None and (second - first).days <= days for first, second in observable)
-    item = METRICS[f"repeat_rate_{days}d"]
-    assert metric_value(con, item["numerator"]) == repeated
-    assert metric_value(con, item["denominator"]) == len(observable)
-    assert metric_value(con, item["id"]) == repeated / len(observable)
+    item, params = METRICS["repeat_rate_within"], {"days": days}
+    assert metric_value(con, item["numerator"], params) == repeated
+    assert metric_value(con, item["denominator"], params) == len(observable)
+    assert metric_value(con, item["id"], params) == repeated / len(observable)
 
 
 def test_median_days_to_second_purchase_matches_purchase_dates(

@@ -16,3 +16,13 @@ reference_dates:
     value: 2018-09-01
     description: >
       기준일. 데이터가 끝난 달의 다음 날이다. "최근 N개월"과 RFM 최근성은 이 날을 기준으로 센다.
+
+parameters:
+  - id: days
+    name: Days
+    description: >
+      첫 구매일부터 센 일수(N일).
+    min: 1
+    max_days_between:
+      - analysis_start_date
+      - observation_end_date

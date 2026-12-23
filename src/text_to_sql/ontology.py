@@ -16,7 +16,7 @@ import yaml
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, model_validator
 
 from text_to_sql.config import ONTOLOGY_DIR
-from text_to_sql.ir import Grain
+from text_to_sql.ir import Grain, Params
 
 Text = Annotated[str, Field(min_length=1)]
 Id = Annotated[str, Field(pattern=r"^[a-z][a-z0-9]*(_[a-z0-9]+)*$")]
@@ -114,11 +114,16 @@ class MetricSource(_Model):
         return self
 
 
+class ParameterAlias(_Model):
+    text: Text
+    params: Annotated[Params, Field(min_length=1)]
+
+
 class _Metric(_Model):
     id: Id
     name: Text
     description: Text
-    aliases: list[Text]
+    aliases: list[Text | ParameterAlias]
 
 
 class BaseMetric(_Metric):
@@ -239,6 +244,16 @@ class DomainKnowledge(_Model):
     related_terms: list[Text] = []
 
 
+class Parameter(_Model):
+    """규칙의 조건이 `{id}`로 받는 정수. `max_days_between`은 두 기준일 사이의 일수를 최댓값으로 삼는다."""
+
+    id: Id
+    name: Text
+    description: Text
+    min: int
+    max_days_between: Annotated[list[Text], Field(min_length=2, max_length=2)] | None = None
+
+
 class TermOption(_Model):
     label: Text
     metric: Text | None = None
@@ -268,6 +283,7 @@ class Ontology:
     domain_knowledges: dict[str, dict]
     ambiguous_terms: dict[str, dict]
     reference_dates: dict[str, dict]
+    parameters: dict[str, dict]
 
 
 @dataclass(frozen=True)
@@ -291,6 +307,7 @@ SECTIONS = {
     "domain_knowledges": Section("domain_knowledges/*.yaml", DomainKnowledge),
     "ambiguous_terms": Section("glossary.yaml", AmbiguousTerm, "ambiguous_terms", "term"),
     "reference_dates": Section("ontology.yaml", ReferenceDate, "reference_dates"),
+    "parameters": Section("ontology.yaml", Parameter, "parameters"),
 }
 
 
@@ -306,11 +323,12 @@ def load_ontology(root: Path = ONTOLOGY_DIR) -> Ontology:
 
 def _read(root: Path, section: Section) -> dict[str, dict]:
     adapter = TypeAdapter(section.model)
+    keys = {other.key for other in SECTIONS.values() if other.key and other.files == section.files}
     items = {}
     for path in sorted(root.glob(section.files)):
         doc = yaml.safe_load(path.read_text(encoding="utf-8"))
-        if section.key and doc.keys() != {section.key}:
-            raise ValueError(f"{path.name}: 맨 위 키는 {section.key} 하나다")
+        if section.key and doc.keys() != keys:
+            raise ValueError(f"{path.name}: 맨 위 키는 {sorted(keys)}다")
         for item in doc[section.key] if section.key else [doc]:
             try:
                 adapter.validate_python(item)
@@ -322,7 +340,58 @@ def _read(root: Path, section: Section) -> dict[str, dict]:
     return items
 
 
+def rule_parameters(rule: str, ontology: Ontology) -> set[str]:
+    """규칙과 그 규칙을 적용하기 전에 걸러 둘 규칙의 조건이 받는 파라미터."""
+    item = ontology.rules[rule]
+    names = set(re.findall(r"\{(\w+)\}", item["condition"])) & ontology.parameters.keys()
+    if "applies_when" in item:
+        names |= rule_parameters(item["applies_when"]["rule"], ontology)
+    return names
+
+
+def metric_parameters(metric: str, ontology: Ontology) -> set[str]:
+    """지표의 `default_filters`가 받는 파라미터. 비율 지표는 분자와 분모의 것을 합친다."""
+    item = ontology.metrics[metric]
+    if item["aggregation"] == "RATIO":
+        return metric_parameters(item["numerator"], ontology) | metric_parameters(item["denominator"], ontology)
+    return {name for entry in item["default_filters"] for name in rule_parameters(entry["rule"], ontology)}
+
+
+def params_problems(owner: str, params: Params, expected: set[str], ontology: Ontology) -> Iterator[str]:
+    """`owner`에 적은 파라미터 값이 받을 이름과 맞고 정의된 범위 안에 있는지 본다."""
+    for name in sorted(expected - params.keys()):
+        yield f"{owner}: 파라미터 {name}의 값이 없다"
+    for name in sorted(params.keys() - expected):
+        yield f"{owner}: 받지 않는 파라미터 {name}"
+    for name in sorted(expected & params.keys()):
+        item = ontology.parameters[name]
+        if params[name] < item["min"]:
+            yield f"{owner}: {name}은 {item['min']} 이상이다"
+        if "max_days_between" in item:
+            start, end = (ontology.reference_dates[id_]["value"] for id_ in item["max_days_between"])
+            if params[name] > (end - start).days:
+                yield f"{owner}: {name}은 {(end - start).days} 이하다"
+
+
 def reference_problems(ontology: Ontology, checks: Path) -> Iterator[str]:
+    problems = list(_missing_references(ontology, checks))
+    yield from problems or _parameter_problems(ontology)
+
+
+def _parameter_problems(ontology: Ontology) -> Iterator[str]:
+    for id_, item in ontology.metrics.items():
+        for alias in item["aliases"]:
+            if isinstance(alias, dict):
+                owner = f"{id_} 별칭 {alias['text']}"
+                yield from params_problems(owner, alias["params"], metric_parameters(id_, ontology), ontology)
+    users = {**ontology.dimensions, **ontology.constraints}
+    for id_, item in users.items():
+        for ref in (item.get("source", {}), item.get("applies_when", {})):
+            if "rule" in ref and rule_parameters(ref["rule"], ontology):
+                yield f"{id_}: 파라미터를 받는 규칙 {ref['rule']}은 값을 줄 곳이 없다"
+
+
+def _missing_references(ontology: Ontology, checks: Path) -> Iterator[str]:
     attributes = {id_: {a["id"]: a for a in item["attributes"]} for id_, item in ontology.concepts.items()}
     base_metrics = {id_ for id_, item in ontology.metrics.items() if item["aggregation"] != "RATIO"}
 
@@ -367,9 +436,15 @@ def reference_problems(ontology: Ontology, checks: Path) -> Iterator[str]:
 
     for id_, item in ontology.rules.items():
         yield from missing(id_, item["scope"]["concept"], attributes)
-        yield from missing(id_, re.findall(r"\{(\w+)\}", item["condition"]), ontology.reference_dates)
+        placeholders = re.findall(r"\{(\w+)\}", item["condition"])
+        yield from missing(id_, placeholders, ontology.reference_dates | ontology.parameters)
         if "applies_when" in item:
             yield from missing(id_, item["applies_when"]["rule"], ontology.rules)
+
+    for id_, item in ontology.parameters.items():
+        yield from missing(id_, item.get("max_days_between", []), ontology.reference_dates)
+        if id_ in ontology.reference_dates:
+            yield f"{id_}: 기준일과 id가 겹친다"
 
     for id_, item in ontology.constraints.items():
         yield from missing(id_, item["concept"], attributes)

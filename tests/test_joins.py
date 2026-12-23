@@ -24,6 +24,9 @@ ONTOLOGY = load_ontology()
 ITEM = "order_contains_order_item"
 
 
+PARAMS = {"days": 90}
+
+
 def dims(*ids: str) -> list[DimensionRef]:
     return [DimensionRef(id=i) for i in ids]
 
@@ -39,7 +42,7 @@ def category(op: Op, value: Scalar | list[Scalar]) -> DimensionFilter:
 def plan(
     metric: str, dimensions: Iterable[str] = (), filters: Iterable[Filter] = (), per: str | None = None
 ) -> JoinPlan:
-    result = plan_joins(metric, dims(*dimensions), filters, ONTOLOGY, per)
+    result = plan_joins(metric, dims(*dimensions), filters, ONTOLOGY, per, PARAMS)
     assert isinstance(result, JoinPlan)
     return result
 
@@ -174,17 +177,17 @@ def test_negative_filter_applies_to_the_row_shared_with_a_dimension() -> None:
 
 @pytest.mark.parametrize("dimension", ["purchase_date", "customer_state", "product_category"])
 def test_customer_metric_uses_rows_of_valid_orders_only(dimension: str) -> None:
-    result = plan("observable_customer_count_30d", [dimension])
+    result = plan("observable_customer_count", [dimension])
     assert result.row_filters.count(VALID_ORDER) == 1
     assert "silver.orders" in {join.right.table for join in result.joins}
-    (group,) = plan("observable_customer_count_30d", filters=[equals(dimension)]).exists_filters
+    (group,) = plan("observable_customer_count", filters=[equals(dimension)]).exists_filters
     assert VALID_ORDER in group.filters
     assert "silver.orders" in {join.right.table for join in group.joins}
 
 
 def test_negative_filter_is_placed_on_the_same_row_level_as_filter_or_dimension() -> None:
     state, no_x = equals("customer_state", "SP"), category(Op.NE, "x")
-    metric = "observable_customer_count_30d"
+    metric = "observable_customer_count"
     (orders,) = plan(metric, filters=[state, no_x]).exists_filters
     assert not orders.negated
     assert orders.filters == [state, VALID_ORDER]
@@ -197,7 +200,7 @@ def test_negative_filter_is_placed_on_the_same_row_level_as_filter_or_dimension(
 
 
 def test_lone_negative_filter_covers_every_order_of_the_customer() -> None:
-    (orders,) = plan("observable_customer_count_30d", filters=[category(Op.NE, "x")]).exists_filters
+    (orders,) = plan("observable_customer_count", filters=[category(Op.NE, "x")]).exists_filters
     assert orders.negated
     assert orders.filters == [VALID_ORDER]
     (items,) = orders.exists_filters
@@ -208,13 +211,13 @@ def test_lone_negative_filter_covers_every_order_of_the_customer() -> None:
 def test_lone_negative_filter_on_customer_metric_looks_at_valid_orders() -> None:
     late = SegmentFilter(kind="segment", rule="late_delivery")
     negative = late.model_copy(update={"negate": True})
-    (group,) = plan("observable_customer_count_30d", filters=[negative]).exists_filters
+    (group,) = plan("observable_customer_count", filters=[negative]).exists_filters
     assert group.negated
     assert group.filters == [late, VALID_ORDER]
 
 
 @pytest.mark.parametrize("metric, dimension", [
-    ("observable_customer_count_30d", "rfm_segment"),
+    ("observable_customer_count", "rfm_segment"),
     ("customer_count", "customer_state"),
     ("customer_count", "product_category"),
 ])
@@ -269,7 +272,7 @@ def test_base_metrics_splits_ratio() -> None:
 @pytest.mark.parametrize("metric", [m for m, item in ONTOLOGY.metrics.items() if item["aggregation"] != "RATIO"])
 def test_every_join_starts_from_a_joined_table(metric: str) -> None:
     for dimension in ONTOLOGY.dimensions:
-        result = plan_joins(metric, dims(dimension), [], ONTOLOGY)
+        result = plan_joins(metric, dims(dimension), [], ONTOLOGY, params=PARAMS)
         if isinstance(result, JoinPlan):
             joined = [result.base]
             for join in result.joins:
@@ -287,4 +290,5 @@ def test_via_relationships_do_not_change_any_plan() -> None:
             continue
         for dimension in ONTOLOGY.dimensions:
             refs = dims(dimension)
-            assert plan_joins(metric, refs, [], ontology) == plan_joins(metric, refs, [], ONTOLOGY)
+            expected = plan_joins(metric, refs, [], ONTOLOGY, params=PARAMS)
+            assert plan_joins(metric, refs, [], ontology, params=PARAMS) == expected

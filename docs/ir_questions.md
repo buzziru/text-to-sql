@@ -672,7 +672,7 @@ N05의 `after_month`가 경과 기간 차원이다.
 
 ```json
 {"id": "Q49", "needs": [], "ir": {
-  "metrics": [{"id": "repeat_rate_180d"}],
+  "metrics": [{"id": "repeat_rate_within", "params": {"days": 180}}],
   "dimensions": [{"id": "first_order_late"}]
 }}
 ```
@@ -682,7 +682,7 @@ N05의 `after_month`가 경과 기간 차원이다.
 Q29는 관측 기간과 관계없이 재구매한 고객 수를 세므로 Q29의 값을 전체 고객 수로 나누면 이 비율보다 낮게 나온다.
 
 ```json
-{"id": "Q50", "needs": [], "ir": {"metrics": [{"id": "repeat_rate_90d"}]}}
+{"id": "Q50", "needs": [], "ir": {"metrics": [{"id": "repeat_rate_within", "params": {"days": 90}}]}}
 ```
 
 ### Q51 주문이 1,000건 이상인 카테고리의 주문 수와 평균 리뷰 점수는?
@@ -728,7 +728,7 @@ Q29는 관측 기간과 관계없이 재구매한 고객 수를 세므로 Q29의
 
 ```json
 {"id": "Q57", "needs": [], "ir": {
-  "metrics": [{"id": "repeat_rate_180d"}],
+  "metrics": [{"id": "repeat_rate_within", "params": {"days": 180}}],
   "dimensions": [{"id": "first_order_review_score", "bins": [4, 5]}],
   "order_by": [{"by": "first_order_review_score"}]
 }}
@@ -738,7 +738,7 @@ Q29는 관측 기간과 관계없이 재구매한 고객 수를 세므로 Q29의
 
 ```json
 {"id": "Q58", "needs": [], "ir": {
-  "metrics": [{"id": "repeat_rate_365d"}],
+  "metrics": [{"id": "repeat_rate_within", "params": {"days": 365}}],
   "filters": [{"kind": "segment", "rule": "repeat_customer"}]
 }}
 ```
