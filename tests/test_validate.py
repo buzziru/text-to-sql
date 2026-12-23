@@ -287,20 +287,20 @@ def released_having(metric: str, orders: OrderScope) -> IR:
 
 
 def released_metric_filter(metric: str, orders: OrderScope) -> IR:
-    condition = MetricFilter(kind="metric", metric=metric, orders=orders, per="customer", op=Op.GTE, value=1)
+    condition = MetricFilter(kind="metric", metric=metric, orders=orders, per="seller", op=Op.GTE, value=1)
     return IR(metrics=[ALL_ORDERS], filters=[condition])
 
 
 def released_metric_filter_minus(metric: str, orders: OrderScope) -> IR:
     condition = MetricFilter(
         kind="metric", metric="order_item_count", orders=orders, minus=Subtrahend(metric=metric),
-        per="customer", op=Op.GTE, value=1,
+        per="seller", op=Op.GTE, value=1,
     )
     return IR(metrics=[ALL_ORDERS], filters=[condition])
 
 
 def released_entity_dimension(metric: str, orders: OrderScope) -> IR:
-    dimension = EntityDimension(metric=metric, orders=orders, per="customer", name="group")
+    dimension = EntityDimension(metric=metric, orders=orders, per="seller", name="group")
     return IR(metrics=[ALL_ORDERS], dimensions=[dimension])
 
 
@@ -341,13 +341,13 @@ def status_around_having(orders: OrderScope, status: DimensionFilter) -> IR:
 
 def status_in_metric_filter(orders: OrderScope, status: DimensionFilter) -> IR:
     condition = MetricFilter(
-        kind="metric", metric="order_count", orders=orders, per="customer", op=Op.GTE, value=1, filters=[status],
+        kind="metric", metric="order_count", orders=orders, per="seller", op=Op.GTE, value=1, filters=[status],
     )
     return IR(metrics=[MetricRef(id="customer_count")], filters=[condition])
 
 
 def status_in_entity_dimension(orders: OrderScope, status: DimensionFilter) -> IR:
-    dimension = EntityDimension(metric="order_count", orders=orders, per="customer", filters=[status], name="group")
+    dimension = EntityDimension(metric="order_count", orders=orders, per="seller", filters=[status], name="group")
     return IR(metrics=[MetricRef(id="customer_count")], dimensions=[dimension])
 
 

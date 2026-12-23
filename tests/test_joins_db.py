@@ -1,5 +1,6 @@
 from collections.abc import Callable, Iterable, Iterator
 from dataclasses import replace
+from itertools import chain
 from typing import NamedTuple
 
 import duckdb
@@ -19,7 +20,7 @@ from text_to_sql.ir import (
     SegmentFilter,
     ValueAggregate,
 )
-from text_to_sql.joins import VALID_ORDER, ExistsFilter, JoinPlan, Node, Rejection, plan_joins
+from text_to_sql.joins import VALID_ORDER, ExistsFilter, JoinPlan, Node, Rejection, plan_joins, releases_orders
 from text_to_sql.ontology import Ontology, load_ontology
 
 type RowCount = Callable[[str], int]
@@ -40,12 +41,15 @@ def row_count() -> Iterator[RowCount]:
         yield count
 
 
-def results[Result: (JoinPlan, Rejection)](ontology: Ontology, kind: type[Result]) -> Iterator[tuple[str, str, Result]]:
+def results[Result: (JoinPlan, Rejection)](
+    ontology: Ontology, kind: type[Result], orders: OrderScope = "delivered"
+) -> Iterator[tuple[str, str, Result]]:
     for metric_id, metric in ontology.metrics.items():
-        if metric["aggregation"] == "RATIO":
+        if metric["aggregation"] == "RATIO" or (orders == "all" and not releases_orders(metric_id, ontology)):
             continue
         for dimension in ontology.dimensions:
-            result = plan_joins(metric_id, [DimensionRef(id=dimension)], [], ontology, params=SAMPLE_PARAMS)
+            ref = DimensionRef(id=dimension)
+            result = plan_joins(metric_id, [ref], [], ontology, params=SAMPLE_PARAMS, orders=orders)
             if isinstance(result, kind):
                 yield metric_id, dimension, result
 
@@ -134,7 +138,7 @@ def null_value_probe(dimension: str, plan: JoinPlan, ontology: Ontology) -> str:
 
 def unlabeled_null_dimensions(ontology: Ontology, row_count: RowCount) -> dict[str, str]:
     first_metric_with_null = {}
-    for metric, dimension, plan in results(ontology, JoinPlan):
+    for metric, dimension, plan in chain(results(ontology, JoinPlan), results(ontology, JoinPlan, "all")):
         if dimension not in first_metric_with_null and row_count(null_value_probe(dimension, plan, ontology)):
             first_metric_with_null[dimension] = metric
     assert first_metric_with_null

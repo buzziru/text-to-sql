@@ -19,6 +19,8 @@ source:
 
 data_type: timestamp
 
+null_label: 배송 완료 주문 없음
+
 time_grains:
   - day
   - month

@@ -7,9 +7,6 @@ aliases:
   - {text: 승인일, grain: day}
   - {text: 승인 월, grain: month}
 
-description: >
-  결제가 승인된 날이다. 승인 기록이 없는 주문은 값이 없다.
-
 source:
   concept: order
   attribute: approved_at
