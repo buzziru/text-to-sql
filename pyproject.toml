@@ -33,7 +33,10 @@ line-length = 120
 extend-exclude = ["notebooks"]
 
 [tool.ruff.lint]
-select = ["E", "F", "I", "B", "ANN"]
+select = ["E", "F", "I", "B", "ANN", "PT011"]
+
+[tool.ruff.lint.flake8-pytest-style]
+raises-extend-require-match-for = ["pydantic.ValidationError"]
 
 [tool.ruff.lint.isort]
 known-first-party = ["text_to_sql", "look", "read_limit", "review_diffs", "stale_terms", "test_handoff"]

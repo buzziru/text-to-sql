@@ -64,3 +64,5 @@
 | 2026-12-23 | 보완 | domain-fact | `ontology/CLAUDE.md` | 개념 이름과 `id`의 형식, 조건과 별칭에 파라미터를 적는 규약을 더함 | 기준값마다 지표를 따로 두면 값이 바뀔 때마다 지표를 새로 만들어야 하고, 원천의 오타가 `id`에 남아 있었음(사용자 요청) | src/text_to_sql/ontology.py | 요청: 2026-12-23 |
 | 2026-12-23 | 보완 | mechanical | `.claude/harness/config.json`, `CLAUDE.md` | 전체 검사의 pytest를 프로세스 네 개로 나눠 돌림 | 테스트를 하나씩 돌려 전체 검사가 오래 걸렸음(사용자 지적) | .claude/harness/config.json | 요청: 2026-12-23 |
 | 2026-12-23 | 보완 | domain-fact | `sql/CLAUDE.md` | gold에 컬럼과 테이블을 더하는 기준을 둠 | 지표를 만들 때마다 gold에 컬럼을 더할지 판단할 기준이 없었음(사용자 지적) | sql/CLAUDE.md | 요청: 2026-12-23 |
+| 2026-12-23 | 보완 | quality | `.claude/rubrics/code.md` | R2에서 이미 사례가 있는 검사에 사례를 더 요구하는 지적을 뺌 | 통과 기준에 끝이 없어 검사가 맞게 돌아도 사례를 더 넣으라는 지적이 작업마다 나왔음 | 장치 없음: 평가 항목 | 요청: 2026-12-23 |
+| 2026-12-23 | 보완 | mechanical | `pyproject.toml` | 오류 문구를 대조하지 않는 거절 테스트를 ruff `PT011`로 막음 | 거절되는지만 보는 테스트는 보려던 검사가 빠져도 다른 검사가 거절하면 통과했음(IR 초안 평가의 지적 세 건) | pyproject.toml | 요청: 2026-12-23 |
