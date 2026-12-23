@@ -227,6 +227,7 @@ ELAPSED = {"start": "first_purchase_date", "end": "purchase_date", "unit": "mont
 YEAR = {"id": "purchase_date", "grain": "year"}
 YEARS = {"kind": "time_range", "dimension": "purchase_date", "start": "2017-01-01", "end": "2018-01-01"}
 NEXT_YEAR = YEARS | {"start": "2018-01-01", "end": "2019-01-01"}
+FIRST_2017 = YEARS | {"dimension": "first_purchase_date"}
 LATE = {"kind": "segment", "rule": "late_delivery"}
 SELLERS = {"metric": "seller_count", "per": "order", "name": "sellers"}
 CATEGORY = {"id": "product_category"}
@@ -501,11 +502,6 @@ INVALID = {
             {"type": "moving_average", "along": "purchase_date", "n": 3},
             {"type": "minus", "metric": "customer_count"}]}],
         "dimensions": [MONTH]}),
-    "모든 지표에 같은 조건을 지표마다 적는다": Invalid(
-        "모든 지표에 거는 조건은 IR의 filters에 적는다",
-        {
-        "metrics": [{"id": "order_count", "filters": [LATE]}, {"id": "customer_count", "filters": [LATE]}],
-        "dimensions": [STATE]}),
     "결과 행을 만들 지표가 없다": Invalid(
         "결과의 모든 차원으로 나누는 지표가 하나는 있어야 한다",
         {"metrics": [{"id": "order_count", "split_by": {"customer_state": None}}], "dimensions": [STATE]}),
@@ -526,9 +522,6 @@ INVALID = {
     "having.column이 모르는 이름": Invalid(
         "having.column 'product_revenue'이 IR의 지표가 아니다",
         {"metrics": METRIC, "dimensions": [STATE], "having": [{"column": "product_revenue", "op": ">", "value": 1}]}),
-    "having.column이 지표를 그대로 둔 열이다": Invalid(
-        "having.column 'order_count'은 지표 값 그대로다",
-        {"metrics": METRIC, "dimensions": [STATE], "having": [{"column": "order_count", "op": ">", "value": 1}]}),
     "having.dimension이 bins로 묶은 개체별 집계 차원": Invalid(
         "having.dimension 'sellers'은 bins로 묶어 비교할 값이 없다",
         {
@@ -540,12 +533,6 @@ INVALID = {
     "top_percent가 100": Invalid(
         "EntityDimension].top_percent\n  Input should be less than 100",
         {"metrics": METRIC, "dimensions": [SELLERS | {"top_percent": 100}]}),
-    "같은 지표를 나누지 않은 값으로 divide": Invalid(
-        "같은 지표를 더 넓은 묶음의 값으로 나눌 때는 share를 쓴다",
-        {
-        "metrics": [{"id": "order_count", "calc": [
-            {"type": "divide", "metric": "order_count", "split_by": {"customer_state": None}}]}],
-        "dimensions": [STATE]}),
     "each에 끝이 있는 시간 범위가 없다": Invalid(
         "시작과 끝이 있는 시간 범위가 없어 셀 기간이 정해지지 않는다",
         {
@@ -623,18 +610,9 @@ INVALID = {
     "빈 값이면서 빈 값이 아니다": Invalid(
         "한 행이 함께 만족할 수 없는 조건이다",
         {"metrics": METRIC, "filters": [dimension_filter(SCORE, "is_null"), dimension_filter(SCORE, "is_not_null")]}),
-    "바꾼 차원의 조건이 IR에 있다": Invalid(
-        "split_by로 바꾼 차원 'customer_state'의 조건을 IR의 filters에 두면",
-        {"metrics": [*METRIC, SELLER_SIDE], "dimensions": [STATE], "filters": [dimension_filter(STATE, "=", "SP")]}),
-    "뺄 지표가 바꾼 차원의 조건이 IR에 있다": Invalid(
-        "split_by로 바꾼 차원 'customer_state'의 조건을 IR의 filters에 두면",
-        {"metrics": [{"id": "order_count", "calc": [
-            {"type": "minus", "metric": "order_count", "split_by": {"customer_state": "seller_state"}}]}],
-         "dimensions": [STATE], "filters": [dimension_filter(STATE, "=", "SP")]}),
-    "바꾼 시간 차원의 범위가 IR에 있다": Invalid(
-        "split_by로 바꾼 차원 'purchase_date'의 조건을 IR의 filters에 두면",
-        {"metrics": [*METRIC, {"id": "order_count", "name": "b", "split_by": {"purchase_date": "last_purchase_date"}}],
-         "dimensions": [MONTH], "filters": [YEARS]}),
+    "빈 값이면서 수와 같다": Invalid(
+        "한 행이 함께 만족할 수 없는 조건이다",
+        {"metrics": METRIC, "filters": [dimension_filter(SCORE, "is_null"), dimension_filter(SCORE, "=", 5)]}),
     "같은 지표로 나눈다": Invalid(
         "같은 지표를 같은 조건으로 divide하면 늘 같은 값이다",
         {"metrics": [{"id": "order_count", "calc": [{"type": "divide", "metric": "order_count"}]}]}),
@@ -649,10 +627,6 @@ INVALID = {
         "split_by의 'sellers'는 온톨로지 차원이 아니라",
         {"metrics": [*METRIC, {"id": "order_count", "name": "b", "split_by": {"sellers": "seller_state"}}],
          "dimensions": [SELLERS]}),
-    "같은 차원으로 바꾼다": Invalid(
-        "split_by의 'customer_state'가 결과의 차원과 같다",
-        {"metrics": [*METRIC, {"id": "order_count", "name": "b", "split_by": {"customer_state": "customer_state"}}],
-         "dimensions": [STATE]}),
     "each의 시간 차원으로 잰 경과 기간으로 나눈다": Invalid(
         "each의 'purchase_date'로 잰 경과 기간으로는 결과를 나누지 못한다",
         {"metrics": [{"id": "order_count", "each": each("month")}],
@@ -690,6 +664,31 @@ def test_invalid_ir_is_rejected(case: Invalid) -> None:
 
 
 VALID: dict[str, Item] = {
+    "SP 고객의 주문을 판매자 주로도 나눈다": {
+        "metrics": [*METRIC, SELLER_SIDE], "dimensions": [STATE], "filters": [dimension_filter(STATE, "=", "SP")]},
+    "두 주와 두 주를 합한 값": {
+        "metrics": [*METRIC, {"id": "order_count", "name": "b", "split_by": {"customer_state": None}}],
+        "dimensions": [STATE], "filters": [dimension_filter(STATE, "in", ["SP", "RJ"])]},
+    "모든 지표에 같은 조건을 지표마다 적는다": {
+        "metrics": [{"id": "order_count", "filters": [LATE]}, {"id": "customer_count", "filters": [LATE]}],
+        "dimensions": [STATE]},
+    "share 대신 나누지 않은 값으로 divide": {
+        "metrics": [{"id": "order_count", "calc": [
+            {"type": "divide", "metric": "order_count", "split_by": {"customer_state": None}}]}],
+        "dimensions": [STATE]},
+    "지표 값 그대로인 열에 having": {
+        "metrics": METRIC, "dimensions": [STATE], "having": [{"column": "order_count", "op": ">", "value": 1}]},
+    "첫 구매월과 마지막 구매월로 나눈 2017년 첫 구매 고객": {
+        "metrics": [{"id": "customer_count", "filters": [FIRST_2017]},
+                    {"id": "customer_count", "name": "last", "filters": [FIRST_2017],
+                     "split_by": {"first_purchase_date": "last_purchase_date"}}],
+        "dimensions": [{"id": "first_purchase_date", "grain": "month"}]},
+    "나누지 않은 시간 차원의 범위": {
+        "metrics": [*METRIC, {"id": "order_count", "name": "total", "split_by": {"purchase_date": None}}],
+        "dimensions": [MONTH], "filters": [YEARS]},
+    "빈 값이면서 null_label과 같다": {
+        "metrics": METRIC,
+        "filters": [dimension_filter(CATEGORY, "is_null"), dimension_filter(CATEGORY, "=", "카테고리 없음")]},
     "having과 지표 하나의 조건": {
         "metrics": [{"id": "order_count", "filters": [LATE]}], "dimensions": [STATE],
         "having": [{"metric": "order_count", "op": ">=", "value": 100}]},

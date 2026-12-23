@@ -42,7 +42,7 @@ def ir_params_problems(ir: IR, ontology: Ontology) -> Iterator[str]:
 
 
 def ir_calc_problems(ir: IR, ontology: Ontology) -> Iterator[str]:
-    """누적할 차원에 순서가 있는지, 보이는 행을 더할 수 있는 지표인지, 있는 비율 지표를 다시 나누지 않았는지 본다."""
+    """누적할 차원에 순서가 있는지, 보이는 행을 더할 수 있는 지표인지 본다."""
     dimensions = {dimension.ref: dimension for dimension in ir.dimensions}
     for metric in ir.metrics:
         for calc in metric.calc:
@@ -54,22 +54,8 @@ def ir_calc_problems(ir: IR, ontology: Ontology) -> Iterator[str]:
                     and ontology.dimensions[along.id]["data_type"] == "string"
                 ):
                     yield f"{metric.ref}: {calc.along}은 순서가 있는 차원이 아니라 누적하지 못한다"
-            if isinstance(calc, Divide) and (ratio := _ratio_metric(metric, calc, ontology)):
-                yield f"{metric.ref}: 온톨로지에 있는 비율이다. {ratio}를 쓴다"
         if ir.totals == "shown" and not any(isinstance(calc, BLANK_IN_TOTALS) for calc in metric.calc):
             yield from _shown_total_problems(metric, ontology)
-
-
-def _ratio_metric(metric: MetricRef, divide: Divide, ontology: Ontology) -> str | None:
-    if metric.each or divide.each or metric.filters != divide.filters or metric.split_by != divide.split_by:
-        return None
-    return next(
-        (
-            id_ for id_, item in ontology.metrics.items()
-            if item["aggregation"] == "RATIO" and (item["numerator"], item["denominator"]) == (metric.id, divide.metric)
-        ),
-        None,
-    )
 
 
 def _shown_total_problems(metric: MetricRef, ontology: Ontology) -> Iterator[str]:

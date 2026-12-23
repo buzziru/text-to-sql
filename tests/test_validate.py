@@ -195,33 +195,6 @@ def test_running_total_needs_ordered_dimension(case: Along) -> None:
         assert along in problems[0] and "누적" in problems[0] and "shown" not in problems[0]
 
 
-class Quotient(NamedTuple):
-    numerator: str
-    denominator: str
-    ratio: str | None
-
-
-RATIOS = [
-    Quotient(item["numerator"], item["denominator"], id_)
-    for id_, item in ONTOLOGY.metrics.items() if item["aggregation"] == "RATIO"
-]
-
-
-@pytest.mark.parametrize("case", [
-    *RATIOS,
-    Quotient("product_revenue", "freight_amount", None),
-    Quotient("order_item_count", "customer_count", None),
-], ids=lambda case: f"{case.numerator}/{case.denominator}")
-def test_divide_does_not_rewrite_a_ratio_metric(case: Quotient) -> None:
-    metric = MetricRef(id=case.numerator, calc=[Divide(type="divide", metric=case.denominator)])
-    problems = list(ir_calc_problems(IR(metrics=[metric]), ONTOLOGY))
-    if case.ratio is None:
-        assert problems == []
-    else:
-        assert len(problems) == 1, problems
-        assert case.ratio in problems[0]
-
-
 class Shown(NamedTuple):
     label: str
     metric: str

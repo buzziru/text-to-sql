@@ -4,6 +4,10 @@
 나눌 수 있는지, 차원이 그 grain을 허용하는지는 3단계의 검증기가 온톨로지와
 대조해 본다. 이 스키마가 다룰 질문 형태와 예시 IR은 `docs/ir_questions.md`에 있다.
 
+거절은 뜻이 정해지지 않는 IR과 어떤 질문에도 맞는 답이 되지 않는 IR(늘 비거나 늘 같은 값)에만 한다. 이
+검사는 질문을 보지 못하므로, 뜻이 분명하지만 잘못 쓰기 쉬운 IR과 적는 방식만 다른 IR은 거절하지 않고 설명으로
+안내한다.
+
 참조 이름(ref): 지표와 차원은 `name`이 있으면 그 값으로, 없으면 `id`로 서로를
 가리킨다(`order_by.by`, `limit.per`, `having.dimension`, `calc.within`, `calc.along`). 한 IR 안에서
 참조 이름은 겹치지 않아야 한다. 같은 차원을 grain만 바꿔 두 번 쓰거나 `dimensions`에
@@ -307,7 +311,7 @@ def check_conflict(filters: list[Filter]) -> None:
     조건은 한 행이 모두 만족해야 하므로 카테고리가 A이면서 B인 행은 없고, 결과는 늘 비거나 0이다. 한
     주문에 A와 B가 모두 있거나 한 고객이 두 기간에 모두 샀다는 뜻이면 값이나 기간마다 `MetricFilter`를
     하나씩 둔다. 기준일을 모르므로 `last`는 비교하지 않고, 문자열의 크기 순서는 DB가 정하므로 크기 비교는
-    수만 본다.
+    수만 본다. 빈 값 조건과 문자열은 함께 만족할 수 있다. 빈 값을 온톨로지의 `null_label`로 보기 때문이다.
     """
     allowed: dict[str, set[Scalar]] = {}
     excluded: dict[str, set[Scalar]] = {}
@@ -347,6 +351,7 @@ def check_conflict(filters: list[Filter]) -> None:
             low > high
             or len(nulls) > 1
             or (Op.IS_NULL in nulls and key in bounds)
+            or (Op.IS_NULL in nulls and key in allowed and not any(isinstance(v, str) for v in left))
             or (key in allowed and not any(isinstance(v, str) or low <= (v, 0) <= high for v in left))
         ):
             raise ValueError(
@@ -368,14 +373,15 @@ class EntityDimension(_Model):
 
     주문의 판매자 수별 배송 일수는 per order, metric seller_count다. `filters`는 `MetricFilter`처럼
     이 개체별 집계에만 걸리고, 바깥 IR의 `filters`는 여기에 걸리지 않는다. 집계할 행이 없는 개체의
-    값은 `MetricFilter`와 같다. 개체 속성이 온톨로지 차원으로 있으면 `DimensionRef`를 쓴다.
+    값은 `MetricFilter`와 같다. 다만 `top_percent`와 `ntile`에서는 개수 지표도 그 개체를 순위에서 빼고 "값
+    없음"으로 남긴다. 개체 속성이 온톨로지 차원으로 있으면 `DimensionRef`를 쓴다.
 
     `bins`는 `DimensionRef`처럼 값을 구간으로 묶는다. `top_percent`는 값이 큰 개체부터 그 비율까지면
     참, 나머지면 거짓이다. 집계할 행이 있는 개체 수에 비율을 곱해 올림한 수만큼 고르고, 값이 같으면
     식별자 순서로 고른다. `ntile`은 값이 큰 개체부터 개체 수가 같은 n개
     등급으로 나눈 번호이고 1이 가장 크다. 개체 수가 나누어떨어지지 않으면 앞 등급부터 하나씩 더 넣고, 값이
-    같으면 식별자 순서로 나눈다. 집계할 행이 없는 개체는 `ontology/CLAUDE.md`의
-    빈 값 규칙을 따른다. 셋은 함께 쓰지 않고, 셋 다 없으면 값 그대로 나눈다.
+    같으면 식별자 순서로 나눈다. 셋은 함께 쓰지 않고, 셋 다 없으면 값
+    그대로 나눈다.
     개체를 고르기만 할 때는 `MetricFilter`를 쓴다.
     """
 
@@ -431,14 +437,14 @@ class Measure(_Model):
     """지표 하나를 집계하는 조건. 지표마다 따로 집계해 결과의 차원값으로 결합한다.
 
     `filters`는 IR의 `filters`에 더해 이 지표에만 건다(전체 리뷰 수 옆의 1~2점 리뷰 수). 모든 지표에
-    거는 조건은 IR의 `filters`에 적는다. 다만 `Having`이 있으면 거기에도 걸리므로 지표마다 적어 둘 수 있다.
+    거는 조건은 IR의 `filters`에 적는다. `Having`까지 좁히지 않으려는 조건은 지표마다 적는다.
 
     `split_by`는 이 지표만 결과의 차원과 다른 차원으로 나눈다. 키는 `dimensions`의 참조 이름이고 값은
     대신 쓸 차원의 id다. `{"customer_state": "seller_state"}`이면 고객 주로 나눈 행에 판매자 주로 나눈
     값을 놓는다. `grain`과 `bins`는 결과의 차원을 따른다. 값이 `null`이면 그 차원으로 나누지 않은 값을
-    모든 행에 놓는다(주별 비율 옆의 전국 비율). 이 값에도 IR의 `filters`는 걸린다. 다른 차원으로 바꾼 지표가
-    있으면 바뀌기 전 차원의 조건을 IR의 `filters`에 두지 않는다. 고객 주를 SP로 좁히면 판매자 주로 나눈
-    값도 SP 고객의 주문만 세기 때문이다. 결과 행을 고르려면 `DimensionHaving`을 쓴다.
+    모든 행에 놓는다(주별 비율 옆의 전국 비율). IR의 `filters`는 달리 나눈 지표에도 그대로 걸린다. 고객
+    주를 SP로 좁히면 판매자 주로 나눈 값도 SP 고객의 주문만 세고, 나누지 않은 비율도 전국이 아니라 SP의 비율이
+    된다. 결과 행만 고르려면 `DimensionHaving`을, 한 지표만 좁히려면 그 지표의 `filters`를 쓴다.
 
     결합할 때 어느 한 지표에만 있는 차원값도 행으로 남긴다. 값이 없는 개수와 합 지표는 0으로 채우고, 그
     밖의 지표는 비운다. `null`로 나누지 않은 지표는 행을 더하지 않는다.
@@ -725,39 +731,17 @@ class IR(_Model):
                 continue
             if not isinstance(dimension, DimensionRef) or dimension.id is None:
                 raise ValueError(f"split_by의 '{ref}'는 온톨로지 차원이 아니라 다른 차원으로 바꾸지 못한다")
-            if target == dimension.id:
-                raise ValueError(f"split_by의 '{ref}'가 결과의 차원과 같다")
 
     def _check_measures(self) -> None:
-        """결과 행을 만들 지표가 있는지, `each`를 쓸 수 있는지, 모든 지표에 거는 조건을 지표마다 적지 않았는지 본다."""
+        """결과 행을 만들 지표가 있는지, `each`를 쓸 수 있는지, 조건이 서로 어긋나지 않는지 본다."""
         if self.dimensions and all(None in metric.split_by.values() for metric in self.metrics):
             raise ValueError("결과의 모든 차원으로 나누는 지표가 하나는 있어야 한다")
         operands = [calc for metric in self.metrics for calc in metric.calc if isinstance(calc, (Minus, Divide))]
         for measure in (*self.metrics, *operands):
             check_distinct(measure.split(self.dimensions))
             check_conflict([*self.filters, *measure.filters])
-            self._check_replaced_filters(measure)
             if measure.each is not None:
                 self._check_each(measure.each, measure)
-        first, *others = [*self.metrics, *operands]
-        if any(isinstance(having, Having) for having in self.having):
-            return
-        if any(all(item in measure.filters for measure in others) for item in first.filters):
-            raise ValueError("모든 지표에 거는 조건은 IR의 filters에 적는다")
-
-    def _check_replaced_filters(self, measure: Measure) -> None:
-        replaced = {
-            d.id for d in self.dimensions if isinstance(d, DimensionRef) and measure.split_by.get(d.ref) is not None
-        }
-        for f in self.filters:
-            target = f.dimension if isinstance(f, TimeRangeFilter) else (
-                f.dimension.id if isinstance(f, DimensionFilter) else None
-            )
-            if target is not None and target in replaced:
-                raise ValueError(
-                    f"split_by로 바꾼 차원 '{target}'의 조건을 IR의 filters에 두면 바꾼 지표도 그 조건으로 좁혀진다. "
-                    "결과 행을 고르려면 having에, 지표를 좁히려면 지표의 filters에 적는다"
-                )
 
     def _check_each(self, each: Each, metric: Measure) -> None:
         if not self._has_closed_range(each.id, metric):
@@ -779,11 +763,8 @@ class IR(_Model):
         )
 
     def _check_column_having(self, having: ColumnHaving) -> None:
-        metric = next((m for m in self.metrics if m.ref == having.column), None)
-        if metric is None:
+        if having.column not in {m.ref for m in self.metrics}:
             raise ValueError(f"having.column '{having.column}'이 IR의 지표가 아니다")
-        if not (metric.calc or metric.filters or metric.split_by or metric.each):
-            raise ValueError(f"having.column '{having.column}'은 지표 값 그대로다. metric으로 적는다")
 
     @staticmethod
     def _check_partition(
@@ -834,12 +815,6 @@ class IR(_Model):
             )
             if same:
                 raise ValueError(f"같은 지표를 같은 조건으로 {calc.type}하면 늘 같은 값이다")
-            wider = not metric.split_by and set(calc.split_by.values()) == {None}
-            if isinstance(calc, Divide) and wider and (
-                (calc.metric, calc.params, calc.filters, calc.each)
-                == (metric.id, metric.params, metric.filters, metric.each)
-            ):
-                raise ValueError("같은 지표를 더 넓은 묶음의 값으로 나눌 때는 share를 쓴다")
         else:
             along = dimensions.get(calc.along)
             if along is None:
