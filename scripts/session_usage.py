@@ -32,7 +32,7 @@ def label(given: dict[str, Any]) -> str:
 
 
 def measure(lines: Iterable[str]) -> Usage:
-    calls: dict[str, dict[str, Any]] = {}
+    calls: dict[str, tuple[dict[str, Any], list[Result]]] = {}
     done: set[str] = set()
     results: list[Result] = []
     runs: list[list[Result]] = [[]]
@@ -46,18 +46,18 @@ def measure(lines: Iterable[str]) -> Usage:
             runs.append([])
         for block in blocks:
             if block["type"] == "tool_use" and block["id"] not in calls:
-                calls[block["id"]] = {"tool_name": block["name"], "tool_input": block["input"]}
                 if block["name"] in ENDS_RUN:
                     runs.append([])
+                calls[block["id"]] = {"tool_name": block["name"], "tool_input": block["input"]}, runs[-1]
                 if block["name"] == "Agent":
                     agents[block["input"].get("subagent_type", "general-purpose")] += 1
             elif block["type"] == "tool_result" and block["tool_use_id"] in calls.keys() - done:
                 done.add(block["tool_use_id"])
-                call = calls[block["tool_use_id"]]
+                call, run = calls[block["tool_use_id"]]
                 result = Result(shown_chars(block.get("content") or ""), call["tool_name"], label(call["tool_input"]))
                 results.append(result)
                 if is_lookup(call):
-                    runs[-1].append(result)
+                    run.append(result)
     return Usage(results, [run for run in runs if run], agents)
 
 

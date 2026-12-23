@@ -41,6 +41,7 @@ class Batch(NamedTuple):
     Batch([call("Bash", 101, "cd src && git -C C:/repo --no-pager diff | head -5")], True),
     Batch([call("Bash", 101, "for f in *.md; do cat $f; done")], True),
     Batch([call("Bash", 101, "uv run pytest -q | tail -40")], False),
+    Batch([call("Bash", 101, "uv run pytest -q tests/test_look.py")], False),
     Batch([call("Bash", 101, "git commit -m 'fix: grep, cat'")], False),
     Batch([call("Read", 90), call("Edit", 5), call("Read", 90)], False),
     Batch([{**call("Read", 0), "tool_response": [{"type": "text", "text": "가" * 101}]}], True),

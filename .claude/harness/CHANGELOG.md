@@ -89,3 +89,5 @@
 | 2026-12-23 | 쌓임 | workflow | `.claude/rules/workflow.md`, `scripts/`, `CLAUDE.md`, `pyproject.toml` | 다시 쓸 스크립트는 `scripts/`에서 추적하고 검사하며, 한 번 쓰는 스크립트와 PR 초안은 브랜치별 임시 폴더에 두고 병합 뒤 지우게 함 | 한 번 쓴 스크립트와 병합된 PR의 초안이 `_workspace/`에 쌓였음(사용자 지적) | 장치 없음: 다시 쓸지는 사람이 판단함 | 요청: 2026-12-23 |
 | 2026-12-23 | 보완 | workflow | `.gitignore`, `.claude/rules/docs.md`, `.claude/skills/run-evaluation/SKILL.md` | 핸드오프를 `_workspace/`에서 저장소 루트로 옮기고 계속 추적하지 않음 | 사용자 지시 | .gitignore | 요청: 2026-12-23 |
 | 2026-12-23 | 보완 | boundary | `.claude/harness/config.json` | 산출물(`outputs`)에 `scripts/`를 더함 | 다시 쓸 스크립트의 버그를 평가가 찾았는데, 평가 대상에 들지 않아 PR 전 검토만 받게 되어 있었음(사용자 결정) | .claude/harness/config.json | 요청: 2026-12-23 |
+| 2026-12-23 | 보완 | workflow | `.claude/rules/reading.md` | `reader`에는 지금 정할 것에 필요한 질문만 맡기고 독립된 질문은 나눠 부르게 함. 컬럼이 쓰이는 파일은 `scripts/column_usage.py`로 봄 | 계획 단계에서 구현의 세부까지 여섯 질문을 한 번에 맡겨 3분 넘게 기다렸음(사용자 지적) | 장치 없음: 질문의 범위는 메인이 정함 | 요청: 2026-12-23 |
+| 2026-12-23 | 보완 | workflow | `.claude/rules/workflow.md`, `.claude/hooks/lookup_total.py` | 하네스가 부르는 스크립트의 자리를 나누고 검토 diff도 병합 뒤 지우게 함. `look.py`는 실행할 때만 조회로 셈 | #28 2라운드의 남은 지적과 사용자 결정 | tests/test_lookup_total.py | 요청: 2026-12-23 |

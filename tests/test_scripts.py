@@ -1,7 +1,8 @@
 import json
+from pathlib import Path
 from typing import Any
 
-from column_usage import places
+from column_usage import places, texts
 from session_usage import Result, measure
 
 
@@ -32,8 +33,8 @@ def test_session_usage_splits_lookups_into_runs() -> None:
         row("assistant", use("4", "Agent", subagent_type="reader")),
         row("user", result("4", 1)),
         row("assistant", use("4", "Agent", subagent_type="reader")),
-        row("assistant", use("5", "Read", file_path="c.md")),
-        row("user", result("5", 2)),
+        row("assistant", use("5", "Read", file_path="c.md"), use("e", "Edit", file_path="c.md")),
+        row("user", result("5", 2), result("e", 1)),
         row("user", {"type": "text", "text": "다음"}),
         row("assistant", use("6", "Read", file_path="d.md")),
         row("user", result("6", 4)),
@@ -43,7 +44,7 @@ def test_session_usage_splits_lookups_into_runs() -> None:
         [Result(2, "Read", "c.md")],
         [Result(4, "Read", "d.md")],
     ]
-    assert [found.chars for found in usage.results] == [5, 7, 3, 1, 2, 4]
+    assert [found.chars for found in usage.results] == [5, 7, 3, 1, 2, 1, 4]
     assert usage.agents == {"reader": 1}
 
 
@@ -53,3 +54,13 @@ def test_column_usage_needs_table_and_column_in_the_same_text() -> None:
         "평가셋": {"D01": "select unit_price from gold.items"},
     }
     assert places("items", "price", sources) == {"SQL": ["both"]}
+
+
+def test_column_usage_keeps_files_with_the_same_name(tmp_path: Path) -> None:
+    for folder in ("business_rules", "metrics"):
+        (tmp_path / "ontology" / folder).mkdir(parents=True)
+        (tmp_path / "ontology" / folder / "late.yaml").write_text(folder, encoding="utf-8")
+    assert texts(tmp_path)["온톨로지"] == {
+        "ontology/business_rules/late": "business_rules",
+        "ontology/metrics/late": "metrics",
+    }
