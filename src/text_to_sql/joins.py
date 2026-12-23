@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from text_to_sql.ir import (
     Dimension,
     DimensionFilter,
+    DimensionRef,
     EntityDimension,
     Filter,
     MetricFilter,
@@ -99,6 +100,16 @@ def base_metrics(metric: str, ontology: Ontology) -> list[str]:
     if item["aggregation"] != "RATIO":
         return [metric]
     return [base for part in ("numerator", "denominator") for base in base_metrics(item[part], ontology)]
+
+
+def value_fan_outs(value: DimensionRef, per: str, ontology: Ontology) -> list[str]:
+    """개체 하나에 값이 여럿 짝지어지는 관계의 id를 모은다. 비어 있으면 개체마다 값이 하나로 정해진다."""
+    return list(dict.fromkeys(
+        step.relationship
+        for node in _dimension_nodes(value, ontology)
+        for step in _path(per, node.concept, ontology)
+        if step.fans_out
+    ))
 
 
 def releases_orders(metric: str, ontology: Ontology) -> bool:

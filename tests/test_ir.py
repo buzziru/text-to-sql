@@ -437,7 +437,7 @@ INVALID = {
             {"type": "minus", "metric": "customer_count", "split_by": {"product_category": None}}]}],
         "dimensions": [STATE]}),
     "each.grain이 요일": Invalid(
-        "metrics.0.each.grain\n  Input should be",
+        "metrics.0.metric.each.grain\n  Input should be",
         {"metrics": [{"id": "order_count", "each": each("day_of_week")}], "filters": [YEARS]}),
     "having.column이 모르는 이름": Invalid(
         "having.column 'product_revenue'이 IR의 지표가 아니다",

@@ -10,7 +10,13 @@ from pydantic import ValidationError
 
 from text_to_sql.ir import IR
 from text_to_sql.ontology import Ontology, load_ontology
-from text_to_sql.validate import ir_calc_problems, ir_order_problems, ir_params_problems, missing_ids
+from text_to_sql.validate import (
+    ir_calc_problems,
+    ir_order_problems,
+    ir_params_problems,
+    ir_value_problems,
+    missing_ids,
+)
 
 STATUSES = {"ok", "ontology", "ir"}
 
@@ -23,9 +29,8 @@ def ir_problems(raw: dict[str, Any], ontology: Ontology) -> tuple[list[str], lis
         return [str(error)], []
     if missing := sorted(f"{kind}:{name}" for kind, name in missing_ids([ir], ontology)):
         return [], missing
-    return [
-        *ir_params_problems(ir, ontology), *ir_calc_problems(ir, ontology), *ir_order_problems(ir, ontology)
-    ], []
+    checks = [ir_params_problems, ir_calc_problems, ir_order_problems, ir_value_problems]
+    return [problem for check in checks for problem in check(ir, ontology)], []
 
 
 def row_problems(row: dict[str, Any], ontology: Ontology) -> list[str]:

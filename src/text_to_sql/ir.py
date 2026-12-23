@@ -22,7 +22,7 @@ from enum import StrEnum
 from itertools import pairwise
 from typing import Annotated, Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Discriminator, Field, Tag, model_validator
 
 
 class _Model(BaseModel):
@@ -235,7 +235,7 @@ class SegmentFilter(_Model):
     negate: bool = False
 
 
-class _Counted(_Model):
+class Counted(_Model):
     """지표가 세는 주문의 범위.
 
     지표는 배송 완료 주문만 센다. `orders`가 `all`이면 취소와 배송 중을 포함한 모든 상태의 주문을 센다. 일부
@@ -257,7 +257,7 @@ class Subtrahend(_Model):
     absolute: bool = False
 
 
-class MetricFilter(_Counted):
+class MetricFilter(Counted):
     """개체마다 지표를 집계해 조건을 만족하는 개체만 남긴다.
 
     집계할 행이 없는 개체의 개수 지표는 0이고, 그 밖의 지표는 비어 조건을 만족하지 않는다. 6~8월에
@@ -400,7 +400,7 @@ def check_distinct(dimensions: list[Dimension]) -> None:
         raise ValueError(f"내용이 같은 차원이 두 번 있다: {repeated}. 한 개체 안의 짝은 IR로 적지 못한다")
 
 
-class EntityDimension(_Counted):
+class EntityDimension(Counted):
     """개체마다 지표를 집계한 값으로 결과를 나누는 차원.
 
     주문의 판매자 수별 배송 일수는 per order, metric seller_count다. `filters`는 `MetricFilter`처럼
@@ -466,7 +466,7 @@ class Each(_Model):
     skip_empty: bool = False
 
 
-class Measure(_Counted):
+class Measure(Counted):
     """지표 하나를 집계하는 조건. 지표마다 따로 집계해 결과의 차원값으로 결합한다.
 
     `filters`는 IR의 `filters`에 더해 이 지표에만 건다(전체 리뷰 수 옆의 1~2점 리뷰 수). 모든 지표에
@@ -632,7 +632,49 @@ class MetricRef(Measure):
         return self.name or self.id
 
 
-class Having(_Counted):
+class ValueAggregate(Measure):
+    """개체마다 하나인 차원값을 집계한 결과의 지표 열.
+
+    승인부터 인계까지 걸린 일수의 평균은 per order, of는 approved_date부터 carrier_date까지의 `elapsed`다.
+    `of`에는 수치 차원이나 `elapsed`를 적는다. `per`는 값을 한 번씩 셀 개체이고, 그 개체 하나에 값이 하나로
+    정해져야 한다. 같은 값도 `per`에 따라 평균이 다르다. 고객의 마지막 구매 후 경과일은 per customer면 고객
+    평균이고 per order면 주문이 많은 고객을 그만큼 더 센 평균이다.
+
+    값이 없는 개체는 빼고 센다. 두 시점의 순서가 뒤바뀐 기간은 음수로 두고 함께 집계한다. 같은 뜻의 지표가
+    있으면 그 지표를 쓰고, 개체마다 지표를 집계한 값으로 나누거나 거르려면 `EntityDimension`이나 `MetricFilter`를 쓴다.
+    """
+
+    aggregate: Literal["avg", "median", "min", "max"]
+    per: str
+    of: DimensionRef
+    calc: list[Calc] = []
+    name: str
+
+    @model_validator(mode="after")
+    def _check(self) -> Self:
+        if self.of.bins is not None or self.of.grain is not None:
+            raise ValueError("집계할 값에는 bins와 grain을 쓰지 않는다")
+        if self.params:
+            raise ValueError("차원값의 집계는 파라미터를 받지 않는다")
+        return self
+
+    @property
+    def ref(self) -> str:
+        return self.name
+
+
+def _metric_kind(value: object) -> str:
+    aggregates = "aggregate" in value if isinstance(value, dict) else isinstance(value, ValueAggregate)
+    return "value" if aggregates else "metric"
+
+
+ResultMetric = Annotated[
+    Annotated[MetricRef, Tag("metric")] | Annotated[ValueAggregate, Tag("value")],
+    Discriminator(_metric_kind),
+]
+
+
+class Having(Counted):
     """결과 행마다 집계한 지표에 거는 조건(SQL의 HAVING). 결과에 없는 지표도 쓸 수 있다.
 
     `calc`를 하기 전의 지표 값과 비교하고, 행은 `calc`를 마친 뒤에 거른다. IR의 `filters`만 걸리고 지표
@@ -716,7 +758,7 @@ class IR(_Model):
     평균, 중앙값, 비율 지표나 `each`, `divide`, 값이 `null`인 `split_by`가 있으면 `shown`을 쓰지 않는다.
     """
 
-    metrics: list[MetricRef] = Field(min_length=1)
+    metrics: list[ResultMetric] = Field(min_length=1)
     dimensions: list[Dimension] = []
     filters: list[Filter] = []
     having: list[Having | ColumnHaving | DimensionHaving] = []
@@ -782,7 +824,7 @@ class IR(_Model):
             if not isinstance(dimension, DimensionRef) or dimension.id is None:
                 raise ValueError(f"split_by의 '{ref}'는 온톨로지 차원이 아니라 다른 차원으로 바꾸지 못한다")
 
-    def _check_ratio(self, metric: MetricRef) -> None:
+    def _check_ratio(self, metric: ResultMetric) -> None:
         """나누어질 지표와 나눌 지표가 세는 주문과 조건을 건 차원이 맞는지 본다."""
         divide = next((calc for calc in metric.calc if isinstance(calc, Divide)), None)
         if divide is None:
@@ -793,11 +835,12 @@ class IR(_Model):
                     "나누어질 지표와 나눌 지표의 orders가 다르다. 일부 상태의 비율이면 둘 다 all로 두고 "
                     "나누어질 지표의 filters에 주문 상태를 건다"
                 )
-        split = {d.id for d in metric.split(self.dimensions) if isinstance(d, DimensionRef) and d.id is not None}
-        matched = filtered_dimensions([*self.filters, *metric.filters]) | split
-        unmatched = filtered_dimensions(divide.filters) - matched
-        if unmatched:
-            raise ValueError(f"나눌 지표에만 조건을 건 차원이 있다: {sorted(unmatched)}. 나누어질 지표에도 조건을 건다")
+            split = {d.id for d in part.split(self.dimensions) if isinstance(d, DimensionRef) and d.id is not None}
+            matched = filtered_dimensions([*self.filters, *part.filters]) | split
+            if unmatched := filtered_dimensions(divide.filters) - matched:
+                raise ValueError(
+                    f"나눌 지표에만 조건을 건 차원이 있다: {sorted(unmatched)}. 나누어질 지표에도 조건을 건다"
+                )
 
     def _check_measures(self) -> None:
         """결과 행을 만들 지표가 있는지, `each`를 쓸 수 있는지, 조건이 서로 어긋나지 않는지 본다."""
@@ -845,7 +888,7 @@ class IR(_Model):
         if set(partition) >= dimensions.keys():
             raise ValueError(f"{field}에는 IR의 차원 가운데 일부만 적는다")
 
-    def _check_change(self, change: Change, metric: MetricRef) -> None:
+    def _check_change(self, change: Change, metric: ResultMetric) -> None:
         grouped = [
             d for d in metric.split(self.dimensions)
             if isinstance(d, DimensionRef) and d.id == change.time_dimension
@@ -866,7 +909,7 @@ class IR(_Model):
                 "change.time_dimension이 dimensions에도, 시작과 끝이 있는 시간 범위에도 없어 앞당길 기간이 없다"
             )
 
-    def _check_calc(self, calc: Calc, metric: MetricRef, dimensions: dict[str, Dimension]) -> None:
+    def _check_calc(self, calc: Calc, metric: ResultMetric, dimensions: dict[str, Dimension]) -> None:
         undivided = {ref for ref, target in metric.split_by.items() if target is None}
         if (isinstance(calc, Share) and undivided) or (
             isinstance(calc, (RunningTotal, MovingAverage)) and calc.along in undivided
@@ -887,8 +930,11 @@ class IR(_Model):
                 same_rows = same_rows and placed_contents(moved.split(self.dimensions)) == placed_contents(
                     divide.split(self.dimensions)
                 )
-            if same_rows and (calc.metric, calc.params, calc.filters, calc.each, calc.orders) == (
-                metric.id, metric.params, metric.filters, metric.each, metric.orders
+            if (
+                same_rows
+                and isinstance(metric, MetricRef)
+                and (calc.metric, calc.params, calc.filters, calc.each, calc.orders)
+                == (metric.id, metric.params, metric.filters, metric.each, metric.orders)
             ):
                 raise ValueError(f"같은 지표를 같은 조건으로 {calc.type}하면 늘 같은 값이다")
         else:

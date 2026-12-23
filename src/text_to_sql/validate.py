@@ -5,6 +5,7 @@ from collections.abc import Iterator
 from text_to_sql.ir import (
     IR,
     Change,
+    Counted,
     Dimension,
     DimensionFilter,
     DimensionRef,
@@ -18,12 +19,14 @@ from text_to_sql.ir import (
     Minus,
     MovingAverage,
     Op,
+    ResultMetric,
     RunningTotal,
     SegmentFilter,
     TimeRangeFilter,
+    ValueAggregate,
 )
 from text_to_sql.ir_forms import all_filters, operands
-from text_to_sql.joins import VALID_ORDER, releases_orders
+from text_to_sql.joins import RELEASABLE_GRAINS, VALID_ORDER, releases_orders, value_fan_outs
 from text_to_sql.ontology import Ontology, metric_parameters, params_problems, rule_parameters
 
 type Reference = tuple[str, str]
@@ -72,7 +75,11 @@ def referenced_ids(ir: IR) -> set[Reference]:
             refs.update({("dimension", item.each.id), ("time_grain", f"{item.each.id}/{item.each.grain}")})
 
     for metric in ir.metrics:
-        refs.add(("metric", metric.id))
+        if isinstance(metric, ValueAggregate):
+            refs.add(("concept", metric.per))
+            dimension(metric.of)
+        else:
+            refs.add(("metric", metric.id))
         measure(metric)
         for calc in metric.calc:
             if isinstance(calc, Change):
@@ -107,7 +114,8 @@ def missing_ids(irs: list[IR], ontology: Ontology) -> set[Reference]:
 def ir_params_problems(ir: IR, ontology: Ontology) -> Iterator[str]:
     """IR이 가리키는 지표와 규칙마다 파라미터 값이 빠지거나 남거나 범위를 벗어났는지 본다."""
     for metric in ir.metrics:
-        yield from params_problems(metric.ref, metric.params, metric_parameters(metric.id, ontology), ontology)
+        if isinstance(metric, MetricRef):
+            yield from params_problems(metric.ref, metric.params, metric_parameters(metric.id, ontology), ontology)
     parts = [
         *operands(ir),
         *(item for item in ir.dimensions if isinstance(item, EntityDimension)),
@@ -123,25 +131,50 @@ def ir_params_problems(ir: IR, ontology: Ontology) -> Iterator[str]:
 
 
 def ir_order_problems(ir: IR, ontology: Ontology) -> Iterator[str]:
-    """모든 상태의 주문을 셀 수 없는 지표에서 풀었는지, 배송 완료만 세면서 다른 상태를 보는지 본다."""
-    parts: list[tuple[str, str, list[Dimension], list[Filter]]] = [
-        (part.metric, part.orders, part.split(ir.dimensions), [*ir.filters, *part.filters]) for part in operands(ir)
-    ]
-    parts += [(m.id, m.orders, m.split(ir.dimensions), [*ir.filters, *m.filters]) for m in ir.metrics]
-    parts += [(h.metric, h.orders, ir.dimensions, ir.filters) for h in ir.having if isinstance(h, Having)]
-    parts += [(d.metric, d.orders, [], d.filters) for d in ir.dimensions if isinstance(d, EntityDimension)]
-    for item in all_filters(ir):
-        if isinstance(item, MetricFilter):
-            compared = [item.metric, item.minus.metric] if item.minus else [item.metric]
-            parts += [(metric, item.orders, [], item.filters) for metric in compared]
-    for metric, orders, dimensions, filters in parts:
-        if orders == "all":
-            if not releases_orders(metric, ontology):
+    """모든 상태의 주문을 셀 수 없는 지표에서 풀었는지, 배송 완료만 세면서 다른 상태를 보는지 본다.
+
+    배송 완료만 고르는 조건은 기본 조건과 답이 같아 받는다. 취소만 빼는 조건처럼 다른 상태도 고르는 조건은 받지 않는다.
+    """
+
+    def problems(metric: str, scope: Counted, dimensions: list[Dimension], filters: list[Filter]) -> Iterator[str]:
+        if scope.orders == "all":
+            if isinstance(scope, ValueAggregate):
+                releasable = scope.per in RELEASABLE_GRAINS
+            else:
+                releasable = releases_orders(metric, ontology)
+            if not releasable:
                 yield f"{metric}: 배송 완료 주문으로만 정의된 지표라 orders에 all을 쓰지 못한다"
         elif any(d.id == ORDER_STATUS for d in dimensions if isinstance(d, DimensionRef)) or any(
             map(_looks_beyond_delivered, filters)
         ):
             yield f"{metric}: 배송 완료 주문만 세므로 다른 주문 상태를 보려면 orders를 all로 둔다"
+
+    for metric in ir.metrics:
+        name = metric.ref if isinstance(metric, ValueAggregate) else metric.id
+        yield from problems(name, metric, metric.split(ir.dimensions), [*ir.filters, *metric.filters])
+    for operand in operands(ir):
+        yield from problems(operand.metric, operand, operand.split(ir.dimensions), [*ir.filters, *operand.filters])
+    for having in ir.having:
+        if isinstance(having, Having):
+            yield from problems(having.metric, having, ir.dimensions, ir.filters)
+    for entity in (*ir.dimensions, *all_filters(ir)):
+        if isinstance(entity, (EntityDimension, MetricFilter)):
+            yield from problems(entity.metric, entity, [], entity.filters)
+        if isinstance(entity, MetricFilter) and entity.minus is not None:
+            yield from problems(entity.minus.metric, entity, [], entity.filters)
+
+
+def ir_value_problems(ir: IR, ontology: Ontology) -> Iterator[str]:
+    """집계할 차원값이 수치인지, `per`의 개체마다 하나로 정해지는지 본다."""
+    for metric in ir.metrics:
+        if not isinstance(metric, ValueAggregate):
+            continue
+        if metric.of.id is not None:
+            dimension = ontology.dimensions[metric.of.id]
+            if dimension["data_type"] != "number" or not dimension.get("aggregatable", True):
+                yield f"{metric.ref}: {metric.of.id}은 크기를 더하거나 평균할 수 있는 값이 아니라 집계하지 못한다"
+        if value_fan_outs(metric.of, metric.per, ontology):
+            yield f"{metric.ref}: {metric.per} 하나에 값이 여럿이라 하나로 정해지지 않는다. per를 값이 속한 개체로 둔다"
 
 
 def _looks_beyond_delivered(item: Filter) -> bool:
@@ -169,12 +202,15 @@ def ir_calc_problems(ir: IR, ontology: Ontology) -> Iterator[str]:
             yield from _shown_total_problems(metric, ontology)
 
 
-def _shown_total_problems(metric: MetricRef, ontology: Ontology) -> Iterator[str]:
+def _shown_total_problems(metric: ResultMetric, ontology: Ontology) -> Iterator[str]:
     subtrahends = [calc for calc in metric.calc if isinstance(calc, Minus)]
     if any(measure.each for measure in (metric, *subtrahends)) or any(isinstance(c, Divide) for c in metric.calc):
         yield f"{metric.ref}: 다시 집계하거나 나눈 값은 행끼리 더할 수 없어 totals에 shown을 쓰지 못한다"
     if any(None in measure.split_by.values() for measure in (metric, *subtrahends)):
         yield f"{metric.ref}: 행마다 되풀이되는 값은 더할 수 없어 totals에 shown을 쓰지 못한다"
-    for id_ in (metric.id, *(calc.metric for calc in subtrahends)):
+    if isinstance(metric, ValueAggregate):
+        yield f"{metric.ref}: 차원값의 집계는 행의 값을 더할 수 없어 totals에 shown을 쓰지 못한다"
+    ids = [metric.id] if isinstance(metric, MetricRef) else []
+    for id_ in (*ids, *(calc.metric for calc in subtrahends)):
         if ontology.metrics[id_]["aggregation"] not in SUMMABLE:
             yield f"{metric.ref}: {id_}은 행의 값을 더할 수 없어 totals에 shown을 쓰지 못한다"
