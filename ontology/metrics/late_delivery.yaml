@@ -68,3 +68,29 @@ metrics:
 
     default_filters:
       - rule: late_delivery
+
+  - id: average_delivery_days
+    name: Average Delivery Days
+    aliases:
+      - 평균 배송 일수
+      - 평균 배송 기간
+      - 평균 배송 소요일
+
+    description: >
+      주문한 날부터 고객에게 배송된 날까지 걸린 일수의 평균.
+
+    aggregation: AVG
+
+    grain:
+      concept: order
+      attribute: order_id
+
+    source:
+      table: gold.fact_orders
+      column:
+        - order_purchase_timestamp
+        - order_delivered_customer_date
+      operation: days_between
+
+    default_filters:
+      - rule: delivery_date_recorded

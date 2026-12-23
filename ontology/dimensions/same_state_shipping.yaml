@@ -1,0 +1,34 @@
+id: same_state_shipping
+
+name: Same State Shipping
+
+aliases:
+  - 같은 주 판매 여부
+  - 같은 주 배송 여부
+  - 고객과 판매자가 같은 주인지
+
+source:
+  concept: order_item
+  attribute: shipped_within_state
+
+data_type: string
+
+labels:
+  true: 같은 주
+  false: 다른 주
+
+result_notes:
+  - metric: order_count
+    text: 같은 주와 다른 주의 판매자가 함께 상품을 판 주문은 양쪽에서 세므로, 주문 수의 합이 전체 주문 수보다 클 수 있다.
+  - metric: late_order_count
+    text: 같은 주와 다른 주의 판매자가 함께 상품을 판 주문은 양쪽에서 세므로, 지연 주문 수의 합이 전체 지연 주문 수보다 클 수 있다.
+  - metric: delivery_recorded_order_count
+    text: 같은 주와 다른 주의 판매자가 함께 상품을 판 주문은 양쪽에서 세므로, 합이 전체보다 클 수 있다.
+  - metric: customer_count
+    text: 같은 주와 다른 주의 판매자에게 모두 산 고객은 양쪽에서 세므로, 고객 수의 합이 전체 고객 수보다 클 수 있다.
+  - metric: repeat_customer_count
+    text: 같은 주와 다른 주의 판매자에게 모두 산 재구매 고객은 양쪽에서 세므로, 재구매 고객 수의 합이 전체 재구매 고객 수보다 클 수 있다.
+  - metric: seller_count
+    text: 같은 주와 다른 주의 고객에게 모두 판 판매자는 양쪽에서 세므로, 판매자 수의 합이 전체 판매자 수보다 클 수 있다.
+  - metric: sold_product_count
+    text: 같은 주와 다른 주의 고객에게 모두 팔린 상품은 양쪽에서 세므로, 상품 종류 수의 합이 전체 상품 종류 수보다 클 수 있다.

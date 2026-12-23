@@ -104,7 +104,7 @@ def value_source(dimension: str, ontology: Ontology) -> tuple[Node, str | None]:
     return Node(source["concept"], column["table"]), column["column"]
 
 
-def null_value_probe(metric: str, dimension: str, plan: JoinPlan, ontology: Ontology) -> str:
+def null_value_probe(dimension: str, plan: JoinPlan, ontology: Ontology) -> str:
     clause, aliases = aliased_from(plan)
     node, column = value_source(dimension, ontology)
     value = f"{aliases[node]}.{column}"
@@ -115,17 +115,15 @@ def null_value_probe(metric: str, dimension: str, plan: JoinPlan, ontology: Onto
         clause += f" LEFT JOIN {verdicts} r ON r.{key} = {aliases[node]}.{key}"
         value = "r.verdict"
     where = f"{value} IS NULL"
-    if {"rule": "valid_order"} in ontology.metrics[metric]["default_filters"]:
-        rule = ontology.rules["valid_order"]
-        delivered = f"SELECT order_id FROM {rule['scope']['table']} WHERE {rule['condition']}"
-        where += f" AND t0.order_id IN ({delivered})"
+    if VALID_ORDER in plan.row_filters:
+        where += f" AND {condition_sql(VALID_ORDER, aliases, ontology)}"
     return f"(SELECT 1 FROM {clause} WHERE {where} LIMIT 1)"
 
 
 def unlabeled_null_dimensions(ontology: Ontology, row_count: RowCount) -> dict[str, str]:
     first_metric_with_null = {}
     for metric, dimension, plan in results(ontology, JoinPlan):
-        if dimension not in first_metric_with_null and row_count(null_value_probe(metric, dimension, plan, ontology)):
+        if dimension not in first_metric_with_null and row_count(null_value_probe(dimension, plan, ontology)):
             first_metric_with_null[dimension] = metric
     assert first_metric_with_null
     return {d: m for d, m in first_metric_with_null.items() if "null_label" not in ontology.dimensions[d]}

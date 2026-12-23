@@ -1,0 +1,28 @@
+id: seller_state
+
+name: Seller State
+
+aliases:
+  - 판매자 주(State)
+  - 판매자 주
+  - 판매자 지역
+
+source:
+  concept: seller
+  attribute: seller_state
+
+data_type: string
+
+result_notes:
+  - metric: order_count
+    text: 여러 주의 판매자가 상품을 판 주문은 주마다 세므로, 판매자 주별 주문 수의 합이 전체 주문 수보다 클 수 있다.
+  - metric: late_order_count
+    text: 여러 주의 판매자가 상품을 판 주문은 주마다 세므로, 판매자 주별 지연 주문 수의 합이 전체 지연 주문 수보다 클 수 있다.
+  - metric: delivery_recorded_order_count
+    text: 여러 주의 판매자가 상품을 판 주문은 주마다 세므로, 판매자 주별 합이 전체보다 클 수 있다.
+  - metric: customer_count
+    text: 여러 주의 판매자에게 산 고객은 주마다 세므로, 판매자 주별 고객 수의 합이 전체 고객 수보다 클 수 있다.
+  - metric: repeat_customer_count
+    text: 여러 주의 판매자에게 산 재구매 고객은 주마다 세므로, 판매자 주별 재구매 고객 수의 합이 전체 재구매 고객 수보다 클 수 있다.
+  - metric: sold_product_count
+    text: 여러 주의 판매자가 판 상품은 주마다 세므로, 판매자 주별 상품 종류 수의 합이 전체 상품 종류 수보다 클 수 있다.
