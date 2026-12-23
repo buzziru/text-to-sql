@@ -7,7 +7,18 @@ import pytest
 from test_ontology import REFERENCE_DATES, SAMPLE_PARAMS, resolve
 
 from text_to_sql.config import DB_PATH
-from text_to_sql.ir import DimensionFilter, DimensionRef, Filter, Op, OrderScope, Scalar, SegmentFilter
+from text_to_sql.ir import (
+    DimensionFilter,
+    DimensionRef,
+    Elapsed,
+    Filter,
+    Op,
+    OrderScope,
+    PeriodUnit,
+    Scalar,
+    SegmentFilter,
+    ValueAggregate,
+)
 from text_to_sql.joins import VALID_ORDER, ExistsFilter, JoinPlan, Node, Rejection, plan_joins
 from text_to_sql.ontology import Ontology, load_ontology
 
@@ -374,3 +385,99 @@ def test_released_order_count_covers_orders_of_every_status(row_count: RowCount,
     assert row_count(f"(({case.expected}) EXCEPT ({DELIVERED_ORDERS}))") > 0
     planned = planned_keys("order_count", case.filters, "order_id", orders="all")
     assert_same_rows(row_count, planned, case.expected)
+
+
+def days_between(start: str, end: str) -> DimensionRef:
+    return DimensionRef(elapsed=Elapsed(start=start, end=end, unit=PeriodUnit.DAY))
+
+
+def planned_order_days(days: DimensionRef, dimensions: list[str], orders: OrderScope) -> str:
+    value = ValueAggregate(name="days", aggregate="avg", per="order", of=days, orders=orders)
+    split = [DimensionRef(id=dimension) for dimension in dimensions]
+    plan = plan_joins(value, split, [], ONTOLOGY, orders=orders)
+    assert isinstance(plan, JoinPlan)
+    assert plan.exists_filters == []
+    assert days.elapsed is not None
+    clause, aliases = aliased_from(plan)
+    sources = [value_source(d, ONTOLOGY) for d in (*dimensions, days.elapsed.start, days.elapsed.end)]
+    *columns, start, end = [f"{aliases[node]}.{column}" for node, column in sources]
+    selected = ", ".join(["t0.order_id", *columns, f"CAST({end} AS DATE) - CAST({start} AS DATE)"])
+    keyword = "SELECT" if plan.distinct_key is None else "SELECT DISTINCT"
+    conditions = [condition_sql(item, aliases, ONTOLOGY) for item in plan.row_filters]
+    return f"{keyword} {selected} FROM {clause} WHERE {' AND '.join(['TRUE', *conditions])}"
+
+
+HANDOVER_DAYS = "date_diff('day', o.order_approved_at, o.order_delivered_carrier_date)"
+HANDOVER_DAYS_BY_STATE = (
+    f"SELECT o.order_id, c.customer_state, {HANDOVER_DAYS} FROM silver.orders o"
+    " JOIN silver.customers c USING (customer_id)"
+)
+HANDOVER_DAYS_BY_ITEM = (
+    f"SELECT o.order_id, i.category, {HANDOVER_DAYS} FROM silver.orders o"
+    f" LEFT JOIN ({CATEGORIZED_ITEMS}) i USING (order_id)"
+)
+HANDOVER_DAYS_BY_CATEGORY = HANDOVER_DAYS_BY_ITEM.replace("SELECT", "SELECT DISTINCT", 1)
+
+
+def days_since_first_purchase(first_among: str) -> str:
+    purchases = "SELECT * FROM silver.orders JOIN silver.customers USING (customer_id)"
+    first = (
+        f"SELECT customer_unique_id, MIN(order_purchase_timestamp) AS first_at FROM ({purchases})"
+        f" WHERE {first_among} GROUP BY customer_unique_id"
+    )
+    return (
+        f"SELECT p.order_id, date_diff('day', f.first_at, p.order_purchase_timestamp) FROM ({purchases}) p"
+        f" JOIN ({first}) f USING (customer_unique_id) WHERE p.order_status = 'delivered'"
+    )
+
+
+class OrderDays(NamedTuple):
+    days: DimensionRef
+    dimensions: list[str]
+    orders: OrderScope
+    expected: str
+    mistakes: list[str]
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        pytest.param(
+            OrderDays(
+                days_between("approved_date", "carrier_date"),
+                ["customer_state"],
+                "delivered",
+                f"{HANDOVER_DAYS_BY_STATE} WHERE o.order_status = 'delivered'",
+                [HANDOVER_DAYS_BY_STATE],
+            ),
+            id="배송 완료 주문을 고객 주로 나눔",
+        ),
+        pytest.param(
+            OrderDays(
+                days_between("approved_date", "carrier_date"),
+                ["product_category"],
+                "all",
+                HANDOVER_DAYS_BY_CATEGORY,
+                [HANDOVER_DAYS_BY_ITEM, f"{HANDOVER_DAYS_BY_CATEGORY} WHERE o.order_status = 'delivered'"],
+            ),
+            id="모든 주문을 상품 카테고리로 나눔",
+        ),
+        pytest.param(
+            OrderDays(
+                days_between("first_purchase_date", "purchase_date"),
+                [],
+                "delivered",
+                days_since_first_purchase("order_status = 'delivered'"),
+                [days_since_first_purchase("TRUE")],
+            ),
+            id="첫 구매부터 구매까지",
+        ),
+    ],
+)
+def test_value_aggregate_plan_reads_each_order_value_once(row_count: RowCount, case: OrderDays) -> None:
+    for mistake in case.mistakes:
+        differing = [f"(({a}) EXCEPT ALL ({b}))" for a, b in ((mistake, case.expected), (case.expected, mistake))]
+        assert sum(row_count(rows) for rows in differing) > 0
+    planned = planned_order_days(case.days, case.dimensions, case.orders)
+    assert_same_rows(row_count, planned, case.expected)
+    assert row_count(f"({planned})") == row_count(f"({case.expected})")
