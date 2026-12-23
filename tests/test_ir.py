@@ -378,11 +378,6 @@ INVALID = {
     "차원 없이 share": Invalid(
         "share.within에는 IR의 차원 가운데 일부만 적는다",
         {"metrics": [{"id": "order_count", "calc": [{"type": "share"}]}]}),
-    "running_total.along이 요일": Invalid(
-        "running_total.along에 쓸 수 없는 차원이다: purchase_date",
-        {
-        "metrics": [{"id": "order_count", "calc": [{"type": "running_total", "along": "purchase_date"}]}],
-        "dimensions": [{"id": "purchase_date", "grain": "day_of_week"}]}),
     "running_total.along이 모르는 이름": Invalid(
         "running_total.along 'purchase_date'가 IR의 차원이 아니다",
         {
@@ -543,13 +538,23 @@ INVALID = {
         {"metrics": [{"id": "order_count", "calc": [{
         "type": "divide", "metric": "order_count",
         "each": {"id": "purchase_date", "grain": "day", "stat": "avg"}}]}]}),
-    "each와 같은 단위로 나눈다": Invalid(
-        "each의 month보다 큰 단위로 나눈 결과에만 쓴다: purchase_date",
-        {
-        "metrics": [{"id": "order_count", "each": {"id": "purchase_date", "grain": "month", "stat": "avg"}}],
-        "dimensions": [MONTH],
-        "filters": [{
-            "kind": "time_range", "dimension": "purchase_date", "start": "2018-01-01", "end": "2018-09-01"}]}),
+    "each의 달보다 작은 날짜로 나눈다": Invalid(
+        "each의 month 기간이 통째로 들지 않는 단위로 나눈 결과다: purchase_date",
+        {"metrics": [{"id": "order_count", "each": each("month")}],
+         "dimensions": [{"id": "purchase_date", "grain": "day"}], "filters": [YEARS]}),
+    "each의 주가 걸치는 달로 나눈다": Invalid(
+        "each의 week 기간이 통째로 들지 않는 단위로 나눈 결과다: purchase_date",
+        {"metrics": [{"id": "order_count", "each": each("week")}], "dimensions": [MONTH], "filters": [YEARS]}),
+    "나누지 않은 차원으로 누적한다": Invalid(
+        "split_by로 나누지 않은 차원이 있는 지표에는 running_total을 쓰지 않는다",
+        {"metrics": [*METRIC, {"id": "order_count", "name": "b", "split_by": {"purchase_date": None},
+                               "calc": [{"type": "running_total", "along": "purchase_date"}]}],
+         "dimensions": [MONTH]}),
+    "같은 차원을 적은 split_by로 같은 지표를 나눈다": Invalid(
+        "같은 지표를 같은 조건으로 divide하면 늘 같은 값이다",
+        {"metrics": [{"id": "order_count", "calc": [
+            {"type": "divide", "metric": "order_count", "split_by": {"customer_state": "customer_state"}}]}],
+         "dimensions": [STATE]}),
     "bins와 top_percent를 함께 쓴다": Invalid(
         "bins와 top_percent를 함께 쓰지 않는다",
         {"metrics": METRIC, "dimensions": [{
@@ -664,6 +669,15 @@ def test_invalid_ir_is_rejected(case: Invalid) -> None:
 
 
 VALID: dict[str, Item] = {
+    "요일 순서로 누적": {
+        "metrics": [{"id": "order_count", "calc": [{"type": "running_total", "along": "purchase_date"}]}],
+        "dimensions": [{"id": "purchase_date", "grain": "day_of_week"}]},
+    "주별 누적 옆의 전국 누적": {
+        "metrics": [*METRIC, {"id": "order_count", "name": "total", "split_by": {"customer_state": None},
+                              "calc": [{"type": "running_total", "along": "purchase_date"}]}],
+        "dimensions": [STATE, MONTH]},
+    "월별 결과의 월평균": {
+        "metrics": [{"id": "order_count", "each": each("month")}], "dimensions": [MONTH], "filters": [YEARS]},
     "SP 고객의 주문을 판매자 주로도 나눈다": {
         "metrics": [*METRIC, SELLER_SIDE], "dimensions": [STATE], "filters": [dimension_filter(STATE, "=", "SP")]},
     "두 주와 두 주를 합한 값": {

@@ -360,9 +360,13 @@ def check_conflict(filters: list[Filter]) -> None:
             )
 
 
+def dimension_contents(dimensions: list[Dimension]) -> list[str]:
+    return [d.model_dump_json(exclude={"name"}) for d in dimensions]
+
+
 def check_distinct(dimensions: list[Dimension]) -> None:
     """이름만 다른 같은 차원을 거절한다. 두 열이 늘 같은 값이라 서로 다른 행의 짝이 되지 않는다."""
-    contents = [d.model_dump_json(exclude={"name"}) for d in dimensions]
+    contents = dimension_contents(dimensions)
     repeated = [d.ref for d, content in zip(dimensions, contents, strict=True) if contents.count(content) > 1]
     if repeated:
         raise ValueError(f"내용이 같은 차원이 두 번 있다: {repeated}. 한 개체 안의 짝은 IR로 적지 못한다")
@@ -382,7 +386,8 @@ class EntityDimension(_Model):
     등급으로 나눈 번호이고 1이 가장 크다. 개체 수가 나누어떨어지지 않으면 앞 등급부터 하나씩 더 넣고, 값이
     같으면 식별자 순서로 나눈다. 셋은 함께 쓰지 않고, 셋 다 없으면 값
     그대로 나눈다.
-    개체를 고르기만 할 때는 `MetricFilter`를 쓴다.
+    개체를 고르기만 할 때는 `MetricFilter`를 쓴다. `filters`에는 `MetricFilter`를 쓰지 않는다. 지표로 고른 개체
+    안에서 다시 순위를 매기는 두 단계의 집계는 아직 다루지 않는다.
     """
 
     metric: str
@@ -423,8 +428,8 @@ class Each(_Model):
     없는 기간을 뺀다(판매가 있던 달만 센 월평균). 결과를 같은 시간 차원의 더 큰 단위로 나눴으면
     행마다 거기에 드는 기간만 센다(연도별 월평균, 요일별 하루 평균). 같은 시간 차원에 다른 조건을 걸었으면
     그 조건을 만족하는 날이 하루라도 있는 기간만 센다(평일 조건이면 하루 평균은 평일만, 월평균은 모든 달).
-    같은 단위나 더 작은 단위로는 나누지 않는다. 그 시간 차원에는 시작과 끝이 있는 범위가 IR이나 지표의
-    `filters`에 있어야 한다.
+    기간이 통째로 들지 않는 단위로는 나누지 않는다(월평균을 날짜별로, 주평균을 월별로).
+    그 시간 차원에는 시작과 끝이 있는 범위가 IR이나 지표의 `filters`에 있어야 한다.
     """
 
     id: str
@@ -484,7 +489,7 @@ class Share(_Model):
 class RunningTotal(_Model):
     """`along` 차원의 순서로 앞 행까지 더한 누적값. 나머지 차원마다 따로 누적한다.
 
-    `along`은 시간 차원, `elapsed`, 수치 차원(판매자 매출 십분위), `top_percent`가 아닌
+    `along`은 시간 차원(시간대, 요일 같은 단위도 된다), `elapsed`, 수치 차원(판매자 매출 십분위), `top_percent`가 아닌
     `EntityDimension` 가운데 하나고, 값이 작은 행부터 더한다. 값이 없는 행은 마지막에 더한다.
     """
 
@@ -751,8 +756,8 @@ class IR(_Model):
                 continue
             if dimension.elapsed is not None and each.id in (dimension.elapsed.start, dimension.elapsed.end):
                 raise ValueError(f"each의 '{each.id}'로 잰 경과 기간으로는 결과를 나누지 못한다")
-            if dimension.id == each.id and dimension.grain not in COARSER_GRAINS[each.grain]:
-                raise ValueError(f"each의 {each.grain}보다 큰 단위로 나눈 결과에만 쓴다: {dimension.ref}")
+            if dimension.id == each.id and dimension.grain not in {each.grain, *COARSER_GRAINS[each.grain]}:
+                raise ValueError(f"each의 {each.grain} 기간이 통째로 들지 않는 단위로 나눈 결과다: {dimension.ref}")
 
     def _has_closed_range(self, dimension: str, metric: Measure) -> bool:
         return any(
@@ -800,7 +805,10 @@ class IR(_Model):
             )
 
     def _check_calc(self, calc: Calc, metric: MetricRef, dimensions: dict[str, Dimension]) -> None:
-        if isinstance(calc, (Share, RunningTotal, MovingAverage)) and None in metric.split_by.values():
+        undivided = {ref for ref, target in metric.split_by.items() if target is None}
+        if (isinstance(calc, Share) and undivided) or (
+            isinstance(calc, (RunningTotal, MovingAverage)) and calc.along in undivided
+        ):
             raise ValueError(f"split_by로 나누지 않은 차원이 있는 지표에는 {calc.type}을 쓰지 않는다")
         if isinstance(calc, Share):
             self._check_partition(calc.within, dimensions, "share.within")
@@ -810,10 +818,12 @@ class IR(_Model):
             self._check_split(calc, dimensions)
             if len(metric.calc) > 1 and None in calc.split_by.values():
                 raise ValueError("다른 계산 뒤에 뺄 지표는 결과의 모든 차원으로 나눈다")
-            same = (calc.metric, calc.params, calc.filters, calc.split_by, calc.each) == (
-                metric.id, metric.params, metric.filters, metric.split_by, metric.each
+            same_rows = dimension_contents(calc.split(self.dimensions)) == dimension_contents(
+                metric.split(self.dimensions)
             )
-            if same:
+            if same_rows and (calc.metric, calc.params, calc.filters, calc.each) == (
+                metric.id, metric.params, metric.filters, metric.each
+            ):
                 raise ValueError(f"같은 지표를 같은 조건으로 {calc.type}하면 늘 같은 값이다")
         else:
             along = dimensions.get(calc.along)
@@ -823,7 +833,7 @@ class IR(_Model):
                 if isinstance(calc, MovingAverage) or along.top_percent is not None:
                     raise ValueError(f"{calc.type}.along에 쓸 수 없는 차원이다: {calc.along}")
                 return
-            if isinstance(calc, RunningTotal) and along.grain is None:
+            if isinstance(calc, RunningTotal):
                 return
             if along.elapsed is None and along.grain not in TRUNCATING_GRAINS:
                 raise ValueError(f"{calc.type}.along에 쓸 수 없는 차원이다: {calc.along}")
