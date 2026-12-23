@@ -12,6 +12,7 @@ from text_to_sql.ir import (
     Filter,
     MetricFilter,
     Op,
+    Params,
     PeriodUnit,
     Scalar,
     SegmentFilter,
@@ -241,6 +242,21 @@ def test_elapsed_filter_joins_customer_outside_and_order_inside_exists() -> None
     assert group.filters == [condition, VALID_ORDER]
     assert group.joins[-1].right.concept == "order"
     assert plan("order_count", filters=[condition]).exists_filters == []
+
+
+class DefaultRules(NamedTuple):
+    metric: str
+    expected: dict[str, Params]
+
+
+@pytest.mark.parametrize("case", [
+    DefaultRules("repeat_customer_count_within", {"observable": {"days": 45}, "repeat_within": {"days": 45}}),
+    DefaultRules("product_revenue", {"valid_order": {}}),
+])
+def test_params_reach_only_default_rules_that_take_them(case: DefaultRules) -> None:
+    result = plan_joins(case.metric, [], [], ONTOLOGY, params={"days": 45})
+    assert isinstance(result, JoinPlan)
+    assert {f.rule: f.params for f in result.row_filters if isinstance(f, SegmentFilter)} == case.expected
 
 
 def test_default_filters_and_prerequisite_rules_are_joined() -> None:
