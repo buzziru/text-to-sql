@@ -1,6 +1,8 @@
 import json
+import shutil
 import sys
 import tempfile
+import uuid
 from pathlib import Path
 from typing import Any
 
@@ -34,18 +36,19 @@ def refusal(event: dict[str, Any], max_chars: int) -> str | None:
     count = None if notebook else given.get("limit")
     end = len(lines) if count is None else min(start + count, len(lines))
 
-    state = STATE / f"{event['session_id']}.jsonl"
+    state = STATE / event["session_id"]
     key = str(path.resolve())
     seen = set(range(start, end))
-    if state.is_file():
-        for name, first, last in map(json.loads, state.read_text(encoding="utf-8").splitlines()):
-            if name == key:
-                seen.update(range(first, min(last, len(lines))))
+    for record in state.glob("*.json"):
+        name, first, last = json.loads(record.read_text(encoding="utf-8"))
+        if name == key:
+            seen.update(range(first, min(last, len(lines))))
     size = sum(len(lines[n]) for n in seen)
     if size <= max_chars or declared(path, event["cwd"]):
-        STATE.mkdir(exist_ok=True)
-        with state.open("a", encoding="utf-8") as file:
-            file.write(json.dumps([key, start, end]) + "\n")
+        state.mkdir(parents=True, exist_ok=True)
+        unfinished = state / f"{uuid.uuid4()}.tmp"
+        unfinished.write_text(json.dumps([key, start, end]), encoding="utf-8")
+        unfinished.rename(unfinished.with_suffix(".json"))
         return None
     return (
         f"이 파일에서 읽은 범위가 이번 것까지 {size:,}자로 상한 {max_chars:,}자를 넘는다. "
@@ -59,7 +62,7 @@ def refusal(event: dict[str, Any], max_chars: int) -> str | None:
 if __name__ == "__main__":
     event = json.loads(sys.stdin.buffer.read())
     if event["hook_event_name"] == "SessionStart":
-        (STATE / f"{event['session_id']}.jsonl").unlink(missing_ok=True)
+        shutil.rmtree(STATE / event["session_id"], ignore_errors=True)
         sys.exit()
     limit = json.loads(SETTINGS.read_text(encoding="utf-8"))["bashOutputMaxChars"]
     if message := refusal(event, limit):

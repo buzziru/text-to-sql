@@ -2,6 +2,7 @@
   "check": ["uv run ruff check", "uv run pyright", "uv run pyright -p .claude", "uv run pytest -q -n 4 --dist worksteal"],
   "outputs": [
     "src/",
+    "scripts/",
     "tests/",
     "sql/",
     "ontology/",

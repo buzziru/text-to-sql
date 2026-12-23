@@ -27,3 +27,9 @@
 바뀐 파일이 있는 폴더의 `CLAUDE.md` 규약 가운데 R3이 다루는 설명 규칙 밖의 것을 어긴 곳이 있으면 지적이다.
 
 근거: feat/amount-metric-names, feat/gold-columns-seller-mart, feat/eval-set 평가에서 `new`로 낸 지적(`result_notes` 누락, 별칭 충돌, 규칙 적용 범위 불일치, 평가셋 정답 규약 위반)
+
+## R5. IR 검사가 거절할 것만 거절한다
+
+뜻이 분명한 IR을 거절하면서 대신 적을 길이 없거나, 질문과 다른 답이 되는 IR을 거절이나 안내 없이 통과시키면 지적이다. 지적에는 그 IR과 질문을 함께 적는다.
+
+근거: feat/ir-stage와 feat/ontology-criteria 평가에서 `new`로 낸 지적
