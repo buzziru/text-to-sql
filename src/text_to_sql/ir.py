@@ -269,6 +269,7 @@ class MetricFilter(_Model):
         if self.op not in COMPARISON_OPS:
             raise ValueError("지표 조건에는 비교 연산자와 between만 쓴다")
         check_value(self.op, self.value)
+        check_conflict(self.filters)
         return self
 
 
@@ -277,6 +278,39 @@ Filter = Annotated[
     Field(discriminator="kind"),
 ]
 MetricFilter.model_rebuild()
+
+
+def check_conflict(filters: list[Filter]) -> None:
+    """한 차원에 함께 만족할 수 없는 값을 건 조건을 거절한다.
+
+    조건은 한 행이 모두 만족해야 하므로 카테고리가 A이면서 B인 행은 없고, 결과는 늘 비거나 0이다. 한
+    주문에 A와 B가 모두 있다는 뜻이면 값마다 `MetricFilter`를 하나씩 둔다.
+    """
+    allowed: dict[str, set[Scalar]] = {}
+    excluded: dict[str, set[Scalar]] = {}
+    for f in filters:
+        if not isinstance(f, DimensionFilter) or f.value is None:
+            continue
+        key = f.dimension.model_dump_json(exclude={"name"})
+        values = set(f.value) if isinstance(f.value, list) else {f.value}
+        if f.op in (Op.EQ, Op.IN):
+            allowed[key] = allowed.get(key, values) & values
+        elif f.op in (Op.NE, Op.NOT_IN):
+            excluded.setdefault(key, set()).update(values)
+    for key, values in allowed.items():
+        if not values - excluded.get(key, set()):
+            raise ValueError(
+                f"한 행이 함께 만족할 수 없는 조건이다: {key}. "
+                "한 개체에 두 값이 모두 있다는 뜻이면 값마다 개체별 지표 조건을 둔다"
+            )
+
+
+def check_distinct(dimensions: list[Dimension]) -> None:
+    """이름만 다른 같은 차원을 거절한다. 두 열이 늘 같은 값이라 서로 다른 행의 짝이 되지 않는다."""
+    contents = [d.model_dump_json(exclude={"name"}) for d in dimensions]
+    repeated = [d.ref for d, content in zip(dimensions, contents, strict=True) if contents.count(content) > 1]
+    if repeated:
+        raise ValueError(f"내용이 같은 차원이 두 번 있다: {repeated}. 한 개체 안의 짝은 IR로 적지 못한다")
 
 
 class EntityDimension(_Model):
@@ -314,6 +348,7 @@ class EntityDimension(_Model):
             raise ValueError("ntile은 bins, top_percent와 함께 쓰지 않는다")
         if any(isinstance(f, MetricFilter) for f in self.filters):
             raise ValueError("개체별 집계 차원의 filters에는 개체별 지표 조건을 쓰지 않는다")
+        check_conflict(self.filters)
         return self
 
     @property
@@ -588,6 +623,9 @@ class IR(_Model):
         if duplicated:
             raise ValueError(f"참조 이름이 겹친다: {sorted(duplicated)}. name을 붙인다")
 
+        check_distinct(self.dimensions)
+        check_conflict(self.filters)
+
         dimensions = dict(zip(dimension_refs, self.dimensions, strict=True))
         order_refs = [order.by for order in self.order_by]
         if len(order_refs) != len(set(order_refs)):
@@ -642,6 +680,8 @@ class IR(_Model):
             raise ValueError("결과의 모든 차원으로 나누는 지표가 하나는 있어야 한다")
         operands = [calc for metric in self.metrics for calc in metric.calc if isinstance(calc, (Minus, Divide))]
         for measure in (*self.metrics, *operands):
+            check_distinct(measure.split(self.dimensions))
+            check_conflict([*self.filters, *measure.filters])
             if measure.each is not None:
                 self._check_each(measure.each, measure)
         first, *others = [*self.metrics, *operands]

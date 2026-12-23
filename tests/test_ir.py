@@ -228,6 +228,7 @@ YEAR = {"id": "purchase_date", "grain": "year"}
 YEARS = {"kind": "time_range", "dimension": "purchase_date", "start": "2017-01-01", "end": "2018-01-01"}
 LATE = {"kind": "segment", "rule": "late_delivery"}
 SELLERS = {"metric": "seller_count", "per": "order", "name": "sellers"}
+CATEGORY = {"id": "product_category"}
 
 
 def each(grain: str) -> Item:
@@ -239,6 +240,11 @@ def dimension_filter(dimension: Item, op: str, value: Scalar | list[Scalar] | No
     if value is not None:
         item["value"] = value
     return item
+
+
+BED = dimension_filter(CATEGORY, "=", "bed_bath_table")
+TOYS = dimension_filter(CATEGORY, "=", "toys")
+HAS_ITEM = {"kind": "metric", "metric": "order_item_count", "per": "order", "op": ">=", "value": 1}
 
 
 class Invalid(NamedTuple):
@@ -568,6 +574,39 @@ INVALID = {
     "ntile이 1": Invalid(
         "ntile\n  Input should be greater than or equal to 2",
         {"metrics": METRIC, "dimensions": [{"metric": "order_count", "per": "customer", "name": "n", "ntile": 1}]}),
+    "같은 차원을 이름만 바꿔 두 번 적는다": Invalid(
+        "내용이 같은 차원이 두 번 있다: ['a', 'b']",
+        {"metrics": METRIC, "dimensions": [CATEGORY | {"name": "a"}, CATEGORY | {"name": "b"}]}),
+    "같은 개체별 집계를 두 번 적는다": Invalid(
+        "내용이 같은 차원이 두 번 있다: ['sellers', 'b']",
+        {"metrics": METRIC, "dimensions": [SELLERS, SELLERS | {"name": "b"}]}),
+    "split_by로 두 차원이 같아진다": Invalid(
+        "내용이 같은 차원이 두 번 있다: ['customer_state', 'seller_state']",
+        {"metrics": [*METRIC, {"id": "order_count", "name": "b", "split_by": {"customer_state": "seller_state"}}],
+         "dimensions": [STATE, {"id": "seller_state"}]}),
+    "뺄 지표의 split_by로 두 차원이 같아진다": Invalid(
+        "내용이 같은 차원이 두 번 있다: ['customer_state', 'seller_state']",
+        {"metrics": [{"id": "order_count", "calc": [
+            {"type": "minus", "metric": "order_count", "split_by": {"customer_state": "seller_state"}}]}],
+         "dimensions": [STATE, {"id": "seller_state"}]}),
+    "한 차원이 두 값이다": Invalid(
+        "한 행이 함께 만족할 수 없는 조건이다",
+        {"metrics": METRIC, "filters": [BED, TOYS]}),
+    "in 목록이 겹치지 않는다": Invalid(
+        "한 행이 함께 만족할 수 없는 조건이다",
+        {"metrics": METRIC, "filters": [BED, dimension_filter(CATEGORY, "in", ["toys", "auto"])]}),
+    "고른 값을 다시 뺀다": Invalid(
+        "한 행이 함께 만족할 수 없는 조건이다",
+        {"metrics": METRIC, "filters": [BED, dimension_filter(CATEGORY, "not_in", ["bed_bath_table", "toys"])]}),
+    "IR의 조건과 지표의 조건이 어긋난다": Invalid(
+        "한 행이 함께 만족할 수 없는 조건이다",
+        {"metrics": [*METRIC, {"id": "order_count", "name": "b", "filters": [TOYS]}], "filters": [BED]}),
+    "개체별 지표 조건 안에서 어긋난다": Invalid(
+        "한 행이 함께 만족할 수 없는 조건이다",
+        {"metrics": METRIC, "filters": [HAS_ITEM | {"filters": [BED, TOYS]}]}),
+    "개체별 집계 차원 안에서 어긋난다": Invalid(
+        "한 행이 함께 만족할 수 없는 조건이다",
+        {"metrics": METRIC, "dimensions": [SELLERS | {"filters": [BED, TOYS]}]}),
 }
 
 
@@ -578,6 +617,15 @@ def test_invalid_ir_is_rejected(case: Invalid) -> None:
 
 
 VALID: dict[str, Item] = {
+    "두 카테고리가 모두 있는 주문": {
+        "metrics": METRIC, "filters": [HAS_ITEM | {"filters": [BED]}, HAS_ITEM | {"filters": [TOYS]}]},
+    "한 카테고리와 함께 팔린 카테고리": {
+        "metrics": METRIC, "dimensions": [CATEGORY],
+        "filters": [HAS_ITEM | {"filters": [BED]}, dimension_filter(CATEGORY, "!=", "bed_bath_table")]},
+    "지표마다 다른 카테고리": {
+        "metrics": [{"id": "order_count", "name": "a", "filters": [BED]},
+                    {"id": "order_count", "name": "b", "filters": [TOYS]}]},
+    "같은 시간 차원을 다른 단위로": {"metrics": METRIC, "dimensions": [YEAR | {"name": "y"}, MONTH]},
     "연도별 월평균": {
         "metrics": [{"id": "order_count", "each": each("month")}], "dimensions": [YEAR], "filters": [YEARS]},
     "요일별 하루 평균": {
