@@ -63,3 +63,4 @@
 | 2026-12-22 | 보완 | boundary | `.claude/rules/docs.md`, `docs/ideas.md` | 단계가 정해지지 않은 아이디어와 미루거나 접은 아이디어를 둘 문서를 더함 | 미룬 위치 개념 구성이 핸드오프에 남아 세션마다 읽히고, 접은 변형 시험을 다시 제안함(사용자 요청) | .claude/rules/docs.md | 요청: 2026-12-22 |
 | 2026-12-23 | 보완 | domain-fact | `ontology/CLAUDE.md` | 개념 이름과 `id`의 형식, 조건과 별칭에 파라미터를 적는 규약을 더함 | 기준값마다 지표를 따로 두면 값이 바뀔 때마다 지표를 새로 만들어야 하고, 원천의 오타가 `id`에 남아 있었음(사용자 요청) | src/text_to_sql/ontology.py | 요청: 2026-12-23 |
 | 2026-12-23 | 보완 | mechanical | `.claude/harness/config.json`, `CLAUDE.md` | 전체 검사의 pytest를 프로세스 네 개로 나눠 돌림 | 테스트를 하나씩 돌려 전체 검사가 오래 걸렸음(사용자 지적) | .claude/harness/config.json | 요청: 2026-12-23 |
+| 2026-12-23 | 보완 | domain-fact | `sql/CLAUDE.md` | gold에 컬럼과 테이블을 더하는 기준을 둠 | 지표를 만들 때마다 gold에 컬럼을 더할지 판단할 기준이 없었음(사용자 지적) | sql/CLAUDE.md | 요청: 2026-12-23 |
