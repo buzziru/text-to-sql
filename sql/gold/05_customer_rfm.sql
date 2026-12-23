@@ -5,14 +5,27 @@ WITH params AS (
         DATE '2018-09-01' AS as_of_date
 ),
 
+amounts AS (
+    SELECT
+        customer_unique_id,
+        SUM(product_amount) AS product_amount
+    FROM gold.fact_orders
+    GROUP BY customer_unique_id
+),
+
 rfm AS (
     SELECT
         d.customer_unique_id,
         DATE_DIFF('day', d.last_purchase_at::DATE, p.as_of_date) AS recency_days,
         d.purchase_date_count,
-        d.product_amount_sum / d.purchase_date_count AS monetary
+        a.product_amount / d.purchase_date_count AS monetary
     FROM gold.dim_customers d
+
+    INNER JOIN amounts a
+        ON d.customer_unique_id = a.customer_unique_id
+
     CROSS JOIN params p
+
     WHERE d.first_purchase_at >= p.start_date
 ),
 
@@ -39,7 +52,6 @@ scores AS (
 SELECT
     customer_unique_id,
     recency_days,
-    purchase_date_count,
     monetary,
     r_score,
     f_score,

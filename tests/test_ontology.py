@@ -420,17 +420,6 @@ def test_customer_rule_matches_purchase_dates(
     assert mismatched[:5] == [], f"{len(mismatched)}명이 다르다"
 
 
-def test_first_purchase_month_is_month_grain_of_first_purchase_date(con: duckdb.DuckDBPyConnection) -> None:
-    source = DIMENSIONS["first_purchase_date"]["source"]
-    column = next(a for a in CONCEPTS[source["concept"]]["attributes"] if a["id"] == source["attribute"])["source"]
-    mismatched = fetch_row(
-        con,
-        f"SELECT COUNT(*) FROM {column['table']}"
-        f" WHERE first_purchase_month IS DISTINCT FROM CAST(DATE_TRUNC('month', {column['column']}) AS DATE)"
-    )[0]
-    assert mismatched == 0
-
-
 @pytest.mark.parametrize("days", [30, 45, 90, 180, 365])
 def test_repeat_rate_matches_purchase_dates(
     con: duckdb.DuckDBPyConnection, first_two_purchase_dates: list[FirstTwo], days: int

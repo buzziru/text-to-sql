@@ -37,7 +37,9 @@
 3. 질의할 때마다 계산하면 느리다는 것을 재서 확인했다.
 4. 팩트의 한 행에 그대로 있는 키와 금액, 차원의 한 행에 하나로 정해지는 속성이고, 여러 분석에서 거듭 조인한다.
 
-개체에 딸린 행의 개수, 합, 평균, 있는지 여부와, 있는 지표끼리의 차이나 비율은 더하지 않는다. 평가 문항이나 질문 하나를 풀려고 더하지 않는다. IR로 적지 못하면 IR을 넓힐지 먼저 정한다.
+개체에 딸린 행의 개수, 합, 평균, 있는지 여부와, 있는 지표끼리의 차이나 비율, 시각을 달이나 요일로 바꾼 값은 더하지 않는다. 평가 문항이나 질문 하나를 풀려고 더하지 않는다. IR로 적지 못하면 IR을 넓힐지 먼저 정한다.
+
+`gold.fact_orders`의 `product_amount`, `freight_amount`, `order_total_amount`는 주문별 합이지만 예외로 둔다. 직접 쓰는 분석 SQL, 평가셋의 정답 SQL, 테스트가 주문 단위 금액으로 쓴다. 온톨로지의 금액 지표는 이 컬럼을 원천으로 쓰지 않는다.
 
 ## 컬럼 이름
 
@@ -47,8 +49,6 @@ silver는 원본 컬럼 이름을 그대로 두고, 새로 만드는 컬럼에�
 | --- | --- | --- |
 | 시각(TIMESTAMP) | `<사건>_at` | `first_purchase_at` |
 | 날짜(DATE) | `<사건>_date` | 아직 없음 |
-| 그 달 1일로 자른 날짜(DATE) | `<사건>_month` | `first_purchase_month` |
 | 개수 | `<세는 대상>_count` | `purchase_date_count` |
 | 그 테이블 한 행의 금액 | `<무엇>_amount` | `product_amount`, `order_total_amount` |
-| 다른 gold 테이블의 컬럼을 더 큰 단위로 다시 더한 값 | `<더한 컬럼 이름>_sum` | `product_amount_sum` |
 | 여부(BOOLEAN) | 상태를 나타내는 구 | `shipped_within_state`, `first_order_late` |
