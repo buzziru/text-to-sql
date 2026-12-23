@@ -155,6 +155,7 @@ def plan_joins(
     `per`는 지표를 개체마다 집계할 때(`MetricFilter`, `EntityDimension`) 그 개체의 개념이다.
     `params`는 지표가 받는 파라미터의 값이고, 그 파라미터를 받는 `default_filters`에 넘긴다.
     `orders`가 `all`이면 `default_filters`에서 배송 완료 조건을 뺀다. `releases_orders`인 지표에만 쓴다.
+    차원값의 집계에 적힌 `filters`와 `orders`는 읽지 않으므로 지표처럼 인자로 넘긴다.
     """
     item = _value_item(metric, ontology) if isinstance(metric, ValueAggregate) else ontology.metrics[metric]
     grain = item["grain"]["concept"]
