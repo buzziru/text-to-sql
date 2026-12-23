@@ -16,8 +16,8 @@ INPUTS: dict[str, tuple[str, ...]] = {
     "test_stale_terms": HARNESS,
     "test_test_handoff": HARNESS,
     "test_test_run_guard": HARNESS,
-    "test_unchanged": (),
 }
+INPUTS["test_unchanged"] = tuple({pattern: None for patterns in INPUTS.values() for pattern in patterns})
 DATABASE = {"test_build": "data/database.duckdb"}
 
 
