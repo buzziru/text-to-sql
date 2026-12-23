@@ -230,6 +230,8 @@ NEXT_YEAR = YEARS | {"start": "2018-01-01", "end": "2019-01-01"}
 LATE = {"kind": "segment", "rule": "late_delivery"}
 SELLERS = {"metric": "seller_count", "per": "order", "name": "sellers"}
 CATEGORY = {"id": "product_category"}
+SCORE = {"id": "review_score"}
+SELLER_SIDE = {"id": "order_count", "name": "b", "split_by": {"customer_state": "seller_state"}}
 
 
 def each(grain: str) -> Item:
@@ -606,6 +608,69 @@ INVALID = {
     "개체별 지표 조건 안에서 어긋난다": Invalid(
         "한 행이 함께 만족할 수 없는 조건이다",
         {"metrics": METRIC, "filters": [HAS_ITEM | {"filters": [BED, TOYS]}]}),
+    "크기 범위가 겹치지 않는다": Invalid(
+        "한 행이 함께 만족할 수 없는 조건이다",
+        {"metrics": METRIC, "filters": [dimension_filter(SCORE, ">=", 4), dimension_filter(SCORE, "<=", 2)]}),
+    "경계를 뺀 범위가 비었다": Invalid(
+        "한 행이 함께 만족할 수 없는 조건이다",
+        {"metrics": METRIC, "filters": [dimension_filter(SCORE, ">=", 4), dimension_filter(SCORE, "<", 4)]}),
+    "고른 값이 범위 밖이다": Invalid(
+        "한 행이 함께 만족할 수 없는 조건이다",
+        {"metrics": METRIC, "filters": [dimension_filter(SCORE, "=", 5), dimension_filter(SCORE, "between", [1, 3])]}),
+    "빈 값이면서 크기를 비교한다": Invalid(
+        "한 행이 함께 만족할 수 없는 조건이다",
+        {"metrics": METRIC, "filters": [dimension_filter(SCORE, "is_null"), dimension_filter(SCORE, "<", 4)]}),
+    "빈 값이면서 빈 값이 아니다": Invalid(
+        "한 행이 함께 만족할 수 없는 조건이다",
+        {"metrics": METRIC, "filters": [dimension_filter(SCORE, "is_null"), dimension_filter(SCORE, "is_not_null")]}),
+    "바꾼 차원의 조건이 IR에 있다": Invalid(
+        "split_by로 바꾼 차원 'customer_state'의 조건을 IR의 filters에 두면",
+        {"metrics": [*METRIC, SELLER_SIDE], "dimensions": [STATE], "filters": [dimension_filter(STATE, "=", "SP")]}),
+    "뺄 지표가 바꾼 차원의 조건이 IR에 있다": Invalid(
+        "split_by로 바꾼 차원 'customer_state'의 조건을 IR의 filters에 두면",
+        {"metrics": [{"id": "order_count", "calc": [
+            {"type": "minus", "metric": "order_count", "split_by": {"customer_state": "seller_state"}}]}],
+         "dimensions": [STATE], "filters": [dimension_filter(STATE, "=", "SP")]}),
+    "바꾼 시간 차원의 범위가 IR에 있다": Invalid(
+        "split_by로 바꾼 차원 'purchase_date'의 조건을 IR의 filters에 두면",
+        {"metrics": [*METRIC, {"id": "order_count", "name": "b", "split_by": {"purchase_date": "last_purchase_date"}}],
+         "dimensions": [MONTH], "filters": [YEARS]}),
+    "같은 지표로 나눈다": Invalid(
+        "같은 지표를 같은 조건으로 divide하면 늘 같은 값이다",
+        {"metrics": [{"id": "order_count", "calc": [{"type": "divide", "metric": "order_count"}]}]}),
+    "같은 조건의 같은 지표를 뺀다": Invalid(
+        "같은 지표를 같은 조건으로 minus하면 늘 같은 값이다",
+        {"metrics": [*METRIC, {"id": "order_count", "name": "b", "filters": [LATE], "calc": [
+            {"type": "minus", "metric": "order_count", "filters": [LATE]}]}]}),
+    "개체별 집계 차원의 filters에 개체별 지표 조건": Invalid(
+        "개체별 집계 차원의 filters에는 개체별 지표 조건을 쓰지 않는다",
+        {"metrics": METRIC, "dimensions": [SELLERS | {"filters": [HAS_ITEM]}]}),
+    "개체별 집계 차원을 다른 차원으로 바꾼다": Invalid(
+        "split_by의 'sellers'는 온톨로지 차원이 아니라",
+        {"metrics": [*METRIC, {"id": "order_count", "name": "b", "split_by": {"sellers": "seller_state"}}],
+         "dimensions": [SELLERS]}),
+    "같은 차원으로 바꾼다": Invalid(
+        "split_by의 'customer_state'가 결과의 차원과 같다",
+        {"metrics": [*METRIC, {"id": "order_count", "name": "b", "split_by": {"customer_state": "customer_state"}}],
+         "dimensions": [STATE]}),
+    "each의 시간 차원으로 잰 경과 기간으로 나눈다": Invalid(
+        "each의 'purchase_date'로 잰 경과 기간으로는 결과를 나누지 못한다",
+        {"metrics": [{"id": "order_count", "each": each("month")}],
+         "dimensions": [{"elapsed": ELAPSED, "name": "e"}], "filters": [YEARS]}),
+    "나누지 않은 지표에 share": Invalid(
+        "split_by로 나누지 않은 차원이 있는 지표에는 share을 쓰지 않는다",
+        {"metrics": [*METRIC, {"id": "order_count", "name": "b", "split_by": {"customer_state": None},
+                               "calc": [{"type": "share"}]}],
+         "dimensions": [STATE]}),
+    "share 뒤에 나누지 않은 지표를 뺀다": Invalid(
+        "다른 계산 뒤에 뺄 지표는 결과의 모든 차원으로 나눈다",
+        {"metrics": [{"id": "order_count", "calc": [{"type": "share"}, {
+            "type": "minus", "metric": "customer_count", "split_by": {"customer_state": None}}]}],
+         "dimensions": [STATE]}),
+    "top_percent 차원으로 누적한다": Invalid(
+        "running_total.along에 쓸 수 없는 차원이다: sellers",
+        {"metrics": [{"id": "order_count", "calc": [{"type": "running_total", "along": "sellers"}]}],
+         "dimensions": [SELLERS | {"top_percent": 10}]}),
     "날짜 범위가 겹치지 않는다": Invalid(
         "겹치지 않는 날짜 범위를 함께 걸었다: purchase_date",
         {"metrics": METRIC, "filters": [YEARS, NEXT_YEAR]}),
@@ -625,6 +690,19 @@ def test_invalid_ir_is_rejected(case: Invalid) -> None:
 
 
 VALID: dict[str, Item] = {
+    "having과 지표 하나의 조건": {
+        "metrics": [{"id": "order_count", "filters": [LATE]}], "dimensions": [STATE],
+        "having": [{"metric": "order_count", "op": ">=", "value": 100}]},
+    "바꾼 차원의 결과 행을 having으로 고른다": {
+        "metrics": [*METRIC, SELLER_SIDE], "dimensions": [STATE],
+        "having": [{"dimension": "customer_state", "op": "in", "value": ["SP", "RJ"]}]},
+    "크기 범위의 끝이 맞닿는다": {
+        "metrics": METRIC, "filters": [dimension_filter(SCORE, ">=", 4), dimension_filter(SCORE, "<=", 4)]},
+    "고른 값이 범위 안이다": {
+        "metrics": METRIC, "filters": [dimension_filter(SCORE, "in", [1, 5]), dimension_filter(SCORE, ">", 3)]},
+    "평일 하루 평균": {
+        "metrics": [{"id": "order_count", "each": each("day")}],
+        "filters": [YEARS, dimension_filter({"id": "purchase_date", "grain": "day_of_week"}, "<=", 5)]},
     "두 카테고리가 모두 있는 주문": {
         "metrics": METRIC, "filters": [HAS_ITEM | {"filters": [BED]}, HAS_ITEM | {"filters": [TOYS]}]},
     "한 카테고리와 함께 팔린 카테고리": {

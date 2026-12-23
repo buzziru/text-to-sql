@@ -254,6 +254,9 @@ SHOWN = [
     Shown("change", "product_revenue", [
         Change(type="change", time_dimension="purchase_date", shift=1, unit=PeriodUnit.MONTH, output="pct_change"),
     ], None),
+    Shown("행마다 되풀이되는 값을 뺌", "product_revenue", [
+        Minus(type="minus", metric="freight_amount", split_by={"purchase_date": None}),
+    ], "product_revenue"),
     Shown("COUNT를 나눔", "order_item_count", [Divide(type="divide", metric="customer_count")], "order_item_count"),
     Shown("하루 평균", "product_revenue", [], "product_revenue",
           Each(id="purchase_date", grain=Grain.DAY, stat="avg")),
