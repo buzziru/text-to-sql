@@ -75,3 +75,4 @@
 | 2026-12-23 | 보완 | workflow | `.claude/hooks/test_run_guard.py`, `.claude/settings.json`, `tests/CLAUDE.md` | 실패한 테스트가 남았거나 ruff가 실패하면 전체 테스트를 막고, 고치는 동안에는 걸린 테스트만 돌리게 함 | 문서 표 하나를 고치는 동안 전체 테스트를 세 번 돌렸음(사용자 지적) | .claude/hooks/test_run_guard.py | 요청: 2026-12-23 |
 | 2026-12-23 | 보완 | domain-fact | `ontology/CLAUDE.md` | 차원과 지표로 두는 기준을 적음 | 기준 없이 더한 비율과 등급이 IR로 적을 수 있는 값과 겹쳤음(사용자 지적) | 장치 없음: 항목을 더할 때 사람이 판단함 | 요청: 2026-12-23 |
 | 2026-12-23 | 보완 | domain-fact | `sql/CLAUDE.md`, `ontology/CLAUDE.md` | 시각을 달이나 요일로 바꾼 값을 gold에 더하지 않게 하고 fact_orders의 금액 셋을 예외로 적음. 일수의 구간은 elapsed로 적게 함 | 기준과 어긋난 파생 컬럼이 남아 있었음(사용자 요청 점검) | 장치 없음: 컬럼을 더할 때 사람이 판단함 | 사용자 결정(삭제와 예외 승인): 2026-12-23 |
+| 2026-12-23 | 쌓임 | boundary | `.claude/rules/delegation.md` | 맡기기 전에 읽을 것, 쓸 곳, 돌릴 명령, 끝나는 조건을 정하고, 어기면 안 되는 제한은 도구로 막게 함 | 지시문만으로 맡기면 에이전트가 더 많은 것을 읽고 권한 밖의 일을 함(사용자 지적) | .claude/hooks/evaluator_shell.py | 요청: 2026-12-23 |
