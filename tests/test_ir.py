@@ -10,10 +10,13 @@ from pydantic import ValidationError
 from text_to_sql.ir import (
     IR,
     Change,
+    Dimension,
     DimensionFilter,
-    DimensionRef,
+    Divide,
+    EntityDimension,
     Filter,
     Having,
+    Measure,
     MetricFilter,
     Minus,
     Scalar,
@@ -55,8 +58,12 @@ def referenced_ids(ir: IR) -> set[Reference]:
     """IR이 온톨로지에서 가리키는 id를 (종류, id) 쌍으로 모은다."""
     refs: set[Reference] = set()
 
-    def dimension(ref: DimensionRef) -> None:
-        if ref.id is not None:
+    def dimension(ref: Dimension) -> None:
+        if isinstance(ref, EntityDimension):
+            refs.update({("metric", ref.metric), ("concept", ref.per)})
+            for inner in ref.filters:
+                condition(inner)
+        elif ref.id is not None:
             refs.add(("dimension", ref.id))
             if ref.grain is not None:
                 refs.add(("time_grain", f"{ref.id}/{ref.grain}"))
@@ -77,13 +84,23 @@ def referenced_ids(ir: IR) -> set[Reference]:
             for inner in item.filters:
                 condition(inner)
 
+    def measure(item: Measure) -> None:
+        for ref in item.split(ir.dimensions):
+            dimension(ref)
+        for inner in item.filters:
+            condition(inner)
+
     for metric in ir.metrics:
         refs.add(("metric", metric.id))
+        measure(metric)
+        if metric.each is not None:
+            refs.update({("dimension", metric.each.id), ("time_grain", f"{metric.each.id}/{metric.each.grain}")})
         for calc in metric.calc:
             if isinstance(calc, Change):
                 refs.add(("dimension", calc.time_dimension))
-            elif isinstance(calc, Minus):
+            elif isinstance(calc, (Minus, Divide)):
                 refs.add(("metric", calc.metric))
+                measure(calc)
     for ref in ir.dimensions:
         dimension(ref)
     for item in ir.filters:
@@ -154,10 +171,18 @@ def test_example_needs_list_exactly_the_missing_ids(example: Item) -> None:
 
 
 EVERY_PLACE = {
-    "metrics": [{"id": "m1", "calc": [{"type": "change", "time_dimension": "t1",
-                                     "shift": 1, "unit": "year", "output": "previous"}]}],
+    "metrics": [
+        {"id": "m1", "calc": [{"type": "change", "time_dimension": "t1",
+                               "shift": 1, "unit": "year", "output": "previous"}]},
+        {"id": "m4", "split_by": {"t1": "t5"}, "filters": [{"kind": "segment", "rule": "r2"}],
+         "calc": [{"type": "minus", "metric": "m5", "split_by": {"t1": "t6"},
+                   "filters": [{"kind": "segment", "rule": "r3"}]}]},
+        {"id": "m6", "each": {"id": "t4", "grain": "day", "stat": "avg"},
+         "calc": [{"type": "divide", "metric": "m7", "filters": [{"kind": "segment", "rule": "r4"}]}]},
+    ],
     "dimensions": [{"id": "t1", "grain": "month"},
-                   {"elapsed": {"start": "t2", "end": "t3", "unit": "day"}, "name": "e"}],
+                   {"elapsed": {"start": "t2", "end": "t3", "unit": "day"}, "name": "e"},
+                   {"metric": "m8", "per": "c2", "name": "n", "filters": [{"kind": "segment", "rule": "r5"}]}],
     "filters": [
         {"kind": "time_range", "dimension": "t4", "last": {"n": 1, "unit": "month"}},
         {"kind": "segment", "rule": "r1"},
@@ -168,10 +193,11 @@ EVERY_PLACE = {
 }
 
 EVERY_PLACE_IDS = {
-    ("metric", "m1"), ("metric", "m2"), ("metric", "m3"),
-    ("dimension", "t1"), ("dimension", "t2"), ("dimension", "t3"),
-    ("dimension", "t4"), ("dimension", "d1"), ("rule", "r1"), ("concept", "c1"),
-    ("time_grain", "t1/month"),
+    *(("metric", f"m{n}") for n in range(1, 9)),
+    *(("dimension", f"t{n}") for n in range(1, 7)),
+    *(("rule", f"r{n}") for n in range(1, 6)),
+    ("dimension", "d1"), ("concept", "c1"), ("concept", "c2"),
+    ("time_grain", "t1/month"), ("time_grain", "t5/month"), ("time_grain", "t6/month"), ("time_grain", "t4/day"),
 }
 
 
@@ -415,13 +441,13 @@ INVALID = {
         "having과 totals는 결과를 차원으로 나눌 때만 쓴다",
         {"metrics": METRIC, "totals": "all"}),
     "share 앞에 계산이 있다": Invalid(
-        "calc는 하나만 쓰거나, share 뒤에 running_total, change, minus 가운데 하나를 잇는다",
+        "calc는 하나만 쓰거나, share 뒤에 running_total, change, minus 가운데 하나를 잇거나",
         {
         "metrics": [{"id": "order_count", "calc": [
             {"type": "running_total", "along": "purchase_date"}, {"type": "share"}]}],
         "dimensions": [MONTH]}),
     "calc가 셋": Invalid(
-        "calc는 하나만 쓰거나, share 뒤에 running_total, change, minus 가운데 하나를 잇는다",
+        "calc는 하나만 쓰거나, share 뒤에 running_total, change, minus 가운데 하나를 잇거나",
         {
         "metrics": [{"id": "order_count", "calc": [
             {"type": "share"}, {"type": "minus", "metric": "customer_count"},

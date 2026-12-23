@@ -71,8 +71,18 @@ def match_key(ir: Item) -> str:
         return json.loads(node.model_dump_json(), object_hook=comparable)
 
     dimensions = {d.ref: dump(d) for d in model.dimensions}
+    for dimension in dimensions.values():
+        if "filters" in dimension:
+            dimension["filters"] = sorted_filters(dimension["filters"])
+
+    def resolve_measure(measure: Item) -> Item:
+        measure["filters"] = sorted_filters(measure["filters"])
+        measure["split_by"] = unordered([dimensions[ref], target] for ref, target in measure["split_by"].items())
+        return measure
 
     def resolve_calc(calc: Item) -> Item:
+        if "split_by" in calc:
+            resolve_measure(calc)
         if "within" in calc:
             calc["within"] = unordered(dimensions[ref] for ref in calc["within"])
         if "along" in calc:
@@ -81,7 +91,7 @@ def match_key(ir: Item) -> str:
 
     metrics = {}
     for metric in model.metrics:
-        metrics[metric.ref] = dump(metric)
+        metrics[metric.ref] = resolve_measure(dump(metric))
         metrics[metric.ref]["calc"] = [resolve_calc(calc) for calc in metrics[metric.ref]["calc"]]
 
     key = dump(model)
@@ -91,6 +101,8 @@ def match_key(ir: Item) -> str:
     for having in key["having"]:
         if "dimension" in having:
             having["dimension"] = dimensions[having["dimension"]]
+        if "column" in having:
+            having["column"] = metrics[having["column"]]
     key["having"] = unordered(key["having"])
     if model.limit is None:
         del key["order_by"]
@@ -176,7 +188,8 @@ def test_partitions_add_up_to_total(pair: Pair, con: duckdb.DuckDBPyConnection) 
     checked = 0
     for i, metric in enumerate(model.metrics, start=len(model.dimensions)):
         item = METRICS.get(metric.id)
-        if metric.calc or item is None or item["aggregation"] not in ADDITIVE | {"COUNT_DISTINCT"}:
+        changed = metric.calc or metric.filters or metric.split_by or metric.each
+        if changed or item is None or item["aggregation"] not in ADDITIVE | {"COUNT_DISTINCT"}:
             continue
         total = float(con.sql(metric_sql(item, metric.params)).fetchall()[0][0])
         parts = sum(float(row[i]) for row in rows if row[i] is not None)
