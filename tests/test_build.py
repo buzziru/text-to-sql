@@ -1,5 +1,6 @@
 import shutil
 from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Never
 
@@ -10,11 +11,57 @@ from text_to_sql import build as build_module
 from text_to_sql.build import build
 from text_to_sql.config import DB_PATH, SQL_DIR
 
+SAMPLE = """
+CREATE SCHEMA bronze;
+CREATE TEMP TABLE places AS
+    SELECT geolocation_state AS state, geolocation_zip_code_prefix AS zip, geolocation_city AS city
+    FROM source.bronze.geolocation
+    UNION SELECT customer_state, customer_zip_code_prefix, customer_city FROM source.bronze.customers
+    UNION SELECT seller_state, seller_zip_code_prefix, seller_city FROM source.bronze.sellers;
+CREATE TEMP TABLE corrected AS
+    SELECT p.* FROM places p SEMI JOIN source.silver.city_corrections c
+        ON p.state = c.state AND p.zip = c.zip_code_prefix
+        AND source.silver.normalize_city(p.city) = c.original_city
+    UNION
+    SELECT DISTINCT ON (p.state, p.city) p.* FROM places p SEMI JOIN source.silver.city_corrections c
+        ON p.state = c.state AND source.silver.normalize_city(p.city) = c.canonical_city
+    ORDER BY ALL;
+CREATE TABLE bronze.customers AS
+    FROM source.bronze.customers c SEMI JOIN corrected p ON c.customer_state = p.state
+        AND c.customer_zip_code_prefix = p.zip AND c.customer_city = p.city
+    UNION ALL BY NAME
+    (FROM source.bronze.customers c ANTI JOIN corrected p ON c.customer_state = p.state
+        AND c.customer_zip_code_prefix = p.zip AND c.customer_city = p.city
+    ORDER BY customer_id LIMIT 500);
+CREATE TABLE bronze.orders AS FROM source.bronze.orders SEMI JOIN bronze.customers USING (customer_id);
+CREATE TABLE bronze.order_items AS FROM source.bronze.order_items SEMI JOIN bronze.orders USING (order_id);
+CREATE TABLE bronze.order_payments AS FROM source.bronze.order_payments SEMI JOIN bronze.orders USING (order_id);
+CREATE TABLE bronze.order_reviews AS FROM source.bronze.order_reviews SEMI JOIN bronze.orders USING (order_id);
+CREATE TABLE bronze.sellers AS FROM source.bronze.sellers;
+CREATE TABLE bronze.products AS
+    FROM source.bronze.products SEMI JOIN bronze.order_items USING (product_id)
+    UNION
+    (SELECT DISTINCT ON (product_category_name) * FROM source.bronze.products ORDER BY product_id);
+CREATE TABLE bronze.product_category_name_translation AS FROM source.bronze.product_category_name_translation;
+CREATE TABLE bronze.geolocation AS
+    FROM source.bronze.geolocation g SEMI JOIN corrected p ON g.geolocation_state = p.state
+        AND g.geolocation_zip_code_prefix = p.zip AND g.geolocation_city = p.city
+"""
 
-@pytest.fixture
-def con() -> Iterator[duckdb.DuckDBPyConnection]:
-    with duckdb.connect() as connection:
+
+@pytest.fixture(scope="session")
+def sample_path(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    path = tmp_path_factory.mktemp("sample") / "sample.duckdb"
+    with duckdb.connect(path) as connection:
         connection.execute(f"ATTACH '{DB_PATH}' AS source (READ_ONLY)")
+        connection.execute(SAMPLE)
+    return path
+
+
+@contextmanager
+def bronze_from(path: Path) -> Iterator[duckdb.DuckDBPyConnection]:
+    with duckdb.connect() as connection:
+        connection.execute(f"ATTACH '{path}' AS source (READ_ONLY)")
         connection.execute(
             "CREATE SCHEMA bronze; CREATE SCHEMA silver; CREATE SCHEMA gold"
         )
@@ -26,6 +73,12 @@ def con() -> Iterator[duckdb.DuckDBPyConnection]:
             connection.execute(
                 f"CREATE VIEW bronze.{table} AS FROM source.bronze.{table}"
             )
+        yield connection
+
+
+@pytest.fixture
+def con(sample_path: Path) -> Iterator[duckdb.DuckDBPyConnection]:
+    with bronze_from(sample_path) as connection:
         yield connection
 
 
@@ -50,19 +103,33 @@ def describe(con: duckdb.DuckDBPyConnection, database: str) -> set[tuple[Any, ..
     return set(rows)
 
 
-def test_database_matches_sql(con: duckdb.DuckDBPyConnection) -> None:
+def contents(con: duckdb.DuckDBPyConnection, table: str) -> list[tuple[Any, ...]]:
+    return con.execute(f"SELECT COUNT(*), SUM(HASH(t)::HUGEINT) FROM {table} t").fetchall()
+
+
+def test_contents_ignore_order_and_see_values_and_repeats(con: duckdb.DuckDBPyConnection) -> None:
+    con.execute("CREATE TABLE silver.a AS FROM (VALUES (1, 'x'), (2, NULL)) t(n, s)")
+    for rows, same in [
+        ("(2, NULL), (1, 'x')", True),
+        ("(1, 'x'), (2, 'y')", False),
+        ("(1, 'x'), (2, NULL), (2, NULL)", False),
+    ]:
+        con.execute(f"CREATE OR REPLACE TABLE silver.b AS FROM (VALUES {rows}) t(n, s)")
+        assert (contents(con, "silver.a") == contents(con, "silver.b")) is same
+
+
+def test_sample_passes_every_check(con: duckdb.DuckDBPyConnection) -> None:
     build(con)
-    con = con.cursor()
-    built = describe(con, "memory")
-    assert built
-    assert built <= describe(con, "source"), "build를 다시 실행해야 한다"
-    for table in sorted({row[0] for row in built}):
-        differences = con.execute(
-            f"SELECT COUNT(*) FROM ("
-            f"(FROM {table} EXCEPT ALL FROM source.{table}) UNION ALL"
-            f" (FROM source.{table} EXCEPT ALL FROM {table}))"
-        ).fetchall()[0][0]
-        assert differences == 0, f"{table}: build를 다시 실행해야 한다"
+
+
+def test_database_matches_sql() -> None:
+    with bronze_from(DB_PATH) as con:
+        build(con)
+        built = describe(con, "memory")
+        assert built
+        assert built <= describe(con, "source"), "build를 다시 실행해야 한다"
+        for table in sorted({row[0] for row in built}):
+            assert contents(con, table) == contents(con, f"source.{table}"), f"{table}: build를 다시 실행해야 한다"
 
 
 def first(column: str, table: str) -> str:
@@ -115,9 +182,8 @@ VIOLATIONS = [
     ),
     (
         "01_orders.sql",
-        "SELECT *",
-        "SELECT * REPLACE ("
-        "order_approved_at - INTERVAL 1 YEAR AS order_approved_at)",
+        "order_approved_at AS",
+        "order_approved_at - INTERVAL 1 YEAR AS",
         "purchase_after_approval",
     ),
 ]

@@ -2,8 +2,38 @@ from collections.abc import Iterable, Mapping
 from typing import Any, TypeAliasType, get_args, get_origin, get_type_hints
 
 import pytest
+import unchanged
 
 pytest_plugins = ["pytester"]
+
+PASSED_WITH = "text_to_sql/passed_with"
+fingerprints = pytest.StashKey[dict[str, str]]()
+outcomes: dict[str, bool] = {}
+
+
+def pytest_sessionstart(session: pytest.Session) -> None:
+    session.config.stash[fingerprints] = unchanged.fingerprints(session.config.rootpath)
+
+
+def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
+    cache = getattr(config, "cache", None)
+    passed_with = cache.get(PASSED_WITH, {}) if cache else {}
+    for item in items:
+        if unchanged.skippable(item.nodeid, passed_with, config.stash[fingerprints]):
+            item.add_marker(pytest.mark.skip(reason="지난번 통과한 뒤로 관련 파일이 바뀌지 않음"))
+
+
+def pytest_runtest_logreport(report: pytest.TestReport) -> None:
+    if report.failed or (report.when == "call" and report.passed):
+        outcomes[report.nodeid] = report.passed and outcomes.get(report.nodeid, True)
+
+
+def pytest_sessionfinish(session: pytest.Session) -> None:
+    config = session.config
+    cache = getattr(config, "cache", None)
+    if hasattr(config, "workerinput") or not cache:
+        return
+    cache.set(PASSED_WITH, unchanged.updated(cache.get(PASSED_WITH, {}), outcomes, config.stash[fingerprints]))
 
 
 def resolved(hint: object) -> object:

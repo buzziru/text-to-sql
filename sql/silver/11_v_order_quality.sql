@@ -19,42 +19,42 @@ SELECT
 
     -- Temporal Consistency
     CASE
-        WHEN o.order_purchase_timestamp IS NULL
-            OR o.order_approved_at IS NULL
+        WHEN o.purchased_at IS NULL
+            OR o.approved_at IS NULL
         THEN NULL
-        ELSE o.order_purchase_timestamp > o.order_approved_at
+        ELSE o.purchased_at > o.approved_at
     END AS invalid_purchase_approval,
 
     CASE
-        WHEN o.order_approved_at IS NULL
-            OR o.order_delivered_carrier_date IS NULL
+        WHEN o.approved_at IS NULL
+            OR o.handed_to_carrier_at IS NULL
         THEN NULL
-        ELSE o.order_approved_at > o.order_delivered_carrier_date
+        ELSE o.approved_at > o.handed_to_carrier_at
     END AS invalid_approval_carrier,
 
     CASE
-        WHEN o.order_delivered_carrier_date IS NULL
-            OR o.order_delivered_customer_date IS NULL
+        WHEN o.handed_to_carrier_at IS NULL
+            OR o.delivered_at IS NULL
         THEN NULL
-        ELSE o.order_delivered_carrier_date > o.order_delivered_customer_date
+        ELSE o.handed_to_carrier_at > o.delivered_at
     END AS invalid_carrier_customer,
 
     -- Completeness
     CASE
         WHEN o.order_status = 'delivered'
-        THEN o.order_delivered_customer_date IS NULL
+        THEN o.delivered_at IS NULL
         ELSE FALSE
     END AS delivered_without_customer_date,
 
     CASE
         WHEN o.order_status = 'delivered'
-        THEN o.order_approved_at IS NULL
+        THEN o.approved_at IS NULL
         ELSE FALSE
     END AS delivered_without_approved_date,
 
     CASE
         WHEN o.order_status = 'delivered'
-        THEN o.order_delivered_carrier_date IS NULL
+        THEN o.handed_to_carrier_at IS NULL
         ELSE FALSE
     END AS delivered_without_carrier_date,
 

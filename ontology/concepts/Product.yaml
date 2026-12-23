@@ -44,7 +44,7 @@ attributes:
     description: 상품명의 글자 수를 센 값
     source:
       table: silver.products
-      column: product_name_lenght
+      column: product_name_length
     data_type: number
 
   - id: product_description_length
@@ -55,7 +55,7 @@ attributes:
     description: 상품 설명의 글자 수를 센 값
     source:
       table: silver.products
-      column: product_description_lenght
+      column: product_description_length
     data_type: number
 
   - id: product_photos_qty
