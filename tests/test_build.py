@@ -142,7 +142,7 @@ def test_failed_check_rolls_back(
 def test_location_missing_for_customer_or_seller_fails(
     con: duckdb.DuckDBPyConnection, sql_dir: Path, table: str
 ) -> None:
-    replace(sql_dir / "gold" / "05_dim_locations.sql", f"FROM {table}", f"FROM {table} WHERE FALSE")
+    replace(sql_dir / "gold" / "01_dim_locations.sql", f"FROM {table}", f"FROM {table} WHERE FALSE")
     with pytest.raises(ValueError, match="foreign_key"):
         build(con, sql_dir)
 
@@ -180,8 +180,8 @@ def test_interrupt_rolls_back(con: duckdb.DuckDBPyConnection, monkeypatch: pytes
 
 def test_sql_error_names_file_and_rolls_back(con: duckdb.DuckDBPyConnection, sql_dir: Path) -> None:
     con.execute("CREATE TABLE silver.orders AS SELECT 1 AS previous")
-    replace(sql_dir / "gold" / "01_fact_orders.sql", "silver.orders", "silver.missing")
+    replace(sql_dir / "gold" / "03_fact_orders.sql", "silver.orders", "silver.missing")
     with pytest.raises(duckdb.CatalogException) as error:
         build(con, sql_dir)
-    assert "01_fact_orders.sql" in error.value.__notes__[0]
+    assert "03_fact_orders.sql" in error.value.__notes__[0]
     assert con.execute("FROM silver.orders").fetchall() == [(1,)]
