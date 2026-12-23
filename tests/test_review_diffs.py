@@ -25,6 +25,11 @@ def test_is_output(case: OutputPath) -> None:
     assert review_diffs.is_output(case.path, OUTPUTS) is case.expected
 
 
+def test_split_files_leaves_out_retrospectives() -> None:
+    files = ["src/a.py", "docs/plan.md", "docs/retrospectives/a.md"]
+    assert review_diffs.split_files(files, OUTPUTS) == {"outputs.diff": ["src/a.py"], "rest.diff": ["docs/plan.md"]}
+
+
 def test_last_evaluated_commit_takes_highest_round(tmp_path: Path) -> None:
     assert review_diffs.last_evaluated_commit(tmp_path) is None
     for n, commit in [(2, "b"), (10, "c"), (1, "a")]:

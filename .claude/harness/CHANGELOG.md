@@ -70,3 +70,4 @@
 | 2026-12-23 | 보완 | domain-fact | `sql/CLAUDE.md`, `ontology/CLAUDE.md` | 팩트의 키와 금액, 차원의 속성을 gold에 둘 수 있게 하고, 지표의 원천을 `grain`에 따라 정함 | 상품 매출과 카테고리를 보려면 silver 테이블 여럿을 매번 조인해야 했음(사용자 지적) | sql/CLAUDE.md | 요청: 2026-12-23 |
 | 2026-12-23 | 보완 | domain-fact | `ontology/CLAUDE.md` | 지표를 결과의 차원으로 결합할 때 값이 없는 합 지표도 0으로 채우고, 개체별 조건에서는 개수만 채움 | 지표마다 기간이나 차원을 달리해 붙이면 매출이 0이 된 행의 차이와 비율이 비어 빠졌음 | 장치 없음: 컴파일러가 따를 규칙 | 요청: 2026-12-23 |
 | 2026-12-23 | 보완 | domain-fact | `ontology/CLAUDE.md` | 지표마다 다른 차원으로 나눌 때와 개체를 지표값으로 묶을 때의 빈 값 규칙을 더함 | `null_label` 규칙이 새 IR 요소 둘을 다루지 않아 빈 값의 이름과 등급이 정해지지 않았음(사용자 질문) | 장치 없음: 컴파일러가 따를 규칙 | 요청: 2026-12-23 |
+| 2026-12-23 | 추가 | boundary | `.claude/rules/docs.md`, `.claude/hooks/review_diffs.py`, `.claude/harness/stale_terms.py`, `.claude/skills/run-evaluation/SKILL.md` | 회고 폴더 `docs/retrospectives/`를 두고 평가와 PR 전 검토의 diff, 남은 표현 검사에서 뺌 | 회고는 그때의 생각을 남기는 글이라 정본에 맞춰 고칠 대상이 아님(사용자 지시) | .claude/hooks/review_diffs.py | 요청: 2026-12-23 |
