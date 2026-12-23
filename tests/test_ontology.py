@@ -1,8 +1,9 @@
 import re
 import statistics
 from collections import defaultdict
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from datetime import date, datetime
+from decimal import Decimal
 from pathlib import Path
 from typing import Any, NamedTuple
 
@@ -493,6 +494,87 @@ def test_average_delivery_days_matches_silver_order_dates(con: duckdb.DuckDBPyCo
         if status == "delivered" and delivered is not None
     ]
     assert metric_value(con, "average_delivery_days") == pytest.approx(statistics.mean(days))
+
+
+class SoldItem(NamedTuple):
+    customer: str
+    seller: str
+    status: str
+    purchased_at: datetime
+    price: Decimal
+
+
+@pytest.fixture(scope="module")
+def sold_items(con: duckdb.DuckDBPyConnection) -> list[SoldItem]:
+    rows = con.execute(
+        "SELECT c.customer_unique_id, i.seller_id, o.order_status, o.order_purchase_timestamp, i.price"
+        " FROM silver.order_items i JOIN silver.orders o USING (order_id) JOIN silver.customers c USING (customer_id)"
+    ).fetchall()
+    return [SoldItem(*row) for row in rows]
+
+
+def on_or_after_start(item: SoldItem) -> bool:
+    return item.purchased_at.date() >= REFERENCE_DATES["analysis_start_date"]
+
+
+def delivered_only(items: list[SoldItem]) -> list[SoldItem]:
+    return [item for item in items if item.status == "delivered"]
+
+
+def spend_per_purchase_date(items: list[SoldItem]) -> dict[str, float]:
+    total: dict[str, Decimal] = defaultdict(Decimal)
+    days: dict[str, set[date]] = defaultdict(set)
+    for item in items:
+        total[item.customer] += item.price
+        days[item.customer].add(item.purchased_at.date())
+    earlier = {item.customer for item in items if not on_or_after_start(item)}
+    return {c: float(amount) / len(days[c]) for c, amount in total.items() if c not in earlier}
+
+
+def longest_streaks(items: list[SoldItem]) -> dict[str, float]:
+    months: dict[str, set[int]] = defaultdict(set)
+    for item in filter(on_or_after_start, items):
+        months[item.seller].add(item.purchased_at.year * 12 + item.purchased_at.month)
+    longest: dict[str, float] = {}
+    for seller, sold in months.items():
+        best = run = 0
+        for month in range(min(sold), max(sold) + 1):
+            run = run + 1 if month in sold else 0
+            best = max(best, run)
+        longest[seller] = best
+    return longest
+
+
+class DeliveredAttribute(NamedTuple):
+    concept: str
+    attribute: str
+    key: str
+    expected: Callable[[list[SoldItem]], dict[str, float]]
+
+
+DELIVERED_ATTRIBUTES = [
+    DeliveredAttribute("customer", "rfm_monetary", "customer_unique_id", spend_per_purchase_date),
+    DeliveredAttribute("seller", "longest_streak_month_count", "seller_id", longest_streaks),
+]
+
+
+def differing(actual: dict[str, float], expected: dict[str, float]) -> list[str]:
+    return [key for key in actual.keys() & expected.keys() if abs(actual[key] - expected[key]) > 1e-6]
+
+
+@pytest.mark.parametrize("case", DELIVERED_ATTRIBUTES, ids=lambda case: case.attribute)
+def test_gold_attribute_counts_only_delivered_orders(
+    con: duckdb.DuckDBPyConnection, sold_items: list[SoldItem], case: DeliveredAttribute
+) -> None:
+    source = next(a for a in CONCEPTS[case.concept]["attributes"] if a["id"] == case.attribute)["source"]
+    rows = con.execute(f"SELECT {case.key}, {source['column']} FROM {source['table']}").fetchall()
+    actual = {key: float(value) for key, value in rows if value is not None}
+    expected = case.expected(delivered_only(sold_items))
+    missing, extra = expected.keys() - actual.keys(), actual.keys() - expected.keys()
+    assert (len(missing), len(extra)) == (0, 0), f"값이 없는 {len(missing)}개, 값이 남는 {len(extra)}개"
+    wrong = differing(actual, expected)
+    assert [(key, actual[key], expected[key]) for key in wrong[:5]] == [], f"{len(wrong)}개가 다르다"
+    assert differing(case.expected(sold_items), expected) != [], "모든 상태로 구해도 값이 같아 조건을 가리지 못한다"
 
 
 def population(item: Item, key: str | list[str]) -> str:
