@@ -22,7 +22,7 @@ from enum import StrEnum
 from itertools import pairwise
 from typing import Annotated, Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Discriminator, Field, Tag, model_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, Discriminator, Field, Tag, model_validator
 
 
 class _Model(BaseModel):
@@ -257,6 +257,20 @@ class Subtrahend(_Model):
     absolute: bool = False
 
 
+def _combination(concepts: list[str]) -> list[str]:
+    if len(set(concepts)) < len(concepts):
+        raise ValueError("per에 같은 개체를 두 번 적지 않는다")
+    return sorted(concepts)
+
+
+Per = str | Annotated[list[str], Field(min_length=2), AfterValidator(_combination)]
+
+
+def per_concepts(per: Per) -> list[str]:
+    """`per`에 적은 개체를 하나든 여럿이든 목록으로 준다."""
+    return [per] if isinstance(per, str) else per
+
+
 class MetricFilter(Counted):
     """개체마다 지표를 집계해 조건을 만족하는 개체만 남긴다.
 
@@ -270,13 +284,23 @@ class MetricFilter(Counted):
 
     `minus`가 있으면 개체마다 두 지표의 차이를 구해 조건을 건다(결제 금액과 주문 금액이 1 넘게
     다른 주문). `filters`와 `orders`는 두 지표에 모두 걸린다. 차이가 비면 그 개체는 남기지 않는다.
+
+    `per`에 개체를 둘 이상 적으면 그 조합마다 집계하고, 조건을 만족하는 조합에 든 행만 남긴다. "한
+    주문에서 같은 상품을 2개 이상"은 per ["order", "product"], metric order_item_count, >= 2다. per가
+    order면 서로 다른 상품을 하나씩 담은 주문도 남는다. "같은 판매자에게 두 번 이상 주문한 고객"은 per
+    ["customer", "seller"], metric order_count, >= 2다. 한 개체가 다른 개체를 정하면(주문과 그 주문의
+    고객) 정하는 개체 하나만 적는다. 적은 순서는 뜻이 없다.
+
+    만족하는 조합이 하나라도 있는 개체가 남는다. "같은 판매자에게 두 번 이상 주문한 적이 없는 고객"을 < 2로
+    적으면 한 번만 주문한 판매자가 하나라도 있는 고객이 모두 남는다. 조합이 하나도 만족하지 않아야 하면
+    전체에서 >= 2인 고객을 뺀다(`Minus`).
     """
 
     kind: Literal["metric"]
     metric: str
     params: Params = {}
     minus: Subtrahend | None = None
-    per: str
+    per: Per
     op: Op
     value: Scalar | list[Scalar]
     filters: list[Filter] = []
@@ -416,11 +440,14 @@ class EntityDimension(Counted):
     그대로 나눈다.
     개체를 고르기만 할 때는 `MetricFilter`를 쓴다. `filters`에는 `MetricFilter`를 쓰지 않는다. 지표로 고른 개체
     안에서 다시 순위를 매기는 두 단계의 집계는 아직 다루지 않는다.
+
+    `per`에 개체를 둘 이상 적는 방법은 `MetricFilter`와 같다. 한 주문에서 같은 상품을 산 개수별 매출은 per
+    ["order", "product"], metric order_item_count다.
     """
 
     metric: str
     params: Params = {}
-    per: str
+    per: Per
     filters: list[Filter] = []
     bins: list[float] | None = None
     top_percent: float | None = Field(default=None, gt=0, lt=100)

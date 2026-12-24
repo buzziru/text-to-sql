@@ -24,9 +24,10 @@ from text_to_sql.ir import (
     SegmentFilter,
     TimeRangeFilter,
     ValueAggregate,
+    per_concepts,
 )
 from text_to_sql.ir_forms import all_filters, operands
-from text_to_sql.joins import VALID_ORDER, in_one_order, releases_orders, value_fan_outs
+from text_to_sql.joins import VALID_ORDER, in_one_order, meet_in_one_row, releases_orders, value_fan_outs
 from text_to_sql.ontology import Ontology, metric_parameters, params_problems, rule_parameters
 
 type Reference = tuple[str, str]
@@ -42,7 +43,8 @@ def referenced_ids(ir: IR) -> set[Reference]:
 
     def dimension(ref: Dimension) -> None:
         if isinstance(ref, EntityDimension):
-            refs.update({("metric", ref.metric), ("concept", ref.per)})
+            refs.add(("metric", ref.metric))
+            refs.update(("concept", concept) for concept in per_concepts(ref.per))
             for inner in ref.filters:
                 condition(inner)
         elif ref.id is not None:
@@ -60,7 +62,8 @@ def referenced_ids(ir: IR) -> set[Reference]:
         elif isinstance(item, SegmentFilter):
             refs.add(("rule", item.rule))
         elif isinstance(item, MetricFilter):
-            refs.update({("metric", item.metric), ("concept", item.per)})
+            refs.add(("metric", item.metric))
+            refs.update(("concept", concept) for concept in per_concepts(item.per))
             if item.minus is not None:
                 refs.add(("metric", item.minus.metric))
             for inner in item.filters:
@@ -175,6 +178,15 @@ def ir_value_problems(ir: IR, ontology: Ontology) -> Iterator[str]:
                 yield f"{metric.ref}: {metric.of.id}은 크기를 더하거나 평균할 수 있는 값이 아니라 집계하지 못한다"
         if value_fan_outs(metric.of, metric.per, ontology):
             yield f"{metric.ref}: {metric.per} 하나에 값이 여럿이라 하나로 정해지지 않는다. per를 값이 속한 개체로 둔다"
+
+
+def ir_per_problems(ir: IR, ontology: Ontology) -> Iterator[str]:
+    """`per`에 적은 여러 개체가 한 행에서 짝지어지는지 본다."""
+    for entity in (*ir.dimensions, *all_filters(ir)):
+        if isinstance(entity, (EntityDimension, MetricFilter)):
+            concepts = per_concepts(entity.per)
+            if not meet_in_one_row(concepts, ontology):
+                yield f"{entity.metric}: 한 행에서 짝지어지지 않아 조합마다 집계하지 못한다({', '.join(concepts)})"
 
 
 def _looks_beyond_delivered(item: Filter) -> bool:

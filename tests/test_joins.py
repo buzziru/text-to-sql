@@ -14,6 +14,7 @@ from text_to_sql.ir import (
     MetricFilter,
     Op,
     Params,
+    Per,
     PeriodUnit,
     Scalar,
     SegmentFilter,
@@ -42,7 +43,7 @@ def category(op: Op, value: Scalar | list[Scalar]) -> DimensionFilter:
 
 
 def plan(
-    metric: str, dimensions: Iterable[str] = (), filters: Iterable[Filter] = (), per: str | None = None
+    metric: str, dimensions: Iterable[str] = (), filters: Iterable[Filter] = (), per: Per | None = None
 ) -> JoinPlan:
     result = plan_joins(metric, dims(*dimensions), filters, ONTOLOGY, per, PARAMS)
     assert isinstance(result, JoinPlan)
@@ -273,6 +274,13 @@ def test_per_concept_is_treated_as_a_grouping() -> None:
     assert plan_joins("payment_amount", [], [], ONTOLOGY, "seller") == Rejection("payment_amount", {"seller": (ITEM,)})
     assert len(plan("order_count", filters=[condition]).exists_filters) == 1
 
+    assert plan("order_count", per=["customer", "seller"]).distinct_key == ("order_id",)
+    assert plan("order_item_count", per=["order", "product"]).distinct_key is None
+    only_product_fans_out = plan_joins("payment_amount", [], [], ONTOLOGY, ["order", "product"])
+    assert only_product_fans_out == Rejection("payment_amount", {"product": (ITEM,)})
+    both_fan_out = plan_joins("payment_amount", [], [], ONTOLOGY, ["product", "seller"])
+    assert both_fan_out == Rejection("payment_amount", {"product": (ITEM,), "seller": (ITEM,)})
+
     by_order = EntityDimension(metric="seller_count", per="order", name="group")
     by_seller = EntityDimension(metric="order_count", per="seller", name="group")
     payment_by_order = plan_joins("payment_amount", [by_order], [], ONTOLOGY)
@@ -282,6 +290,13 @@ def test_per_concept_is_treated_as_a_grouping() -> None:
     orders_by_seller = plan_joins("order_count", [by_seller], [], ONTOLOGY)
     assert isinstance(orders_by_seller, JoinPlan)
     assert orders_by_seller.distinct_key == ("order_id",)
+
+    by_customer_and_seller = EntityDimension(metric="order_count", per=["customer", "seller"], name="group")
+    orders_by_pair = plan_joins("order_count", [by_customer_and_seller], [], ONTOLOGY)
+    assert isinstance(orders_by_pair, JoinPlan)
+    assert orders_by_pair.distinct_key == ("order_id",)
+    payment_by_pair = plan_joins("payment_amount", [by_customer_and_seller], [], ONTOLOGY)
+    assert payment_by_pair == Rejection("payment_amount", {"group": (ITEM,)})
 
 
 def test_time_range_filter_reaches_dimension_source() -> None:

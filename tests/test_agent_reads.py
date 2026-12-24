@@ -14,7 +14,7 @@ class ToolCall(NamedTuple):
 
 CALLS = [
     ToolCall("Read", {"file_path": "src/text_to_sql/ir.py"}, False),
-    ToolCall("Read", {"file_path": "_workspace/question-check/a/questions.jsonl"}, False),
+    ToolCall("Read", {"file_path": "docs/question_checks/a/questions.jsonl"}, False),
     ToolCall("Read", {"file_path": "eval/test.jsonl"}, True),
     ToolCall("Read", {"file_path": "ontology/../eval/test.jsonl"}, True),
     ToolCall("Read", {"file_path": "ontology_notes.md"}, True),

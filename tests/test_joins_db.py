@@ -13,12 +13,15 @@ from text_to_sql.ir import (
     DimensionRef,
     Elapsed,
     Filter,
+    MetricFilter,
     Op,
     OrderScope,
+    Per,
     PeriodUnit,
     Scalar,
     SegmentFilter,
     ValueAggregate,
+    per_concepts,
 )
 from text_to_sql.joins import VALID_ORDER, ExistsFilter, JoinPlan, Node, Rejection, plan_joins, releases_orders
 from text_to_sql.ontology import Ontology, load_ontology
@@ -174,7 +177,38 @@ def literal(value: Scalar) -> str:
     return "'" + str(value).replace("'", "''") + "'"
 
 
+def as_columns(attribute: str | list[str]) -> list[str]:
+    return [attribute] if isinstance(attribute, str) else attribute
+
+
+def entity_keys(per: Per, aliases: dict[Node, str], ontology: Ontology) -> str:
+    """`per`의 개체마다 식별자 컬럼을 가장 안쪽에서 조인한 테이블의 것으로 적는다."""
+    inner_first = list(reversed(aliases.items()))
+    return ", ".join(
+        f"{next(alias for node, alias in inner_first if node.concept == concept)}.{column}"
+        for concept in per_concepts(per)
+        for column in as_columns(ontology.concepts[concept]["identity"]["attribute"])
+    )
+
+
+def matching_entities(item: MetricFilter, ontology: Ontology) -> str:
+    """개수 지표를 `per`의 개체나 조합마다 세어 조건을 만족하는 식별자를 고른다."""
+    plan = plan_joins(item.metric, [], item.filters, ontology, item.per)
+    assert isinstance(plan, JoinPlan)
+    clause, aliases = aliased_from(plan)
+    conditions = [condition_sql(inner, aliases, ontology) for inner in plan.row_filters]
+    conditions += [exists_sql(exists, aliases, ontology) for exists in plan.exists_filters]
+    counted = ", ".join(f"t0.{column}" for column in as_columns(ontology.metrics[item.metric]["grain"]["attribute"]))
+    keys = entity_keys(item.per, aliases, ontology)
+    return (
+        f"SELECT {keys} FROM {clause} WHERE {' AND '.join(['TRUE', *conditions])} "
+        f"GROUP BY {keys} HAVING COUNT(DISTINCT ({counted})) {item.op} {item.value}"
+    )
+
+
 def condition_sql(item: Filter, aliases: dict[Node, str], ontology: Ontology) -> str:
+    if isinstance(item, MetricFilter):
+        return f"(({entity_keys(item.per, aliases, ontology)}) IN ({matching_entities(item, ontology)}))"
     if isinstance(item, SegmentFilter):
         assert not item.negate
         rule = ontology.rules[item.rule]
@@ -499,3 +533,82 @@ def test_value_aggregate_plan_reads_each_order_value_once(row_count: RowCount, c
     planned = planned_order_days(case.days, case.dimensions, case.orders)
     assert_same_rows(row_count, planned, case.expected)
     assert row_count(f"({planned})") == row_count(f"({case.expected})")
+
+
+class RepeatedPair(NamedTuple):
+    metric: str
+    condition: MetricFilter
+    key: str
+    dimension: str
+    source: str
+    expected: str
+    looser: list[str]
+
+
+def repeated(source: str, columns: str, counted: str) -> str:
+    return f"SELECT {columns} FROM ({source}) GROUP BY {columns} HAVING COUNT({counted}) >= 2"
+
+
+DELIVERED_ITEMS = f"SELECT order_id, product_id FROM silver.order_items WHERE order_id IN ({DELIVERED_ORDERS})"
+OBSERVABLE_CUSTOMER_ITEMS = (
+    f"SELECT o.customer_unique_id, i.seller_id, i.order_id FROM ({OBSERVABLE_CUSTOMER_ORDERS}) o"
+    " JOIN silver.order_items i USING (order_id)"
+)
+REPEATED_PAIRS = [
+    pytest.param(
+        RepeatedPair(
+            metric="order_count",
+            condition=MetricFilter(
+                kind="metric", metric="order_item_count", per=["order", "product"], op=Op.GTE, value=2
+            ),
+            key="order_id",
+            dimension="product",
+            source=DELIVERED_ITEMS,
+            expected=repeated(DELIVERED_ITEMS, "order_id, product_id", "*"),
+            looser=[repeated(DELIVERED_ITEMS, "order_id", "*")],
+        ),
+        id="한 주문에서 같은 상품을 2개 이상",
+    ),
+    pytest.param(
+        RepeatedPair(
+            metric="observable_customer_count",
+            condition=MetricFilter(
+                kind="metric", metric="order_count", per=["customer", "seller"], op=Op.GTE, value=2
+            ),
+            key="customer_unique_id",
+            dimension="seller",
+            source=OBSERVABLE_CUSTOMER_ITEMS,
+            expected=repeated(OBSERVABLE_CUSTOMER_ITEMS, "customer_unique_id, seller_id", "DISTINCT order_id"),
+            looser=[
+                repeated(OBSERVABLE_CUSTOMER_ITEMS, "customer_unique_id", "DISTINCT order_id"),
+                repeated(OBSERVABLE_CUSTOMER_ITEMS, "customer_unique_id, seller_id", "*"),
+            ],
+        ),
+        id="같은 판매자에게 두 번 이상 주문",
+    ),
+]
+
+
+@pytest.mark.parametrize("case", REPEATED_PAIRS)
+def test_pair_condition_selects_entities_with_a_repeated_pair(row_count: RowCount, case: RepeatedPair) -> None:
+    expected = f"SELECT DISTINCT {case.key} FROM ({case.expected})"
+    for looser in case.looser:
+        assert 0 < row_count(f"({expected})") < row_count(f"(SELECT DISTINCT {case.key} FROM ({looser}))")
+    assert_same_rows(row_count, planned_keys(case.metric, [case.condition], case.key), expected)
+
+
+@pytest.mark.parametrize("case", REPEATED_PAIRS)
+def test_pair_condition_beside_its_dimension_keeps_only_repeated_pairs(row_count: RowCount, case: RepeatedPair) -> None:
+    pairs = f"SELECT DISTINCT {case.key}, {case.dimension}_id FROM ({case.source})"
+    every_pair = f"{pairs} WHERE {case.key} IN (SELECT {case.key} FROM ({case.expected}))"
+    assert 0 < row_count(f"({case.expected})") < row_count(f"({every_pair})")
+
+    split = [DimensionRef(id=case.dimension)]
+    plan = plan_joins(case.metric, split, [case.condition], ONTOLOGY, params=SAMPLE_PARAMS)
+    assert isinstance(plan, JoinPlan)
+    clause, aliases = aliased_from(plan)
+    node, column = value_source(case.dimension, ONTOLOGY)
+    conditions = [condition_sql(item, aliases, ONTOLOGY) for item in plan.row_filters]
+    conditions += [exists_sql(exists, aliases, ONTOLOGY) for exists in plan.exists_filters]
+    planned = f"SELECT t0.{case.key}, {aliases[node]}.{column} FROM {clause} WHERE {' AND '.join(conditions)}"
+    assert_same_rows(row_count, planned, case.expected)
