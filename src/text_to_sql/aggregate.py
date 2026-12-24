@@ -1,8 +1,9 @@
 """지표나 차원값의 집계 하나를 `SELECT` 하나로 옮긴다."""
 
 import re
+from calendar import monthrange
 from collections.abc import Sequence
-from datetime import date
+from datetime import date, timedelta
 
 import sqlglot
 from sqlglot import exp
@@ -11,25 +12,25 @@ from text_to_sql.ir import (
     Dimension,
     DimensionFilter,
     DimensionRef,
+    EntityDimension,
     Filter,
     MetricFilter,
     MetricUse,
+    Per,
+    PeriodUnit,
     SegmentFilter,
     TimeRangeFilter,
     ValueAggregate,
     per_concepts,
 )
 from text_to_sql.joins import ExistsFilter, Join, JoinPlan, Node, plan_joins
-from text_to_sql.ontology import AttributeRef, CategoryDimension, MetricSource, Ontology
-from text_to_sql.values import Aggregation, Op, Params, Scalar
+from text_to_sql.ontology import AttributeRef, BaseMetric, CategoryDimension, MetricSource, Ontology, RatioMetric
+from text_to_sql.values import Aggregation, Grain, Op, Params, Scalar
 
 DIALECT = "duckdb"
 VALUE = "__value"
+NO_VALUE = "값 없음"
 _AS_OF_DATE = "as_of_date"
-
-
-class NotCompiledYet(Exception):
-    """아직 SQL로 옮기지 못하는 IR."""
 
 
 def ratio(numerator: exp.Expr, denominator: exp.Expr) -> exp.Expr:
@@ -120,15 +121,24 @@ def plan_of(use: MetricUse, ontology: Ontology) -> JoinPlan:
     return plan
 
 
-def aggregate(use: MetricUse, ontology: Ontology, entity_of: "_Scope | None" = None) -> exp.Select:
-    """비율이 아닌 지표나 차원값의 집계 하나를 차원으로 나눠 집계한다. 결과 열은 차원, 값 순서다.
+def aggregate(
+    use: MetricUse, ontology: Ontology, entity_of: "_Scope | None" = None, renamed: dict[str, list[str]] | None = None
+) -> exp.Select:
+    """비율이 아닌 지표나 차원값의 집계 하나를 차원으로 나눠 집계한다. 결과 열은 `use.per`의 식별자, 차원, 값 순서다.
 
-    `entity_of`가 있으면 그 질의의 행이 가리키는 `use.per` 개체 하나의 값을 낸다.
+    `entity_of`가 있으면 식별자로 나누지 않고 그 질의의 행이 가리키는 `use.per` 개체 하나의 값을 낸다. `renamed`는
+    다른 차원의 자리에 놓을 차원과, 그 자리의 차원에서 쓰는 빈 값의 이름이다.
     """
     plan = plan_of(use, ontology)
     scope = _Scope(plan.base, plan.joins, entity_of)
-    names = [ref.ref for ref in use.dimensions]
-    dimensions = [_shown(ref, scope, ontology).as_(ref.ref, quoted=True) for ref in use.dimensions]
+    identity = [(node, column) for node in _entities(use.per, ontology) for column in _identity(node, ontology)]
+    dimensions = [
+        _shown(ref, scope, ontology, (renamed or {}).get(ref.ref)).as_(ref.ref, quoted=True) for ref in use.dimensions
+    ]
+    if entity_of is None:
+        ids = [scope.column(*key).as_(name) for key, name in zip(identity, _id_names(use.per, ontology), strict=True)]
+        dimensions = [*ids, *dimensions]
+    names = [column.alias for column in dimensions]
     aggregation = aggregation_of(use, ontology)
     if isinstance(use.metric, ValueAggregate):
         value = _value(use.metric.of, scope, ontology)
@@ -136,15 +146,16 @@ def aggregate(use: MetricUse, ontology: Ontology, entity_of: "_Scope | None" = N
         value = _source_value(ontology.base_metrics(use.metric)[0].source, plan.base, scope)
     collect = _AGGREGATES[aggregation]
     rows = scope.rows()
+    for ref in use.dimensions:
+        if isinstance(ref, EntityDimension):
+            rows = rows.join(*_entity_values(ref, scope, ontology), join_type="left")
     for condition in plan.row_filters:
         rows = rows.where(_condition(condition, scope, ontology))
     for item in plan.exists_filters:
         rows = rows.where(_exists(item, scope, ontology))
-    if entity_of is not None and use.per is not None:
-        for concept in per_concepts(use.per):
-            entity = Node(concept, ontology.concepts[concept].identity_table)
-            for column in ontology.concepts[concept].identity_columns:
-                rows = rows.where(scope.own_column(entity, column).eq(entity_of.column(entity, column)))
+    if entity_of is not None:
+        for key in identity:
+            rows = rows.where(scope.own_column(*key).eq(entity_of.column(*key)))
 
     if plan.distinct_key is None or aggregation is Aggregation.COUNT_DISTINCT:
         query = rows.select(*dimensions, collect(value).as_(use.name, quoted=True))
@@ -156,6 +167,70 @@ def aggregate(use: MetricUse, ontology: Ontology, entity_of: "_Scope | None" = N
             collect(exp.column(VALUE)).as_(use.name, quoted=True),
         ).from_(once.subquery("once"))
     return query.group_by(*(exp.Literal.number(i + 1) for i in range(len(names))))
+
+
+def _entities(per: Per | None, ontology: Ontology) -> list[Node]:
+    concepts = per_concepts(per) if per is not None else []
+    return [Node(concept, ontology.concepts[concept].identity_table) for concept in concepts]
+
+
+def _identity(entity: Node, ontology: Ontology) -> tuple[str, ...]:
+    return ontology.concepts[entity.concept].identity_columns
+
+
+def _id_names(per: Per | None, ontology: Ontology) -> list[str]:
+    count = sum(len(_identity(entity, ontology)) for entity in _entities(per, ontology))
+    return [f"id{i}" for i in range(count)]
+
+
+def _entity_alias(ref: EntityDimension) -> str:
+    return f"per_{ref.name}"
+
+
+def _entity_values(ref: EntityDimension, scope: _Scope, ontology: Ontology) -> tuple[exp.Expr, exp.Expr]:
+    """개체마다 차원값을 구한 질의와, 그것을 `scope`의 행에 잇는 조건."""
+    ids = _id_names(ref.per, ontology)
+    keys = [(node, column) for node in _entities(ref.per, ontology) for column in _identity(node, ontology)]
+
+    def values(metric: str) -> exp.Select:
+        return aggregate(MetricUse(VALUE, metric, ref.params, ref.orders, [], ref.filters, ref.per), ontology)
+
+    item = ontology.metrics[ref.metric]
+    value: exp.Expr = exp.column(VALUE, table="n", quoted=True)
+    if isinstance(item, RatioMetric):
+        same = exp.and_(*(exp.column(name, table="n").eq(exp.column(name, table="d")) for name in ids))
+        if ontology.base_metrics(item.numerator)[0].aggregation.counts_items:
+            value = exp.Coalesce(this=value, expressions=[exp.Literal.number(0)])
+        value = ratio(value, exp.column(VALUE, table="d", quoted=True))
+        query = exp.select(*(exp.column(name, table="d") for name in ids), value.as_(VALUE, quoted=True)).from_(
+            values(item.denominator).subquery("d")
+        ).join(values(item.numerator).subquery("n"), on=same, join_type="left")
+    else:
+        query = values(ref.metric)
+    if ref.top_percent is not None or ref.ntile is not None:
+        value = exp.column(VALUE, quoted=True)
+        order = exp.Order(expressions=[exp.Ordered(this=value, desc=True), *(exp.column(name) for name in ids)])
+        if ref.ntile is not None:
+            rank: exp.Expr = exp.Window(this=exp.Ntile(this=exp.Literal.number(ref.ntile)), order=order)
+        else:
+            entities = exp.Window(this=exp.Count(this=exp.Star()))
+            chosen = exp.Ceil(this=exp.paren(entities * exp.convert(ref.top_percent)) / exp.Literal.number(100))
+            rank = exp.Window(this=exp.RowNumber(), order=order) <= chosen
+        query = exp.select(*ids, rank.as_(VALUE, quoted=True)).from_(query.subquery("v"))
+        for column in (value, *(exp.column(name) for name in ids)):
+            query = query.where(exp.not_(column.is_(exp.null())))
+    alias = _entity_alias(ref)
+    on = exp.and_(*(
+        exp.column(name, table=alias, quoted=True).eq(scope.column(*key)) for name, key in zip(ids, keys, strict=True)
+    ))
+    return query.subquery(exp.to_identifier(alias, quoted=True)), on
+
+
+def _counts_missing_as_zero(ref: EntityDimension, ontology: Ontology) -> bool:
+    """집계할 행이 없는 개체의 값을 0으로 보는지."""
+    item = ontology.metrics[ref.metric]
+    ranked = ref.top_percent is not None or ref.ntile is not None
+    return isinstance(item, BaseMetric) and item.aggregation.counts_items and not ranked
 
 
 _AGGREGATES = {
@@ -201,6 +276,10 @@ def _raw(dimension: str, scope: _Scope, ontology: Ontology) -> exp.Expr:
     return _verdict(source.rule, {}, scope, ontology)
 
 
+def truncated(value: exp.Expr, grain: Grain) -> exp.Expr:
+    return exp.cast(exp.func("DATE_TRUNC", exp.Literal.string(grain.value), value, dialect=DIALECT), "date")
+
+
 def _verdict(rule_id: str, params: Params, scope: _Scope, ontology: Ontology) -> exp.Expr:
     """규칙의 판정. 먼저 걸러 둘 규칙에 들지 않는 행은 판정하지 않는다(NULL)."""
     conditions = [
@@ -221,8 +300,11 @@ def _filled(condition: str, params: Params, ontology: Ontology) -> str:
 
 def _value(ref: Dimension, scope: _Scope, ontology: Ontology) -> exp.Expr:
     """라벨과 빈 값 이름을 붙이기 전의 차원값."""
-    if not isinstance(ref, DimensionRef):
-        raise NotCompiledYet("개체별 집계 차원")
+    if isinstance(ref, EntityDimension):
+        value = exp.column(VALUE, table=_entity_alias(ref), quoted=True)
+        if _counts_missing_as_zero(ref, ontology):
+            return exp.Coalesce(this=value, expressions=[exp.Literal.number(0)])
+        return value
     if ref.elapsed is not None:
         start, end = (exp.cast(_raw(id_, scope, ontology), "date") for id_ in (ref.elapsed.start, ref.elapsed.end))
         if ref.elapsed.unit == "month":
@@ -234,31 +316,23 @@ def _value(ref: Dimension, scope: _Scope, ontology: Ontology) -> exp.Expr:
     value = _raw(ref.id, scope, ontology)
     if ref.grain is None:
         return value
-    if ref.grain.is_extracted:
-        raise NotCompiledYet("날짜에서 뽑은 grain")
-    truncated = exp.func("DATE_TRUNC", exp.Literal.string(ref.grain.value), value, dialect=DIALECT)
-    return exp.cast(truncated, "date")
+    return truncated(value, ref.grain)
 
 
-def _named_in_sql(ref: DimensionRef, ontology: Ontology) -> bool:
-    """빈 값의 이름을 SQL에서 값으로 넣는 차원인지 본다. 날짜와 수치는 타입을 지키려고 NULL로 둔다."""
-    return bool(ref.bins) or (ref.id is not None and isinstance(ontology.dimensions[ref.id], CategoryDimension))
+def is_text(ref: Dimension, ontology: Ontology) -> bool:
+    """결과 열이 문자열인지 본다. 날짜와 수치는 타입을 지키려고 빈 값을 NULL로 둔다."""
+    if ref.bins:
+        return True
+    return isinstance(ref, DimensionRef) and ref.id is not None and isinstance(
+        ontology.dimensions[ref.id], CategoryDimension
+    )
 
 
-def null_labels(aggregates: list[MetricUse], ontology: Ontology) -> dict[str, str]:
-    """결과에서 NULL로 남는 차원 열과, 그 빈 값을 보일 때 쓸 이름. 차원의 이름이 없으면 조인한 관계의 이름을 쓴다."""
-    found: dict[str, str] = {}
-    for use in aggregates:
-        plan = plan_of(use, ontology)
-        scope = _Scope(plan.base, plan.joins)
-        for ref in use.dimensions:
-            if not isinstance(ref, DimensionRef) or ref.id is None or _named_in_sql(ref, ontology):
-                continue
-            own = ontology.dimensions[ref.id].null_label
-            unlinked = [label for _, label in scope.unlinked(_dimension_node(ref.id, ontology), ontology)]
-            for label in [own] if own else unlinked:
-                found.setdefault(ref.ref, label)
-    return found
+def empty_names(use: MetricUse, ontology: Ontology) -> dict[str, list[str]]:
+    """차원 열마다 빈 값을 부를 수 있는 이름. 차원의 것이 먼저이고 조인한 관계의 것이 뒤다."""
+    plan = plan_of(use, ontology)
+    scope = _Scope(plan.base, plan.joins)
+    return {ref.ref: [label for _, label in reversed(_empty_states(ref, scope, ontology))] for ref in use.dimensions}
 
 
 def bin_labels(bins: list[float]) -> list[str]:
@@ -268,8 +342,11 @@ def bin_labels(bins: list[float]) -> list[str]:
     return [f"{edges[0]} 미만", *between, f"{edges[-1]} 이상"]
 
 
-def _empty_states(ref: DimensionRef, scope: _Scope, ontology: Ontology) -> list[tuple[exp.Expr, str]]:
+def _empty_states(ref: Dimension, scope: _Scope, ontology: Ontology) -> list[tuple[exp.Expr, str]]:
     """차원값이 비는 까닭마다 그 판정과 이름. 한 행은 하나에만 들고, 판정은 NULL을 내지 않는다."""
+    if isinstance(ref, EntityDimension):
+        empty = _value(ref, scope, ontology).is_(exp.null())
+        return [] if _counts_missing_as_zero(ref, ontology) else [(empty, NO_VALUE)]
     if ref.id is None:
         return []
     unlinked = scope.unlinked(_dimension_node(ref.id, ontology), ontology)
@@ -280,27 +357,27 @@ def _empty_states(ref: DimensionRef, scope: _Scope, ontology: Ontology) -> list[
     return [*unlinked, (exp.and_(_value(ref, scope, ontology).is_(exp.null()), *linked), own)]
 
 
-def _shown(ref: Dimension, scope: _Scope, ontology: Ontology) -> exp.Expr:
-    """결과에 보이는 차원값. 참·거짓은 라벨로, 빈 값은 `null_label`로 바꾼다."""
+def _shown(ref: Dimension, scope: _Scope, ontology: Ontology, renamed: list[str] | None) -> exp.Expr:
+    """결과에 보이는 차원값. 참·거짓은 라벨로, 빈 값은 그 이름으로 바꾼다. `renamed`가 있으면 거기 있는 이름만 쓴다."""
     value = _value(ref, scope, ontology)
-    if not isinstance(ref, DimensionRef):
-        return value
     ifs: list[exp.If] = []
     if ref.bins:
         labels = [exp.Literal.string(label) for label in bin_labels(ref.bins)]
         below = zip(ref.bins, labels[:-1], strict=True)
         ifs = [exp.If(this=value < exp.convert(edge), true=label) for edge, label in below]
         ifs.append(exp.If(this=value >= exp.convert(ref.bins[-1]), true=labels[-1]))
-    dimension = ontology.dimensions[ref.id] if ref.id is not None else None
+    dimension = ontology.dimensions[ref.id] if isinstance(ref, DimensionRef) and ref.id is not None else None
     if isinstance(dimension, CategoryDimension) and dimension.labels:
         ifs = [
             exp.If(this=value, true=exp.Literal.string(dimension.labels[True])),
             exp.If(this=exp.not_(value), true=exp.Literal.string(dimension.labels[False])),
         ]
     default = None if ifs else value
-    if _named_in_sql(ref, ontology):
+    if is_text(ref, ontology):
         states = _empty_states(ref, scope, ontology)
-        ifs = [*(exp.If(this=empty, true=exp.Literal.string(label)) for empty, label in states), *ifs]
+        if renamed is not None:
+            states = [(empty, label if label in renamed else next(iter(renamed), None)) for empty, label in states]
+        ifs = [*(exp.If(this=empty, true=exp.convert(label)) for empty, label in states), *ifs]
     return exp.Case(ifs=ifs, default=default) if ifs else value
 
 
@@ -318,18 +395,50 @@ def _condition(condition: Filter, scope: _Scope, ontology: Ontology, lenient: bo
     return exp.not_(exp.paren(test).is_(exp.false())) if lenient else test
 
 
+def time_bounds(condition: TimeRangeFilter, ontology: Ontology) -> tuple[date | None, date | None]:
+    """범위의 시작과 끝(끝은 포함하지 않는다). 최근 기간은 기준일부터 거꾸로 센다."""
+    if condition.last is None:
+        return condition.start, condition.end
+    as_of = ontology.reference_dates[_AS_OF_DATE].value
+    return moved_back(as_of, condition.last.n, condition.last.unit), as_of
+
+
+def moved_back(day: date, count: int, unit: PeriodUnit) -> date:
+    """`count` 단위 앞의 날. 그 달에 같은 날이 없으면 말일이다."""
+    if unit in (PeriodUnit.DAY, PeriodUnit.WEEK):
+        return day - timedelta(days=count * (7 if unit is PeriodUnit.WEEK else 1))
+    months = count * {PeriodUnit.MONTH: 1, PeriodUnit.QUARTER: 3, PeriodUnit.YEAR: 12}[unit]
+    year, month = divmod(day.year * 12 + day.month - 1 - months, 12)
+    return date(year, month + 1, min(day.day, monthrange(year, month + 1)[1]))
+
+
 def _time_range(condition: TimeRangeFilter, scope: _Scope, ontology: Ontology) -> exp.Expr:
     value = _raw(condition.dimension, scope, ontology)
-    tests: list[exp.Expr] = []
-    if condition.last is not None:
-        as_of = _date(ontology.reference_dates[_AS_OF_DATE].value)
-        span = exp.Interval(this=exp.Literal.string(str(condition.last.n)), unit=exp.var(condition.last.unit.upper()))
-        tests += [value >= exp.cast(as_of - span, "date"), value < as_of]
-    if condition.start is not None:
-        tests.append(value >= _date(condition.start))
-    if condition.end is not None:
-        tests.append(value < _date(condition.end))
-    return exp.and_(*tests)
+    start, end = time_bounds(condition, ontology)
+    return exp.and_(*([value >= _date(start)] if start else []), *([value < _date(end)] if end else []))
+
+
+def days_meeting(filters: list[Filter], dimension: str, ontology: Ontology) -> tuple[exp.Select, exp.Expr]:
+    """시간 차원에 걸린 조건을 모두 만족하는 날을 내는 질의와 그 날짜 열. 시작과 끝이 있는 범위가 있어야 한다."""
+    conditions = [
+        item for item in filters
+        if (isinstance(item, TimeRangeFilter) and item.dimension == dimension)
+        or (isinstance(item, DimensionFilter) and item.dimension.id == dimension)
+    ]
+    bounds = [time_bounds(item, ontology) for item in conditions if isinstance(item, TimeRangeFilter)]
+    first = max(start for start, _ in bounds if start is not None)
+    last = min(end for _, end in bounds if end is not None) - timedelta(days=1)
+    scope = _Scope(_dimension_node(dimension, ontology), [])
+    day = _raw(dimension, scope, ontology)
+    assert isinstance(day, exp.Column)
+    step = exp.Interval(this=exp.Literal.string("1"), unit=exp.var("DAY"))
+    every = exp.select(
+        exp.Explode(this=exp.GenerateSeries(start=_date(first), end=_date(last), step=step)).as_(day.name)
+    )
+    query = exp.select().from_(every.subquery(day.table))
+    for condition in conditions:
+        query = query.where(_condition(condition, scope, ontology))
+    return query, day
 
 
 def _date(day: date) -> exp.Expr:
@@ -394,6 +503,9 @@ def _entity_value(condition: MetricFilter, scope: _Scope, ontology: Ontology) ->
     """`scope`의 행이 가리키는 개체에서 집계한 지표값. 집계할 행이 없으면 개수는 0이고 그 밖에는 빈다."""
 
     def value(metric: str, params: Params) -> exp.Expr:
+        item = ontology.metrics[metric]
+        if isinstance(item, RatioMetric):
+            return ratio(value(item.numerator, params), value(item.denominator, params))
         use = MetricUse(VALUE, metric, params, condition.orders, [], condition.filters, condition.per)
         return aggregate(use, ontology, scope).subquery()
 

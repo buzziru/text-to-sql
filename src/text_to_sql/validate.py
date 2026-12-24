@@ -3,6 +3,7 @@
 from collections.abc import Iterator
 from dataclasses import dataclass
 
+from text_to_sql.grouped import split_mismatches
 from text_to_sql.ir import (
     IR,
     Change,
@@ -199,6 +200,10 @@ def _dimension_problems(ir: IR, ontology: Ontology) -> Iterator[str]:
             yield f"{id_}: 수치 차원이 아니라 bins로 묶지 못한다"
     for ref, op, value in conditions:
         yield from _condition_problems(ref, op, value, ontology)
+    for measure in (*ir.metrics, *ir.operands()):
+        for name in split_mismatches(measure, ir.dimensions, ontology):
+            target = measure.split_by[name]
+            yield f"split_by의 '{name}'과 {target}은 늘 함께 나누는 차원(group_with)의 짝이 맞지 않아 바꾸지 못한다"
 
 
 def _condition_problems(

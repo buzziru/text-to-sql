@@ -11,8 +11,9 @@ from eval_set import PAIRS, ROWS, SETS, Item, Pair, Rows
 from ir_checks import NO_MISMATCH, listed_forms, month_end_ranges, needs_mismatch
 from pydantic import BaseModel, create_model
 
-from text_to_sql.compiler import compile_ir, with_grouped
+from text_to_sql.compiler import compile_ir
 from text_to_sql.config import DB_PATH
+from text_to_sql.grouped import with_grouped
 from text_to_sql.ir import IR, Dimension, DimensionRef, MetricRef, Share
 from text_to_sql.ir_forms import ir_forms
 from text_to_sql.ontology import BaseMetric, load_ontology

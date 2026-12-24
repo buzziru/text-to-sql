@@ -9,7 +9,7 @@ import duckdb
 import pytest
 from eval_set import EVAL, PAIRS, ROWS, Pair
 
-from text_to_sql.aggregate import NotCompiledYet, bin_labels
+from text_to_sql.aggregate import bin_labels
 from text_to_sql.compare import same_result
 from text_to_sql.compiler import Compiled, compile_ir
 from text_to_sql.config import DB_PATH
@@ -31,10 +31,7 @@ def con() -> Iterator[duckdb.DuckDBPyConnection]:
 @pytest.mark.parametrize("pair", ANSWERABLE, ids=[f"{p.id}-{p.position}" for p in ANSWERABLE])
 def test_compiled_gold_ir_matches_gold_sql(pair: Pair, con: duckdb.DuckDBPyConnection) -> None:
     ir = IR.model_validate(pair.ir)
-    try:
-        compiled = compile_ir(ir, ONTOLOGY)
-    except NotCompiledYet as unbuilt:
-        pytest.skip(str(unbuilt))
+    compiled = compile_ir(ir, ONTOLOGY)
     expected = con.sql(pair.sql).fetchall()
     actual = con.sql(compiled.sql()).fetchall()
     sort_columns = [compiled.columns.index(order.by) for order in ir.order_by]
@@ -44,7 +41,6 @@ def test_compiled_gold_ir_matches_gold_sql(pair: Pair, con: duckdb.DuckDBPyConne
 COMPILE_ALL = """
 import hashlib, json, sys
 from pathlib import Path
-from text_to_sql.aggregate import NotCompiledYet
 from text_to_sql.compiler import compile_ir
 from text_to_sql.ir import IR
 from text_to_sql.ontology import load_ontology
@@ -53,10 +49,7 @@ digest = hashlib.sha256()
 for line in Path(sys.argv[1]).read_text(encoding="utf-8").splitlines():
     row = json.loads(line)
     for ir in [] if row["needs"] else row["ir"]:
-        try:
-            digest.update(compile_ir(IR.model_validate(ir), ontology).sql().encode())
-        except NotCompiledYet:
-            pass
+        digest.update(compile_ir(IR.model_validate(ir), ontology).sql().encode())
 print(digest.hexdigest())
 """
 

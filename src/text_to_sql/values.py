@@ -94,6 +94,11 @@ class Aggregation(StrEnum):
         return self in (Aggregation.SUM, Aggregation.COUNT)
 
     @property
+    def counts_items(self) -> bool:
+        """행이나 서로 다른 값의 개수다."""
+        return self in (Aggregation.COUNT, Aggregation.COUNT_DISTINCT)
+
+    @property
     def adds_up(self) -> bool:
         """결과 행의 값을 더해 합계 행을 만들 수 있다."""
         return self in (Aggregation.SUM, Aggregation.COUNT, Aggregation.COUNT_DISTINCT)

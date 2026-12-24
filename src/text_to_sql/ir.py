@@ -618,6 +618,11 @@ class Divide(Measure):
     metric: str
 
 
+def divisor_of(minus: Minus, divide: Divide) -> Divide:
+    """`divide` 뒤에 뺄 지표를 나눌 지표. 뺄 지표의 `split_by`에 적힌 차원은 그것을 따른다."""
+    return divide.model_copy(update={"split_by": divide.split_by | minus.split_by})
+
+
 Calc = Annotated[
     Share | RunningTotal | MovingAverage | Change | Minus | Divide, Field(discriminator="type")
 ]
@@ -865,8 +870,8 @@ class IR(_Model):
         for metric in self.metrics:
             yield self.measure_use(metric.ref, metric if isinstance(metric, ValueAggregate) else metric.id, metric)
             for calc in metric.calc:
-                if isinstance(calc, Minus) and (divisor := self._divisor_of(calc, metric)) is not None:
-                    yield self.measure_use(divisor.metric, divisor.metric, divisor)
+                if isinstance(calc, Minus) and isinstance(first := metric.calc[0], Divide):
+                    yield self.measure_use(first.metric, first.metric, divisor_of(calc, first))
         for operand in self.operands():
             yield self.measure_use(operand.metric, operand.metric, operand)
         for having in self.having:
@@ -882,14 +887,6 @@ class IR(_Model):
                 parts.append(entity.minus)
             for part in parts:
                 yield MetricUse(part.metric, part.metric, part.params, entity.orders, [], entity.filters, entity.per)
-
-    @staticmethod
-    def _divisor_of(minus: Minus, metric: ResultMetric) -> Divide | None:
-        """`divide` 뒤에 뺄 지표를 나눌 지표. 뺄 지표의 `split_by`에 적힌 차원은 그것을 따른다."""
-        first = metric.calc[0]
-        if not isinstance(first, Divide):
-            return None
-        return first.model_copy(update={"split_by": first.split_by | minus.split_by})
 
     def measure_use(self, name: str, metric: str | ValueAggregate, measure: Measure) -> MetricUse:
         dimensions = measure.split(self.dimensions)
@@ -931,10 +928,10 @@ class IR(_Model):
         if self.dimensions and all(None in metric.split_by.values() for metric in self.metrics):
             raise ValueError("결과의 모든 차원으로 나누는 지표가 하나는 있어야 한다")
         divisors = [
-            divisor
+            divisor_of(calc, first)
             for metric in self.metrics
             for calc in metric.calc
-            if isinstance(calc, Minus) and (divisor := self._divisor_of(calc, metric)) is not None
+            if isinstance(calc, Minus) and isinstance(first := metric.calc[0], Divide)
         ]
         for measure in (*self.metrics, *self.operands(), *divisors):
             _check_distinct(measure.split(self.dimensions))
@@ -1016,11 +1013,10 @@ class IR(_Model):
             if follows and None in calc.split_by.values():
                 raise ValueError("다른 계산 뒤에 뺄 지표는 결과의 모든 차원으로 나눈다")
             same_rows = _placed_contents(calc.split(self.dimensions)) == _placed_contents(metric.split(self.dimensions))
-            if isinstance(calc, Minus) and (divisor := self._divisor_of(calc, metric)) is not None:
-                divide = metric.calc[0]
-                assert isinstance(divide, Divide)
+            if isinstance(calc, Minus) and isinstance(first := metric.calc[0], Divide):
+                divisor = divisor_of(calc, first)
                 same_rows = same_rows and _placed_contents(divisor.split(self.dimensions)) == _placed_contents(
-                    divide.split(self.dimensions)
+                    first.split(self.dimensions)
                 )
             if (
                 same_rows
