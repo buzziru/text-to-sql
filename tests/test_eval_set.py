@@ -54,7 +54,6 @@ def source_tables(node: object) -> set[str]:
 
 ONTOLOGY = load_ontology()
 ONTOLOGY_TABLES = source_tables(vars(ONTOLOGY))
-CORRECTED_TRANSLATION = "silver.product_category_name_translation_all"
 
 
 @pytest.fixture(scope="module")
@@ -169,7 +168,7 @@ def test_gold_sql_runs(row: Item, con: duckdb.DuckDBPyConnection) -> None:
 @pytest.mark.parametrize("row", ROWS, ids=[row["id"] for row in ROWS])
 def test_gold_sql_reads_ontology_sources(row: Item) -> None:
     used = {t for sql in row["sql"] for t in re.findall(r"\b(?:bronze|silver|gold)\.\w+", sql)}
-    assert used <= ONTOLOGY_TABLES | {CORRECTED_TRANSLATION}
+    assert used <= ONTOLOGY_TABLES
 
 
 @pytest.mark.parametrize("pair", PAIRS, ids=[f"{p.id}-{p.position}" for p in PAIRS])

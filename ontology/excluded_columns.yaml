@@ -23,6 +23,12 @@ excluded_columns:
     columns:
       - silver.products.product_category_name
 
+  - id: read_from_dim_products
+    reason: 같은 값을 `gold.dim_products`에서 읽는다.
+    columns:
+      - silver.products.product_photos_qty
+      - silver.products.product_weight_g
+
   - id: zip_code
     reason: 지역은 주와 도시로 나눈다. 거리는 미리 계산해 두었다.
     columns:
