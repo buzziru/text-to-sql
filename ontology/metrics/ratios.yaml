@@ -7,7 +7,7 @@ metrics:
       - AOV
     description: 주문 한 건의 평균 상품 매출.
     aggregation: RATIO
-    numerator: product_revenue
+    numerator: product_amount
     denominator: order_count
 
   - id: late_delivery_rate

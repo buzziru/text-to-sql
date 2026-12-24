@@ -257,7 +257,7 @@ CATEGORY: Item = {"id": "product_category"}
 STATE: Item = {"kind": "dimension", "dimension": {"id": "customer_state"}, "op": "=", "value": "SP"}
 REPEAT: Item = {"kind": "segment", "rule": "repeat_customer"}
 SHARE: Item = {"type": "share"}
-BY_MONTH: Item = {"metrics": [{"id": "product_revenue"}], "dimensions": [MONTH, CATEGORY]}
+BY_MONTH: Item = {"metrics": [{"id": "product_amount"}], "dimensions": [MONTH, CATEGORY]}
 
 
 def two_windows(first: str, second: str, by: str) -> Item:
@@ -267,12 +267,12 @@ def two_windows(first: str, second: str, by: str) -> Item:
 
 
 def two_grains(month: str, year: str, changes: Item) -> Item:
-    return {"metrics": [{"id": "product_revenue"}],
+    return {"metrics": [{"id": "product_amount"}],
             "dimensions": [dict(MONTH, name=month), dict(YEAR, name=year)]} | changes
 
 
 def calc(*steps: Item, dimensions: list[Item] | None = None) -> Item:
-    return {"metrics": [{"id": "product_revenue", "calc": list(steps)}], "dimensions": dimensions or [MONTH, CATEGORY]}
+    return {"metrics": [{"id": "product_amount", "calc": list(steps)}], "dimensions": dimensions or [MONTH, CATEGORY]}
 
 
 def month_condition(name: str, year: str, reference: str, value: str) -> Item:
@@ -288,8 +288,8 @@ def top(order_by: list[Item], n: int = 5) -> Item:
     return BY_MONTH | {"order_by": order_by, "limit": {"n": n}}
 
 
-REVENUE_DESC: Item = {"by": "product_revenue", "direction": "desc"}
-REVENUE_OVER: Item = {"metric": "product_revenue", "op": ">", "value": 1}
+REVENUE_DESC: Item = {"by": "product_amount", "direction": "desc"}
+REVENUE_OVER: Item = {"metric": "product_amount", "op": ">", "value": 1}
 MONTH_FROM: Item = {"dimension": "purchase_date", "op": ">=", "value": "2018-01-01"}
 RUNNING: Item = {"type": "running_total", "along": "purchase_date"}
 CHANGE: Item = {"type": "change", "time_dimension": "purchase_date", "shift": 1, "unit": "month",
@@ -297,7 +297,7 @@ CHANGE: Item = {"type": "change", "time_dimension": "purchase_date", "shift": 1,
 MINUS: Item = {"type": "minus", "metric": "freight_amount"}
 
 SAME_MEANING = [
-    KeyCase("지표 이름", BY_MONTH, BY_MONTH | {"metrics": [{"id": "product_revenue", "name": "매출"}]}),
+    KeyCase("지표 이름", BY_MONTH, BY_MONTH | {"metrics": [{"id": "product_amount", "name": "매출"}]}),
     KeyCase("지표 순서", {"metrics": [{"id": "order_count"}, {"id": "customer_count"}]},
             {"metrics": [{"id": "customer_count"}, {"id": "order_count"}]}),
     KeyCase("차원 순서", BY_MONTH, BY_MONTH | {"dimensions": [CATEGORY, MONTH]}),
@@ -343,7 +343,7 @@ DIFFERENT_MEANING = [
     KeyCase("지표 필터의 minus 유무", metric_condition({}),
             metric_condition({"minus": {"metric": "order_total_amount"}})),
     KeyCase("지표 필터의 minus 지표", metric_condition({"minus": {"metric": "order_total_amount"}}),
-            metric_condition({"minus": {"metric": "product_revenue"}})),
+            metric_condition({"minus": {"metric": "product_amount"}})),
     KeyCase("차원 조건 유무", two_grains("a", "b", {}), month_condition("a", "b", "a", "2018-01-01")),
     KeyCase("차원 조건의 값", month_condition("a", "b", "a", "2018-01-01"),
             month_condition("a", "b", "a", "2018-02-01")),
@@ -386,7 +386,7 @@ def test_match_key_compares_new_fields(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setitem(globals(), "IR", extended)
     changed: list[Item] = [
         BY_MONTH | {"new_field": 1},
-        BY_MONTH | {"metrics": [{"id": "product_revenue", "new_field": 1}]},
+        BY_MONTH | {"metrics": [{"id": "product_amount", "new_field": 1}]},
         BY_MONTH | {"dimensions": [MONTH | {"new_field": 1}, CATEGORY]},
     ]
     assert [ir for ir in changed if match_key(ir) == match_key(BY_MONTH)] == []

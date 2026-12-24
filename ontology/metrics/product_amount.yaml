@@ -1,6 +1,6 @@
 metrics:
-  - id: product_revenue
-    name: Product Revenue
+  - id: product_amount
+    name: Product Amount
     aliases:
       - 매출
       - 상품 매출

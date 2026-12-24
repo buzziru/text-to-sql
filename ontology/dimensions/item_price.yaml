@@ -8,7 +8,7 @@ aliases:
   - 판매 가격
 
 description: >
-  여러 상품의 가격을 더한 매출(product_revenue)과 다르다.
+  여러 상품의 가격을 더한 매출(product_amount)과 다르다.
 
 source:
   concept: order_item
