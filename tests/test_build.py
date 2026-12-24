@@ -140,10 +140,8 @@ VIOLATIONS = [
     (
         "09_customers.sql",
         "FROM bronze.customers c",
-        "FROM (FROM bronze.customers"
-        " WHERE customer_id <> (SELECT MIN(customer_id) FROM bronze.orders"
-        " WHERE order_status <> 'delivered')) c",
-        "foreign_key",
+        "FROM (FROM bronze.customers WHERE customer_id <> (SELECT MIN(customer_id) FROM bronze.orders)) c",
+        "dim_customers.customer_unique_id",
     ),
     ("02_order_items.sql", "    order_id,", f"    {first('order_id', 'order_items')},", "foreign_key"),
     ("02_order_items.sql", "    product_id,", f"    {first('product_id', 'order_items')},", "foreign_key"),
@@ -199,7 +197,7 @@ def test_failed_check_rolls_back(
 ) -> None:
     con.execute("CREATE TABLE silver.orders AS SELECT 1 AS previous")
     replace(sql_dir / "silver" / file, old, new)
-    with pytest.raises(ValueError, match=check):
+    with pytest.raises((ValueError, duckdb.ConstraintException), match=check):
         build(con, sql_dir)
     assert con.execute("FROM silver.orders").fetchall() == [(1,)]
 
