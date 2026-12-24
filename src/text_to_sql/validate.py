@@ -320,19 +320,28 @@ def ir_calc_problems(ir: IR, ontology: Ontology) -> Iterator[str]:
 
 
 def _change_problems(metric: ResultMetric, change: Change, ir: IR, ontology: Ontology) -> Iterator[str]:
-    """기간을 통째로 옮기면서 같은 주문의 다른 시각으로 나누면, 비교 기간의 주문은 다른 행에 든다."""
-    times = {
-        ref.id: ontology.dimension_concept(ref.id)
-        for ref in metric.split(ir.dimensions)
-        if isinstance(ref, DimensionRef) and ref.id is not None
-        and isinstance(ontology.dimensions[ref.id], TimeDimension)
-    }
+    """한 시각만 비교 기간으로 옮기는데 같은 주문의 다른 시각이 행이나 기간을 정하고 있는지 본다."""
+    conditions = [*ir.filters, *metric.filters]
+    fixed = [
+        *(ref.id for ref in metric.split(ir.dimensions) if isinstance(ref, DimensionRef)),
+        *(item.dimension for item in conditions if isinstance(item, TimeRangeFilter)),
+        *(
+            item.dimension.id for item in conditions
+            if isinstance(item, DimensionFilter) and item.value is not None and not item.op.is_negative
+        ),
+    ]
+
+    def is_order_time(id_: str) -> bool:
+        is_time = isinstance(ontology.dimensions[id_], TimeDimension)
+        return is_time and in_one_order(ontology.dimension_concept(id_), ontology)
+
     moved = change.time_dimension
-    if moved in times or not in_one_order(ontology.dimension_concept(moved), ontology):
-        return
-    for id_, concept in times.items():
-        if in_one_order(concept, ontology):
-            yield f"{metric.ref}: {id_}로 나눈 결과는 {moved}의 기간으로 비교하지 못한다. change에 {id_}를 적는다"
+    for id_ in dict.fromkeys(id_ for id_ in fixed if id_ is not None and id_ != moved):
+        if is_order_time(moved) and is_order_time(id_):
+            yield (
+                f"{metric.ref}: {moved}의 기간을 비교하면서 같은 주문의 {id_}로 나누거나 기간을 걸지 못한다. "
+                "결과를 나누는 것과 기간과 change를 한 시각으로 맞춘다"
+            )
 
 
 def _shown_total_problems(metric: ResultMetric, ontology: Ontology) -> Iterator[str]:
