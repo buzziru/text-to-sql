@@ -3,9 +3,14 @@ id: review_score
 name: Review Score
 
 aliases:
-  - 리뷰 점수
-  - 평점
-  - 별점
+  - 주문 리뷰 점수
+  - 주문 평점
+  - 주문 별점
+
+description: >
+  주문에 하나인 값이다. 주문에 리뷰가 한 건이면 그 리뷰의 점수(review_record_score)와 같다.
+  둘 이상이면 리뷰들의 점수를 평균한 값이라, 점수가 서로 다르면 리뷰 한 건의 점수와 달라지고 1.5점처럼 정수가 아닐 수 있다.
+  주문이나 매출을 점수로 나누거나 거를 때 쓴다.
 
 source:
   concept: order
