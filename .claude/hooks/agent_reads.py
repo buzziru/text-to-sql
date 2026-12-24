@@ -13,7 +13,7 @@ READABLE = {
     "question-reviewer": ("src/text_to_sql/ir.py", "ontology", "docs/question_checks"),
 }
 WRITABLE = {
-    "code-reviewer": ("_workspace/code_review",),
+    "code-reviewer": ("_workspace/findings/code_review",),
 }
 
 

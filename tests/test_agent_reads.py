@@ -45,8 +45,8 @@ def test_absolute_paths_are_compared_with_the_project(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize("case", [
-    ToolCall("Write", {"file_path": "_workspace/code_review/a.md"}, False),
-    ToolCall("Write", {"file_path": "_workspace/code_review/../findings/a.json"}, True),
+    ToolCall("Write", {"file_path": "_workspace/findings/code_review/a.md"}, False),
+    ToolCall("Write", {"file_path": "_workspace/findings/code_review/../a.json"}, True),
     ToolCall("Write", {"file_path": "src/text_to_sql/ir.py"}, True),
 ])
 def test_code_reviewer_writes_only_its_document(case: ToolCall, tmp_path: Path) -> None:

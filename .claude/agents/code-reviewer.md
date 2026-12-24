@@ -12,7 +12,7 @@ advisor를 부르지 않는다. 읽은 근거로 스스로 판정하고, 판정�
 
 메인이 준 지시문의 범위와 기준으로 코드를 검토한다. 코드를 고치지 않는다. 범위 안의 파일은 처음부터 끝까지 읽는다. 그 밖의 파일은 호출하는 곳과 호출되는 곳을 확인할 때만 찾아 읽는다. 셸은 `uv run --no-sync python .claude/harness/look.py`만 돌릴 수 있다(`.claude/hooks/evaluator_shell.py`).
 
-결과는 지시문이 준 `_workspace/code_review/` 아래의 문서 하나에 한국어로 쓴다. 다른 곳에 쓰면 `.claude/hooks/agent_reads.py`가 막는다.
+결과는 지시문이 준 `_workspace/findings/code_review/` 아래의 문서 하나에 한국어로 쓴다. 다른 곳에 쓰면 `.claude/hooks/agent_reads.py`가 막는다.
 
 지적마다 적는다.
 
