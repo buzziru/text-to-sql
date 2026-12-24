@@ -72,7 +72,7 @@ attributes:
     name: Number of Product Photos
     description: 등록된 상품 사진 수
     source:
-      table: silver.products
+      table: gold.dim_products
       column: product_photos_qty
     data_type: number
 
@@ -83,7 +83,7 @@ attributes:
       - 상품 중량
     description: 상품의 무게를 그램(g) 단위로 측정한 값
     source:
-      table: silver.products
+      table: gold.dim_products
       column: product_weight_g
     data_type: number
 

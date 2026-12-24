@@ -36,7 +36,7 @@ from pydantic import (
     model_validator,
 )
 
-from text_to_sql.values import Grain, Params, Scalar, is_number
+from text_to_sql.values import Grain, Op, Params, Scalar, is_number
 
 
 class _Model(BaseModel):
@@ -73,20 +73,6 @@ _CHANGE_UNITS = {
     Grain.QUARTER: frozenset({PeriodUnit.QUARTER, PeriodUnit.YEAR}),
     Grain.YEAR: frozenset({PeriodUnit.YEAR}),
 }
-
-
-class Op(StrEnum):
-    EQ = "="
-    NE = "!="
-    GT = ">"
-    GTE = ">="
-    LT = "<"
-    LTE = "<="
-    BETWEEN = "between"
-    IN = "in"
-    NOT_IN = "not_in"
-    IS_NULL = "is_null"
-    IS_NOT_NULL = "is_not_null"
 
 
 _COMPARISON_OPS = frozenset({Op.EQ, Op.NE, Op.GT, Op.GTE, Op.LT, Op.LTE, Op.BETWEEN})

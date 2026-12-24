@@ -44,3 +44,43 @@ constraints:
 
     null_policy: compare_non_null_adjacent_values
     severity: warning
+
+  - id: review_after_purchase
+    name: Review After Purchase
+    concept: review
+    type: temporal
+
+    description: >
+      리뷰 작성일은 그 주문을 구매한 날보다 빠르지 않아야 한다. 날짜로 비교하며, 구매한 날에 쓴 리뷰는 위반이 아니다.
+
+    attributes:
+      - order.purchased_at
+      - review_created_date
+
+    conditions:
+      - left: order.purchased_at
+        operator: <=
+        right: review_created_date
+
+    null_policy: skip_when_either_is_null
+    severity: warning
+
+  - id: review_answered_after_creation
+    name: Review Answered After Creation
+    concept: review
+    type: temporal
+
+    description: >
+      리뷰의 답변 시각은 작성일보다 빠르지 않아야 한다. 작성한 날에 단 답변은 위반이 아니다.
+
+    attributes:
+      - review_created_date
+      - review_answered_at
+
+    conditions:
+      - left: review_created_date
+        operator: <=
+        right: review_answered_at
+
+    null_policy: skip_when_either_is_null
+    severity: warning

@@ -13,12 +13,13 @@ from test_ir import NO_MISMATCH, listed_forms, month_end_ranges, needs_mismatch
 from test_ontology import METRICS, metric_sql
 
 from text_to_sql.config import DB_PATH
-from text_to_sql.ir import IR, DimensionRef, MetricRef, Op, Share
+from text_to_sql.ir import IR, DimensionRef, MetricRef, Share
 from text_to_sql.ir_forms import ir_forms
 from text_to_sql.ontology import BaseMetric, load_ontology
 from text_to_sql.validate import (
     validate,
 )
+from text_to_sql.values import Op
 
 type Item = dict[str, Any]
 type Rows = list[tuple[Any, ...]]
@@ -53,7 +54,6 @@ def source_tables(node: object) -> set[str]:
 
 ONTOLOGY = load_ontology()
 ONTOLOGY_TABLES = source_tables(vars(ONTOLOGY))
-CORRECTED_TRANSLATION = "silver.product_category_name_translation_all"
 
 
 @pytest.fixture(scope="module")
@@ -168,7 +168,7 @@ def test_gold_sql_runs(row: Item, con: duckdb.DuckDBPyConnection) -> None:
 @pytest.mark.parametrize("row", ROWS, ids=[row["id"] for row in ROWS])
 def test_gold_sql_reads_ontology_sources(row: Item) -> None:
     used = {t for sql in row["sql"] for t in re.findall(r"\b(?:bronze|silver|gold)\.\w+", sql)}
-    assert used <= ONTOLOGY_TABLES | {CORRECTED_TRANSLATION}
+    assert used <= ONTOLOGY_TABLES
 
 
 @pytest.mark.parametrize("pair", PAIRS, ids=[f"{p.id}-{p.position}" for p in PAIRS])

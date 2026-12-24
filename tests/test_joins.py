@@ -12,7 +12,6 @@ from text_to_sql.ir import (
     EntityDimension,
     Filter,
     MetricFilter,
-    Op,
     Per,
     PeriodUnit,
     Scalar,
@@ -21,7 +20,7 @@ from text_to_sql.ir import (
 )
 from text_to_sql.joins import VALID_ORDER, Join, JoinPlan, Rejection, SplitCondition, plan_joins
 from text_to_sql.ontology import BaseMetric, DirectMapping, load_ontology
-from text_to_sql.values import Aggregation, Params
+from text_to_sql.values import Aggregation, Op, Params
 
 ONTOLOGY = load_ontology()
 ITEM = "order_contains_order_item"

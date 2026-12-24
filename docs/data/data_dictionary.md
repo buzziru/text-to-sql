@@ -278,6 +278,8 @@ NULL은 비교할 값이 없다는 뜻이다. 시각 비교는 한쪽 시각이 
 | --- | --- | --- | --- |
 | `product_id` | VARCHAR | | 상품 식별자 |
 | `product_category_name_english` | VARCHAR | 있음 | 카테고리의 영어 이름. 카테고리가 없는 상품은 NULL |
+| `product_photos_qty` | BIGINT | 있음 | 상품 사진 수 |
+| `product_weight_g` | BIGINT | 있음 | 무게(g) |
 
 ### gold.dim_locations
 

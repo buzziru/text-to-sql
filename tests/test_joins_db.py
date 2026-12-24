@@ -14,7 +14,6 @@ from text_to_sql.ir import (
     Elapsed,
     Filter,
     MetricFilter,
-    Op,
     OrderScope,
     Per,
     PeriodUnit,
@@ -25,6 +24,7 @@ from text_to_sql.ir import (
 )
 from text_to_sql.joins import VALID_ORDER, ExistsFilter, JoinPlan, Node, Rejection, plan_joins, releases_orders
 from text_to_sql.ontology import AttributeRef, BaseMetric, DirectMapping, Ontology, RatioMetric, RuleRef, load_ontology
+from text_to_sql.values import Op
 
 type RowCount = Callable[[str], int]
 
@@ -112,6 +112,37 @@ def test_fan_out_check_finds_wrong_relationship_type(row_count: RowCount) -> Non
     ontology = replace(ONTOLOGY, relationships={**ONTOLOGY.relationships, relationship: wrong})
     mismatches = fan_out_mismatches(ontology, row_count)
     assert any(relationship in used for used in mismatches.values())
+
+
+def absence_mismatches(ontology: Ontology, row_count: RowCount) -> set[str]:
+    """`null_label`이 있는지와, 이어진 행이 없는 행이 DB에 있는지가 어긋나는 직접 관계."""
+    mismatches = set()
+    for id_, item in ontology.relationships.items():
+        if isinstance(item.mapping, DirectMapping):
+            source, target = item.mapping.source, item.mapping.target
+            alone = f"{source.table} s ANTI JOIN {target.table} t ON s.{source.column} = t.{target.column}"
+            if (row_count(alone) > 0) != (item.null_label is not None):
+                mismatches.add(id_)
+    return mismatches
+
+
+def test_relationship_null_label_matches_missing_rows(row_count: RowCount) -> None:
+    assert absence_mismatches(ONTOLOGY, row_count) == set()
+
+
+class WrongLabel(NamedTuple):
+    relationship: str
+    null_label: str | None
+
+
+@pytest.mark.parametrize("case", [
+    WrongLabel("order_has_payments", None),
+    WrongLabel("order_item_sold_by_seller", "판매자 없음"),
+])
+def test_null_label_mismatch_is_found(row_count: RowCount, case: WrongLabel) -> None:
+    wrong = ONTOLOGY.relationships[case.relationship].model_copy(update={"null_label": case.null_label})
+    ontology = replace(ONTOLOGY, relationships={**ONTOLOGY.relationships, case.relationship: wrong})
+    assert absence_mismatches(ontology, row_count) == {case.relationship}
 
 
 def value_source(dimension: str, ontology: Ontology) -> tuple[Node, str | None]:

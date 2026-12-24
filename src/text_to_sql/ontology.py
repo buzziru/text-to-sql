@@ -17,7 +17,7 @@ import yaml
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, TypeAdapter, model_validator
 
 from text_to_sql.config import ONTOLOGY_DIR
-from text_to_sql.values import Aggregation, Grain, Params, Scalar, is_number
+from text_to_sql.values import Aggregation, Grain, Op, Params, Scalar, is_number
 
 Text = Annotated[str, Field(min_length=1)]
 Id = Annotated[str, Field(pattern=r"^[a-z][a-z0-9]*(_[a-z0-9]+)*$")]
@@ -208,13 +208,13 @@ class TimeDimension(_Dimension):
         if grain is None and self.data_type == "date":
             return "날짜(YYYY-MM-DD)"
         if grain is None:
-            return "시각(YYYY-MM-DD HH:MM). 크기 비교에는 날짜(YYYY-MM-DD)도 쓰고, 하루와 같은지는 grain을 day로 적는다"
+            return "시각(YYYY-MM-DD HH:MM). 날짜(YYYY-MM-DD)는 >=와 <에만 쓰고, 그 밖에는 grain을 day로 적는다"
         return f"{grain}에 나오는 번호" if grain.is_extracted else f"{grain}의 시작일(YYYY-MM-DD)"
 
-    def accepts(self, value: Scalar, grain: Grain | None, is_exact: bool) -> bool:
-        """`grain`으로 묶은 값과 견줄 수 있는 값인지 본다. `is_exact`이면 그 값이 실제로 나올 수 있어야 한다."""
+    def accepts(self, value: Scalar, grain: Grain | None, op: Op) -> bool:
+        """`grain`으로 묶은 값과 견줄 수 있는 값인지 본다. 같은지 볼 때는 그 값이 실제로 나올 수 있어야 한다."""
         if grain is not None and grain.is_extracted:
-            return is_number(value) and (not is_exact or grain.has_number(value))
+            return is_number(value) and (not op.is_matching or grain.has_number(value))
         pattern = r"\d{4}-\d{2}-\d{2}" + (r"([ T]\d{2}:\d{2}(:\d{2})?)?" if grain is None else "")
         if not isinstance(value, str) or re.fullmatch(pattern, value) is None:
             return False
@@ -222,12 +222,12 @@ class TimeDimension(_Dimension):
             moment = datetime.fromisoformat(value)
         except ValueError:
             return False
-        if not is_exact:
-            return True
-        if grain is None:
-            has_time = len(value) > len("YYYY-MM-DD")
-            return has_time == (self.data_type == "timestamp")
-        return grain.has_start(moment.date())
+        if grain is not None:
+            return not op.is_matching or grain.has_start(moment.date())
+        has_time = len(value) > len("YYYY-MM-DD")
+        if self.data_type == "date":
+            return not has_time
+        return has_time or op in (Op.GTE, Op.LT)
 
     @model_validator(mode="after")
     def _alias_grains_are_time_grains(self) -> Self:
@@ -251,7 +251,7 @@ class NumberDimension(_Dimension):
         """조건에 적을 값의 꼴."""
         return "수"
 
-    def accepts(self, value: Scalar, grain: Grain | None, is_exact: bool) -> bool:
+    def accepts(self, value: Scalar, grain: Grain | None, op: Op) -> bool:
         return is_number(value)
 
 
@@ -269,7 +269,7 @@ class CategoryDimension(_Dimension):
         """조건에 적을 값의 꼴."""
         return "문자열" if self.labels is None else "true나 false"
 
-    def accepts(self, value: Scalar, grain: Grain | None, is_exact: bool) -> bool:
+    def accepts(self, value: Scalar, grain: Grain | None, op: Op) -> bool:
         return isinstance(value, str if self.labels is None else bool)
 
 
@@ -714,7 +714,13 @@ def _missing_in_rules(ontology: Ontology) -> Iterator[str]:
 def _missing_in_constraints(ontology: Ontology, checks: Path) -> Iterator[str]:
     for id_, item in ontology.constraints.items():
         yield from _missing(id_, [item.concept], ontology.concepts)
-        names = _attributes(item.concept, ontology).keys() | ontology.metrics.keys()
+        linked = {
+            f"{concept}.{name}"
+            for concept, steps in ontology.graph.paths_from(item.concept).items()
+            if steps and not any(step.fans_out for step in steps)
+            for name in _attributes(concept, ontology)
+        }
+        names = _attributes(item.concept, ontology).keys() | ontology.metrics.keys() | linked
         yield from _missing(id_, item.attributes, names)
         yield from _missing(id_, item.required_relationships, ontology.relationships)
         for condition in item.conditions:
