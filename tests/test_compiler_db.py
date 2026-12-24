@@ -88,3 +88,17 @@ def test_dates_keep_their_type_and_report_the_empty_name(con: duckdb.DuckDBPyCon
     assert compiled.null_labels == {"delivered_date": "수령 기록 없음"}
     delivered = compiled.columns.index("delivered_date")
     assert {type(row[delivered]) for row in rows} == {date, type(None)}
+
+
+def test_negated_fan_out_filter_keeps_orders_without_any_such_item(con: duckdb.DuckDBPyConnection) -> None:
+    not_toys = {"kind": "dimension", "dimension": {"id": "product_category"}, "op": "!=", "value": "toys"}
+    ((counted,),) = run({"metrics": [{"id": "order_count"}], "filters": [not_toys]}, con)[1]
+    toys = (
+        "SELECT 1 FROM silver.order_items i JOIN gold.dim_products p ON p.product_id = i.product_id "
+        "WHERE i.order_id = o.order_id AND p.product_category_name_english {} 'toys'"
+    )
+    delivered = "SELECT COUNT(*) FROM silver.orders o WHERE o.order_status = 'delivered' AND "
+    (none_is_toys,) = con.sql(delivered + f"NOT EXISTS ({toys.format('=')})").fetchall()[0]
+    (some_is_not_toys,) = con.sql(delivered + f"EXISTS ({toys.format('<>')})").fetchall()[0]
+    assert none_is_toys != some_is_not_toys
+    assert counted == none_is_toys
