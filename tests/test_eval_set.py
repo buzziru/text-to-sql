@@ -13,7 +13,6 @@ from pydantic import BaseModel, create_model
 
 from text_to_sql.compiler import compile_ir
 from text_to_sql.config import DB_PATH
-from text_to_sql.copies import gold_copies
 from text_to_sql.grouped import with_grouped
 from text_to_sql.ir import IR, Dimension, DimensionRef, MetricRef, Share
 from text_to_sql.ir_forms import ir_forms
@@ -36,8 +35,7 @@ def source_tables(node: object) -> set[str]:
 
 
 ONTOLOGY = load_ontology()
-SOURCE_TABLES = source_tables(vars(ONTOLOGY))
-COPIED_TABLES = {origin for made, (origin, _) in gold_copies() if made in SOURCE_TABLES}
+ONTOLOGY_TABLES = source_tables(vars(ONTOLOGY))
 
 
 @pytest.fixture(scope="module")
@@ -157,7 +155,7 @@ def test_gold_sql_runs(row: Item, con: duckdb.DuckDBPyConnection) -> None:
 @pytest.mark.parametrize("row", ROWS, ids=[row["id"] for row in ROWS])
 def test_gold_sql_reads_ontology_sources(row: Item) -> None:
     used = {t for sql in row["sql"] for t in re.findall(r"\b(?:bronze|silver|gold)\.\w+", sql)}
-    assert used <= SOURCE_TABLES | COPIED_TABLES
+    assert used <= ONTOLOGY_TABLES
 
 
 @pytest.mark.parametrize("pair", PAIRS, ids=[f"{p.id}-{p.position}" for p in PAIRS])
