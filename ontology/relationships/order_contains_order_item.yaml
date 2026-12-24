@@ -16,8 +16,8 @@ null_label: 상품 없는 주문
 
 mapping:
   source:
-    table: silver.orders
+    table: gold.fact_orders
     column: order_id
   target:
-    table: silver.order_items
+    table: gold.fact_order_items
     column: order_id

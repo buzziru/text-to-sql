@@ -6,6 +6,7 @@ from dataclasses import replace
 
 import pytest
 
+from text_to_sql.copies import gold_copies
 from text_to_sql.database import conn_db
 from text_to_sql.ontology import AttributeRef, BaseMetric, DirectMapping, ExcludedColumns, Ontology, load_ontology
 
@@ -43,14 +44,25 @@ def answering_columns(ontology: Ontology, columns: set[Column]) -> set[Column]:
 
 
 def key_columns(ontology: Ontology) -> set[Column]:
+    """관계의 두 끝과, 개념의 속성이 있는 테이블마다 그 개념의 식별자."""
     keys = {
-        attribute_column(ontology, id_, attribute)
-        for id_, concept in ontology.concepts.items() for attribute in concept.identity.attribute
+        (attribute.source.table, column)
+        for concept in ontology.concepts.values()
+        for attribute in concept.attributes for column in concept.identity_columns
     }
     for relationship in ontology.relationships.values():
         if isinstance(mapping := relationship.mapping, DirectMapping):
             keys |= {(end.table, end.column) for end in (mapping.source, mapping.target)}
     return keys
+
+
+def moved_with(used: set[Column]) -> set[Column]:
+    """`used`와, gold가 계산하지 않고 그대로 옮겨 `used`와 이어진 컬럼."""
+    pairs = [((made, name), origin) for (made, origin), name in gold_copies().items()]
+    found = set(used)
+    while added := {column for pair in pairs if found & set(pair) for column in pair} - found:
+        found |= added
+    return found
 
 
 def classification_problems(ontology: Ontology, columns: set[Column]) -> Iterator[str]:
@@ -61,13 +73,11 @@ def classification_problems(ontology: Ontology, columns: set[Column]) -> Iterato
             if not found:
                 yield f"없는 컬럼: {entry}"
             excluded |= found
-    used = answering_columns(ontology, columns) | key_columns(ontology)
+    used = moved_with(answering_columns(ontology, columns) | key_columns(ontology))
     for table, column in sorted(excluded & used):
         yield f"뺐는데 쓰는 컬럼: {table}.{column}"
-    from_silver = {column for table, column in used if table.startswith("silver.")}
     for table, column in sorted(columns - used - excluded):
-        if not (table.startswith("gold.") and column in from_silver):
-            yield f"분류하지 않은 컬럼: {table}.{column}"
+        yield f"분류하지 않은 컬럼: {table}.{column}"
 
 
 def test_every_column_is_used_or_excluded(columns: set[Column]) -> None:
@@ -86,10 +96,10 @@ def test_unclassified_column_is_reported(columns: set[Column]) -> None:
 
 def test_wrong_exclusion_is_reported(columns: set[Column]) -> None:
     ontology = with_excluded(
-        "silver.products.no_such_column", "silver.order_payments.payment_type", "silver.order_items.product_id"
+        "silver.products.no_such_column", "silver.order_payments.payment_type", "silver.order_items.price"
     )
     assert list(classification_problems(ontology, columns)) == [
         "없는 컬럼: silver.products.no_such_column",
-        "뺐는데 쓰는 컬럼: silver.order_items.product_id",
+        "뺐는데 쓰는 컬럼: silver.order_items.price",
         "뺐는데 쓰는 컬럼: silver.order_payments.payment_type",
     ]

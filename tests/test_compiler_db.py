@@ -91,8 +91,8 @@ class Tables(NamedTuple):
         "metrics": [{"id": "order_count"}], "dimensions": [{"id": "customer_state"}],
         "filters": [{"kind": "time_range", "dimension": "purchase_date", "start": "2018-01-01", "end": "2018-07-01"}],
     }, ["gold.fact_orders"]),
-    Tables("상품 항목을 구매 시각과 고객으로 거를 때 조인하지 않음", {
-        "metrics": [{"id": "product_amount"}],
+    Tables("상품 항목을 고객의 주로 나누고 구매 시각과 고객으로 거를 때 조인하지 않음", {
+        "metrics": [{"id": "product_amount"}], "dimensions": [{"id": "customer_state"}],
         "filters": [
             {"kind": "time_range", "dimension": "purchase_date", "start": "2018-01-01", "end": "2018-07-01"},
             {"kind": "dimension", "dimension": {"id": "customer"}, "op": "=", "value": "x"},

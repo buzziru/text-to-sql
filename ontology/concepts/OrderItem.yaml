@@ -24,7 +24,7 @@ attributes:
     name: Order ID
     description: 해당 상품 항목이 포함된 주문의 식별자
     source:
-      table: silver.order_items
+      table: gold.fact_order_items
       column: order_id
     data_type: string
 
@@ -34,7 +34,7 @@ attributes:
       하나의 주문 내에서 상품 항목을 구분하는 순번.
       주문별로 순번이 새로 시작되므로 전체 데이터에서 고유하지 않다.
     source:
-      table: silver.order_items
+      table: gold.fact_order_items
       column: order_item_id
     data_type: number
 
@@ -43,7 +43,7 @@ attributes:
     description:
       해당 상품 항목에 연결된 상품의 식별자
     source:
-      table: silver.order_items
+      table: gold.fact_order_items
       column: product_id
     data_type: string
 
@@ -52,7 +52,7 @@ attributes:
     description:
       해당 상품 항목을 판매한 판매자의 식별자
     source:
-      table: silver.order_items
+      table: gold.fact_order_items
       column: seller_id
     data_type: string
 
@@ -61,7 +61,7 @@ attributes:
     description:
       판매자가 상품을 배송업체에 인계해야 하는 기한
     source:
-      table: silver.order_items
+      table: gold.fact_order_items
       column: shipping_limit_at
     data_type: timestamp
 
@@ -73,7 +73,7 @@ attributes:
     - 상품 가격
     - 상품 단가
     source:
-      table: silver.order_items
+      table: gold.fact_order_items
       column: price
     data_type: number
 
@@ -85,7 +85,7 @@ attributes:
       - 배송비
     description: 개별 주문 항목에 부과된 배송비 금액
     source:
-      table: silver.order_items
+      table: gold.fact_order_items
       column: freight_value
     data_type: number
 

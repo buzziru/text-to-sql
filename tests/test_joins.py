@@ -181,10 +181,10 @@ def test_negative_filter_applies_to_the_row_shared_with_a_dimension() -> None:
 def test_customer_metric_uses_rows_of_valid_orders_only(dimension: str) -> None:
     result = plan("observable_customer_count", [dimension])
     assert result.row_filters.count(VALID_ORDER) == 1
-    assert "silver.orders" in {join.right.table for join in result.joins}
+    assert "order" in {join.right.concept for join in result.joins}
     (group,) = plan("observable_customer_count", filters=[equals(dimension)]).exists_filters
     assert VALID_ORDER in group.filters
-    assert "silver.orders" in {join.right.table for join in group.joins}
+    assert "order" in {join.right.concept for join in group.joins}
 
 
 def test_negative_filter_is_placed_on_the_same_row_level_as_filter_or_dimension() -> None:
@@ -264,7 +264,7 @@ def test_default_filters_and_prerequisite_rules_are_joined() -> None:
     late = SegmentFilter(kind="segment", rule="late_delivery")
     result = plan("payment_amount", filters=[late])
     assert result.row_filters == [VALID_ORDER, late]
-    assert {join.right.table for join in result.joins} == {"silver.orders", "gold.fact_orders"}
+    assert [join.right.table for join in result.joins] == ["gold.fact_orders"]
 
 
 def test_per_concept_is_treated_as_a_grouping() -> None:

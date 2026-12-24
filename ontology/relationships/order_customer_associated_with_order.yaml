@@ -14,8 +14,8 @@ description: >
 
 mapping:
   source:
-    table: silver.customers
+    table: gold.fact_orders
     column: customer_id
   target:
-    table: silver.orders
+    table: gold.fact_orders
     column: customer_id

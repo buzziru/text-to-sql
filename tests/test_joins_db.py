@@ -175,8 +175,8 @@ def test_columns_read_without_joining_have_the_joined_value() -> None:
 
 
 def test_wrong_copy_is_found() -> None:
-    wrong = {("gold.fact_orders", ("silver.customers", "customer_zip_code_prefix")): "customer_city"}
-    assert ("gold.fact_orders", "silver.customers", "customer_zip_code_prefix") in differing_columns(
+    wrong = {("gold.fact_order_items", ("gold.fact_orders", "customer_city")): "customer_state"}
+    assert ("gold.fact_order_items", "gold.fact_orders", "customer_city") in differing_columns(
         gold_copies() | wrong
     )
 

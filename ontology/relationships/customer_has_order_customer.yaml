@@ -17,5 +17,5 @@ mapping:
     table: gold.dim_customers
     column: customer_unique_id
   target:
-    table: silver.customers
+    table: gold.fact_orders
     column: customer_unique_id

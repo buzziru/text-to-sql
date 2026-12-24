@@ -14,7 +14,7 @@ description: >
   
 mapping:
   source:
-    table: silver.order_items
+    table: gold.fact_order_items
     column: product_id
   target:
     table: gold.dim_products
