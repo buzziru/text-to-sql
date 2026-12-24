@@ -238,8 +238,11 @@ def test_metrics_on_all_orders_count_valid_orders_by_default() -> None:
     missing = [
         id_ for id_, item in METRICS.items()
         if item["aggregation"] != "RATIO"
-        and item["source"]["table"] != "gold.dim_customers"
-        and {"rule": "valid_order"} not in item["default_filters"]
+        and not (
+            item["default_filters"]
+            if item["source"]["table"] == "gold.dim_customers"
+            else {"rule": "valid_order"} in item["default_filters"]
+        )
     ]
     assert missing == []
 
@@ -257,18 +260,36 @@ def test_facts_keep_every_order_and_item(con: duckdb.DuckDBPyConnection) -> None
         ).fetchall() == [(0,)]
 
 
-def test_first_order_late_matches_late_delivery_rule(con: duckdb.DuckDBPyConnection) -> None:
-    mismatched = fetch_row(
-        con,
-        "SELECT COUNT(*) FROM gold.dim_customers d JOIN ("
-        f" SELECT customer_unique_id, {RULES['late_delivery']['condition']} AS late"
-        f" FROM gold.fact_orders WHERE {RULES['valid_order']['condition']}"
-        " QUALIFY ROW_NUMBER() OVER (PARTITION BY customer_unique_id"
-        " ORDER BY purchased_at, order_id) = 1"
-        ") f USING (customer_unique_id)"
-        " WHERE d.first_order_late IS DISTINCT FROM f.late"
-    )[0]
-    assert mismatched == 0
+type FirstOrder = tuple[bool | None, float | None]
+
+
+def test_first_order_attributes_match_silver_orders(con: duckdb.DuckDBPyConnection) -> None:
+    scores: dict[str, list[int]] = defaultdict(list)
+    for order, score in con.execute("SELECT order_id, review_score FROM silver.order_reviews").fetchall():
+        scores[order].append(score)
+    delivered: dict[str, dict[tuple[datetime, str], FirstOrder]] = defaultdict(dict)
+    customers: set[str] = set()
+    for customer, order, purchased_at, valid, late in con.execute(
+        "SELECT c.customer_unique_id, o.order_id, o.purchased_at,"
+        f" {RULES['valid_order']['condition']}, {RULES['late_delivery']['condition']}"
+        " FROM silver.orders o JOIN silver.customers c USING (customer_id)"
+    ).fetchall():
+        customers.add(customer)
+        if valid:
+            score = sum(scores[order]) / len(scores[order]) if scores[order] else None
+            delivered[customer][purchased_at, order] = (late, score)
+    expected: dict[str, FirstOrder] = dict.fromkeys(customers, (None, None))
+    for customer, orders in delivered.items():
+        expected[customer] = orders[min(orders)]
+    actual: dict[str, FirstOrder] = {
+        customer: (late, score)
+        for customer, late, score in con.execute(
+            "SELECT customer_unique_id, first_order_late, first_order_review_score FROM gold.dim_customers"
+        ).fetchall()
+    }
+    assert actual.keys() == expected.keys()
+    mismatched = [(c, actual[c], expected[c]) for c in expected if actual[c] != expected[c]]
+    assert mismatched[:5] == [], f"{len(mismatched)}명이 다르다"
 
 
 def test_observation_end_date_is_last_purchase_date(con: duckdb.DuckDBPyConnection) -> None:
@@ -338,13 +359,13 @@ def metric_value(con: duckdb.DuckDBPyConnection, metric_id: str, params: Params 
 @pytest.fixture(scope="module")
 def purchase_timestamps(con: duckdb.DuckDBPyConnection) -> dict[str, list[datetime]]:
     rows = con.execute(
-        "SELECT c.customer_unique_id, o.purchased_at"
+        f"SELECT c.customer_unique_id, o.purchased_at, {RULES['valid_order']['condition']}"
         " FROM silver.orders o JOIN silver.customers c USING (customer_id)"
-        f" WHERE {RULES['valid_order']['condition']}"
     ).fetchall()
-    timestamps = defaultdict(list)
-    for customer, timestamp in rows:
-        timestamps[customer].append(timestamp)
+    timestamps: dict[str, list[datetime]] = {customer: [] for customer, *_ in rows}
+    for customer, timestamp, valid in rows:
+        if valid:
+            timestamps[customer].append(timestamp)
     return timestamps
 
 
@@ -354,7 +375,7 @@ def purchase_dates(timestamps: list[datetime]) -> list[date]:
 
 @pytest.fixture(scope="module")
 def first_two_purchase_dates(purchase_timestamps: dict[str, list[datetime]]) -> list[FirstTwo]:
-    dates = [purchase_dates(ts) for ts in purchase_timestamps.values()]
+    dates = [purchase_dates(ts) for ts in purchase_timestamps.values() if ts]
     return [(days[0], days[1] if len(days) > 1 else None) for days in dates]
 
 
@@ -362,9 +383,9 @@ def expected_purchase_attributes(timestamps: list[datetime]) -> Item:
     days = purchase_dates(timestamps)
     later = [t for t in timestamps if t.date() != days[0]]
     return {
-        "first_purchase_at": min(timestamps),
+        "first_purchase_at": min(timestamps, default=None),
         "second_purchase_at": min(later, default=None),
-        "last_purchase_at": max(timestamps),
+        "last_purchase_at": max(timestamps, default=None),
         "purchase_date_count": len(days),
     }
 
@@ -382,6 +403,12 @@ def test_purchase_attributes_follow_descriptions() -> None:
         "purchase_date_count": 2,
     }
     assert expected_purchase_attributes([day1.replace(hour=9), day1.replace(hour=15)])["second_purchase_at"] is None
+    assert expected_purchase_attributes([]) == {
+        "first_purchase_at": None,
+        "second_purchase_at": None,
+        "last_purchase_at": None,
+        "purchase_date_count": 0,
+    }
 
 
 def test_customer_purchase_attributes_match_silver_orders(
@@ -398,8 +425,7 @@ def test_customer_purchase_attributes_match_silver_orders(
     missing = purchase_timestamps.keys() - customers
     extra = customers - purchase_timestamps.keys()
     assert (len(missing), len(extra)) == (0, 0), (
-        f"배송 완료 주문이 있는데 행이 없는 고객 {len(missing)}명,"
-        f" 배송 완료 주문이 없는데 행이 있는 고객 {len(extra)}명"
+        f"주문이 있는데 행이 없는 고객 {len(missing)}명, 주문이 없는데 행이 있는 고객 {len(extra)}명"
     )
     mismatched = []
     for customer, *values in rows:
@@ -436,11 +462,13 @@ def test_customer_rule_matches_purchase_dates(
     actual = dict(con.execute(
         f"SELECT customer_unique_id, ({resolve(rule['condition'], {'days': case.days})}) FROM {rule['scope']['table']}"
     ).fetchall())
-    expected = {}
+    expected: dict[str, bool | None] = {}
     for customer, timestamps in purchase_timestamps.items():
         dates = purchase_dates(timestamps)
         second = dates[1] if len(dates) > 1 else None
-        if case.rule == "repeat_customer":
+        if not dates:
+            expected[customer] = None
+        elif case.rule == "repeat_customer":
             expected[customer] = second is not None
         else:
             expected[customer] = repeat_verdict(dates[0], second, case.days)

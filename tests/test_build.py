@@ -137,14 +137,6 @@ def first(column: str, table: str) -> str:
 
 
 VIOLATIONS = [
-    (
-        "09_customers.sql",
-        "FROM bronze.customers c",
-        "FROM (FROM bronze.customers"
-        " WHERE customer_id <> (SELECT MIN(customer_id) FROM bronze.orders"
-        " WHERE order_status <> 'delivered')) c",
-        "foreign_key",
-    ),
     ("02_order_items.sql", "    order_id,", f"    {first('order_id', 'order_items')},", "foreign_key"),
     ("02_order_items.sql", "    product_id,", f"    {first('product_id', 'order_items')},", "foreign_key"),
     ("02_order_items.sql", "    seller_id,", f"    {first('seller_id', 'order_items')},", "foreign_key"),
@@ -202,6 +194,16 @@ def test_failed_check_rolls_back(
     with pytest.raises(ValueError, match=check):
         build(con, sql_dir)
     assert con.execute("FROM silver.orders").fetchall() == [(1,)]
+
+
+def test_order_without_customer_record_fails(con: duckdb.DuckDBPyConnection, sql_dir: Path) -> None:
+    replace(
+        sql_dir / "silver" / "09_customers.sql",
+        "FROM bronze.customers c",
+        "FROM (FROM bronze.customers WHERE customer_id <> (SELECT MIN(customer_id) FROM bronze.orders)) c",
+    )
+    with pytest.raises(duckdb.ConstraintException, match="dim_customers.customer_unique_id"):
+        build(con, sql_dir)
 
 
 @pytest.mark.parametrize("table", ["silver.customers", "silver.sellers"])

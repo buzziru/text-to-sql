@@ -16,11 +16,14 @@ WITH first_orders AS (
 customers AS (
     SELECT
         customer_unique_id,
-        MIN(purchased_at) AS first_purchase_at,
-        MAX(purchased_at) AS last_purchase_at,
-        COUNT(DISTINCT CAST(purchased_at AS DATE)) AS purchase_date_count
+        MIN(purchased_at) FILTER (WHERE order_status = 'delivered')
+            AS first_purchase_at,
+        MAX(purchased_at) FILTER (WHERE order_status = 'delivered')
+            AS last_purchase_at,
+        COUNT(DISTINCT CAST(purchased_at AS DATE))
+            FILTER (WHERE order_status = 'delivered')
+            AS purchase_date_count
     FROM gold.fact_orders
-    WHERE order_status = 'delivered'
     GROUP BY customer_unique_id
 ),
 

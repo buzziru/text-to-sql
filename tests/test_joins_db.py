@@ -131,6 +131,9 @@ def null_value_probe(dimension: str, plan: JoinPlan, ontology: Ontology) -> str:
         clause += f" LEFT JOIN {verdicts} r ON r.{key} = {aliases[node]}.{key}"
         value = "r.verdict"
     where = f"{value} IS NULL"
+    for join in plan.joins:
+        if join.relationship and "null_label" in ontology.relationships[join.relationship]:
+            where += f" AND {aliases[join.right]}.{join.right_columns[0]} IS NOT NULL"
     if VALID_ORDER in plan.row_filters:
         where += f" AND {condition_sql(VALID_ORDER, aliases, ontology)}"
     return f"(SELECT 1 FROM {clause} WHERE {where} LIMIT 1)"
@@ -154,6 +157,13 @@ def test_null_label_check_finds_missing_label(row_count: RowCount, dimension: st
     unlabeled = {k: v for k, v in ONTOLOGY.dimensions[dimension].items() if k != "null_label"}
     ontology = replace(ONTOLOGY, dimensions={**ONTOLOGY.dimensions, dimension: unlabeled})
     assert unlabeled_null_dimensions(ontology, row_count).keys() == {dimension}
+
+
+def test_null_label_check_finds_missing_relationship_label(row_count: RowCount) -> None:
+    relationship = "order_contains_order_item"
+    unlabeled = {k: v for k, v in ONTOLOGY.relationships[relationship].items() if k != "null_label"}
+    ontology = replace(ONTOLOGY, relationships={**ONTOLOGY.relationships, relationship: unlabeled})
+    assert unlabeled_null_dimensions(ontology, row_count).keys() == {"seller_state", "same_state_shipping"}
 
 
 def literal(value: Scalar) -> str:

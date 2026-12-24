@@ -94,6 +94,7 @@ class Relationship(_Model):
     source: Text
     target: Text
     type: Literal["one_to_many", "many_to_one", "one_to_one"]
+    null_label: Text | None = None
     mapping: DirectMapping | ViaMapping
 
 

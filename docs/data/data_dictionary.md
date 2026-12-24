@@ -19,7 +19,7 @@
 | [`silver.v_order_quality`](#silverv_order_quality) | 주문(뷰) | `order_id` | `order_id` → orders |
 | [`gold.fact_orders`](#goldfact_orders) | 모든 상태의 주문 | `order_id` | `order_id` → orders |
 | [`gold.fact_order_items`](#goldfact_order_items) | 모든 상태의 주문에 든 상품 | `order_id`, `order_item_id` | `order_id` → fact_orders, `product_id` → dim_products, `seller_id` → sellers |
-| [`gold.dim_customers`](#golddim_customers) | 배송 완료 주문이 있는 고객 | `customer_unique_id` | `customer_unique_id` → fact_orders |
+| [`gold.dim_customers`](#golddim_customers) | 모든 고객 | `customer_unique_id` | `customer_unique_id` → fact_orders |
 | [`gold.customer_rfm`](#goldcustomer_rfm) | 2017년 이후 첫 구매한 고객의 RFM 점수와 세그먼트 | `customer_unique_id` | `customer_unique_id` → dim_customers |
 | [`gold.dim_sellers`](#golddim_sellers) | 2017년 이후 배송 완료 주문에서 판 판매자 | `seller_id` | `seller_id` → sellers |
 | [`gold.dim_products`](#golddim_products) | 상품 | `product_id` | `product_id` → fact_order_items |
@@ -226,21 +226,21 @@ NULL은 비교할 값이 없다는 뜻이다. 시각 비교는 한쪽 시각이 
 
 ### gold.dim_customers
 
-`gold.fact_orders`를 `customer_unique_id`로 묶은 표다. 배송 완료 주문만 센다.
+`gold.fact_orders`를 `customer_unique_id`로 묶은 표다. 모든 고객이 들어 있고, 아래 구매 컬럼은 배송 완료 주문으로만 계산한다. 배송 완료 주문이 없는 고객은 `purchase_date_count`가 0이고 나머지는 NULL이다.
 
 | 컬럼 | 타입 | NULL | 의미 |
 | --- | --- | --- | --- |
 | `customer_unique_id` | VARCHAR | | 실제 고객 식별자 |
-| `first_purchase_at` | TIMESTAMP | | 첫 주문 시각 |
-| `last_purchase_at` | TIMESTAMP | | 마지막 주문 시각 |
+| `first_purchase_at` | TIMESTAMP | 있음 | 첫 주문 시각 |
+| `last_purchase_at` | TIMESTAMP | 있음 | 마지막 주문 시각 |
 | `purchase_date_count` | BIGINT | | 주문한 날짜 수. 같은 날 여러 주문은 하루로 센다 |
 | `second_purchase_at` | TIMESTAMP | 있음 | 첫 주문 날짜 다음 날 이후의 첫 주문 시각. 재구매하지 않았으면 NULL |
-| `first_order_late` | BOOLEAN | 있음 | 첫 주문이 배송 예정일보다 늦게 왔는지. 첫 주문일에 주문이 여럿이면 가장 이른 주문 |
+| `first_order_late` | BOOLEAN | 있음 | 첫 주문이 배송 예정일보다 늦게 왔는지. 첫 주문일에 주문이 여럿이면 가장 이른 주문이고, 시각도 같으면 `order_id`가 앞서는 주문 |
 | `first_order_review_score` | DOUBLE | 있음 | 첫 주문의 리뷰 점수 |
 
 ### gold.customer_rfm
 
-`gold.dim_customers`에서 첫 주문이 2017-01-01 이후인 고객만 골라 최근성(R), 빈도(F), 금액(M)에 점수를 매긴 표다. 기준일은 2018-09-01이고, 점수는 클수록 좋다.
+`gold.dim_customers`에서 첫 주문이 2017-01-01 이후인 고객만 골라 최근성(R), 빈도(F), 금액(M)에 점수를 매긴 표다. 배송 완료 주문으로만 계산한다. 기준일은 2018-09-01이고, 점수는 클수록 좋다.
 
 | 컬럼 | 타입 | NULL | 의미 |
 | --- | --- | --- | --- |

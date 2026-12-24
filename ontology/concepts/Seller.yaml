@@ -49,7 +49,7 @@ attributes:
 
   - id: longest_streak_month_count
     name: Longest Streak Month Count
-    description: 분석 시작일(analysis_start_date) 이후 한 달도 빠짐없이 판매한 가장 긴 기간의 개월 수. 그 뒤로 판매가 없는 판매자는 값이 없다.
+    description: 분석 시작일(analysis_start_date) 이후 한 달도 빠짐없이 판매한 가장 긴 기간의 개월 수. 배송 완료 주문만 판매로 본다. 그 뒤로 판매가 없는 판매자는 값이 없다.
     source:
       table: gold.dim_sellers
       column: longest_streak_month_count

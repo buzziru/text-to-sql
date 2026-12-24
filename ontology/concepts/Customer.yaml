@@ -3,8 +3,7 @@ id: customer
 name: Customer
 
 description: >
-  이커머스 플랫폼에서 상품을 구매하는 고객이라는 비즈니스 주체.
-  배송 완료 주문이 한 번 이상 있는 고객이다.
+  이커머스 플랫폼에서 주문을 한 번 이상 생성한 비즈니스 주체. 주문의 상태는 가리지 않는다.
   고객의 식별정보를 나타낸다.
 
 aliases:
@@ -30,7 +29,7 @@ attributes:
   - id: recency_days
     name: Recency Days
     description: >
-      마지막 주문일부터 기준일(as_of_date)까지의 일수.
+      마지막 배송 완료 주문의 구매일부터 기준일(as_of_date)까지의 일수.
     source:
       table: gold.customer_rfm
       column: recency_days
@@ -39,7 +38,7 @@ attributes:
   - id: rfm_monetary
     name: RFM Monetary
     description: >
-      주문한 날 하루에 쓴 평균 상품 금액. 주문 금액이나 고객당 평균 매출과 다르다.
+      배송 완료 주문을 한 날 하루에 쓴 평균 상품 금액. 주문 금액이나 고객당 평균 매출과 다르다.
     source:
       table: gold.customer_rfm
       column: monetary
@@ -48,7 +47,7 @@ attributes:
   - id: r_score
     name: R Score
     description: >
-      최근성 점수. 클수록 최근에 주문했다.
+      최근성 점수. 클수록 recency_days가 작다.
     source:
       table: gold.customer_rfm
       column: r_score
@@ -57,7 +56,7 @@ attributes:
   - id: f_score
     name: F Score
     description: >
-      빈도 점수. 클수록 자주 주문했다.
+      빈도 점수. 클수록 purchase_date_count가 크다.
     source:
       table: gold.customer_rfm
       column: f_score
@@ -85,7 +84,8 @@ attributes:
   - id: first_purchase_at
     name: First Purchase At
     description: >
-      고객이 처음 주문한 시각. 배송 완료 주문 가운데 가장 이른 구매 시각이다.
+      고객의 첫 배송 완료 주문의 구매 시각. 배송 완료 주문이 없으면 값이 없다.
+      구매 시각이 같은 주문이 여럿이면 order_id가 가장 앞서는 주문을 첫 주문으로 본다.
       첫 구매월 코호트와 신규 고객을 가르는 기준이다.
     source:
       table: gold.dim_customers
@@ -95,8 +95,8 @@ attributes:
   - id: second_purchase_at
     name: Second Purchase At
     description: >
-      첫 구매와 다른 날짜에 처음 주문한 시각. 두 번째 주문이 아니라 두 번째 구매 날짜의 첫 주문이다.
-      첫 구매와 같은 날의 다른 주문은 건너뛰고, 다른 날짜에 주문하지 않은 고객은 값이 없다.
+      첫 구매와 다른 날짜에 한 첫 배송 완료 주문의 구매 시각. 두 번째 주문이 아니라 두 번째 구매 날짜의 첫 주문이다.
+      첫 구매와 같은 날의 다른 주문은 건너뛴다. 배송 완료 주문이 없거나 한 날짜에만 있는 고객은 값이 없다.
     source:
       table: gold.dim_customers
       column: second_purchase_at
@@ -105,7 +105,7 @@ attributes:
   - id: last_purchase_at
     name: Last Purchase At
     description: >
-      고객이 마지막으로 주문한 시각. 배송 완료 주문 가운데 가장 늦은 구매 시각이다.
+      고객의 마지막 배송 완료 주문의 구매 시각. 배송 완료 주문이 없으면 값이 없다.
     source:
       table: gold.dim_customers
       column: last_purchase_at
@@ -114,7 +114,7 @@ attributes:
   - id: purchase_date_count
     name: Purchase Date Count
     description: >
-      고객이 배송 완료 주문을 한 서로 다른 날짜의 수. 같은 날의 여러 주문은 하루로 센다.
+      고객이 배송 완료 주문을 한 서로 다른 날짜의 수. 같은 날의 여러 주문은 하루로 센다. 배송 완료 주문이 없으면 0이다.
       주문 수(order_count)와 다르다.
     source:
       table: gold.dim_customers
@@ -124,7 +124,7 @@ attributes:
   - id: first_order_late
     name: First Order Late
     description: >
-      고객의 첫 주문이 배송 지연(late_delivery)인지. 첫 주문의 배송일이 기록되지 않았으면 값이 없다.
+      고객의 첫 배송 완료 주문이 배송 지연(late_delivery)인지. 배송 완료 주문이 없거나 그 주문의 배송일이 기록되지 않았으면 값이 없다.
     source:
       table: gold.dim_customers
       column: first_order_late
@@ -133,7 +133,7 @@ attributes:
   - id: first_order_review_score
     name: First Order Review Score
     description: >
-      고객의 첫 주문에 남긴 리뷰 점수. 첫 주문에 리뷰가 없으면 값이 없다.
+      고객의 첫 배송 완료 주문에 남긴 리뷰 점수. 배송 완료 주문이 없거나 그 주문에 리뷰가 없으면 값이 없다.
     source:
       table: gold.dim_customers
       column: first_order_review_score

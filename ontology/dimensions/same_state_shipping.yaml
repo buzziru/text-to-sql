@@ -17,8 +17,6 @@ labels:
   true: 같은 주
   false: 다른 주
 
-null_label: 상품 없는 주문
-
 result_notes:
   - metric: order_count
     text: 같은 주와 다른 주의 판매자가 함께 상품을 판 주문은 양쪽에서 세므로, 주문 수의 합이 전체 주문 수보다 클 수 있다.

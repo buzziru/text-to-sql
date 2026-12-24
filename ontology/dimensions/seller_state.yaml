@@ -13,8 +13,6 @@ source:
 
 data_type: string
 
-null_label: 상품 없는 주문
-
 result_notes:
   - metric: order_count
     text: 여러 주의 판매자가 상품을 판 주문은 주마다 세므로, 판매자 주별 주문 수의 합이 전체 주문 수보다 클 수 있다.

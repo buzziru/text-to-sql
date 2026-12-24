@@ -115,7 +115,7 @@ CHECKED_ELSEWHERE = {
 }
 OPTIONAL: dict[str, set[str]] = {
     "concepts": {"attributes.aliases", "attributes.value_domain"},
-    "relationships": set(),
+    "relationships": {"null_label"},
     "metrics": set(),
     "dimensions": {"aggregatable", "description", "group_with", "labels", "null_label", "result_notes"},
     "rules": {"applies_when", "unknown_when"},
