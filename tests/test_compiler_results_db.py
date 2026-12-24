@@ -320,6 +320,18 @@ CALC_CASES = [
         "w.p", "o.p",
     ),
     Case(
+        "change_leaves_the_same_day_out_of_both_periods",
+        {"metrics": [{"id": "order_count", "calc": [CHANGE]}], "dimensions": [MONTH], "filters": [YEAR, {
+            "kind": "dimension", "dimension": {"id": "purchase_date", "grain": "day"}, "op": "!=",
+            "value": "2017-11-24",
+        }]},
+        """, m AS (SELECT mon AS k, COUNT(*) AS n, COUNT(*) FILTER (WHERE purchased_at::DATE <> '2017-11-24') AS kept
+            FROM d GROUP BY 1)
+        SELECT a.k, a.kept - COALESCE(b.{}, 0) FROM m a LEFT JOIN m b ON b.k = a.k - INTERVAL 1 MONTH
+        WHERE a.k >= '2017-01-01' AND a.k < '2018-01-01'""",
+        "kept", "n",
+    ),
+    Case(
         "change_compares_the_same_chosen_entities",
         {"metrics": [{"id": "product_amount", "calc": [{**CHANGE, "unit": "year", "output": "previous"}]}],
          "filters": [HALF, {"kind": "metric", "metric": "order_count", "per": "seller", "op": ">=", "value": 20,

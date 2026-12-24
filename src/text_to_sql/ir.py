@@ -574,9 +574,11 @@ class Change(_Model):
     비교한다(3월 29~31일의 한 달 전은 모두 2월 28일).
 
     개체별 지표 조건(MetricFilter) 안의 기간은 앞당기지 않는다. 같은 개체가 비교 기간에 낸 값과 비교한다.
+    개체를 묶는 차원(`EntityDimension`)의 `filters`에 있는 기간도 앞당기지 않는다.
 
-    앞당길 시간 차원에는 `DimensionFilter`로 값을 걸지 않는다. 기간은 `TimeRangeFilter`로, 결과에서 보일 행은
-    `DimensionHaving`으로 적는다.
+    앞당길 시간 차원의 기간은 `DimensionFilter`로 고르지 않고 `TimeRangeFilter`로 적는다. 결과에서 보일 행은
+    `DimensionHaving`으로 고른다. 요일이나 시간대를 고르는 조건과, 결과 행보다 짧은 기간을 빼는 조건(월별
+    결과에서 하루를 빼는 `!=`)은 쓸 수 있고, 앞당기지 않고 두 기간에 그대로 건다.
     """
 
     type: Literal["change"]
@@ -622,6 +624,18 @@ class Divide(Measure):
 
     type: Literal["divide"]
     metric: str
+
+
+def _picks_period(condition: DimensionFilter, row_grain: Grain | None) -> bool:
+    """시간 차원의 조건이 비교 기간의 행을 통째로 거를 수 있는지.
+
+    `row_grain`은 결과 행의 단위이고, 그 시간으로 나누지 않았으면 None이다.
+    """
+    grain = condition.dimension.grain
+    if condition.value is None or (grain is not None and grain not in _TRUNCATING_GRAINS):
+        return False
+    is_within_row = grain is None or row_grain is None or list(Grain).index(grain) < list(Grain).index(row_grain)
+    return not (condition.op.is_negative and is_within_row)
 
 
 def compared_time(change: Change, column: str | None, dimensions: list[Dimension]) -> str | None:
@@ -1011,10 +1025,17 @@ class IR(_Model):
             )
         column = grouped[0].ref if grouped else None
         for measure in (metric, *(calc for calc in metric.calc if isinstance(calc, (Minus, Divide)))):
-            time = compared_time(change, column, measure.split(self.dimensions))
+            dimensions = measure.split(self.dimensions)
+            if column is None and any(
+                isinstance(d, DimensionRef) and d.id == change.time_dimension for d in dimensions
+            ):
+                raise ValueError(
+                    "change를 하는 지표를 시간 차원으로 나누지 않았으면 나눌 지표도 그 차원으로 나누지 않는다"
+                )
+            time = compared_time(change, column, dimensions)
+            row_grain = grouped[0].grain if grouped else None
             if time is not None and any(
-                isinstance(item, DimensionFilter) and item.dimension.id == time and item.value is not None
-                and (item.dimension.grain is None or item.dimension.grain in _TRUNCATING_GRAINS)
+                isinstance(item, DimensionFilter) and item.dimension.id == time and _picks_period(item, row_grain)
                 for item in (*self.filters, *measure.filters)
             ):
                 raise ValueError("change로 비교할 시간 차원의 기간은 time_range로, 보일 행은 having으로 적는다")
