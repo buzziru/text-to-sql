@@ -10,7 +10,8 @@ from typing import Any, NamedTuple
 import duckdb
 import pytest
 import yaml
-from rule_sql import REFERENCE_DATES, SAMPLE_PARAMS, metric_sql, resolve
+from metric_sql import metric_sql
+from rule_sql import REFERENCE_DATES, SAMPLE_PARAMS, resolve
 
 from text_to_sql.config import DB_PATH
 from text_to_sql.ontology import (
