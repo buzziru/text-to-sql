@@ -1,13 +1,14 @@
 """IR이 온톨로지와 맞는지 보는 검사."""
 
 from collections.abc import Iterator
+from dataclasses import dataclass
 
 from text_to_sql.ir import (
     IR,
     Change,
-    Counted,
     Dimension,
     DimensionFilter,
+    DimensionHaving,
     DimensionRef,
     Divide,
     EntityDimension,
@@ -26,14 +27,54 @@ from text_to_sql.ir import (
     ValueAggregate,
     per_concepts,
 )
-from text_to_sql.ir_forms import all_filters, operands
-from text_to_sql.joins import VALID_ORDER, in_one_order, meet_in_one_row, releases_orders, value_fan_outs
-from text_to_sql.ontology import BaseMetric, Ontology, params_problems
+from text_to_sql.joins import (
+    VALID_ORDER,
+    Rejection,
+    SplitCondition,
+    in_one_order,
+    meet_in_one_row,
+    plan_joins,
+    releases_orders,
+    value_fan_outs,
+)
+from text_to_sql.ontology import (
+    DELIVERED,
+    ORDER_STATUS,
+    BaseMetric,
+    NumberDimension,
+    Ontology,
+    TimeDimension,
+    params_problems,
+)
+from text_to_sql.values import Scalar, is_number
 
 type Reference = tuple[str, str]
 
 _BLANK_IN_TOTALS = (RunningTotal, MovingAverage, Change)
-_ORDER_STATUS, _DELIVERED = "order_status", "delivered"
+_MATCHING_OPS = (Op.EQ, Op.NE, Op.IN, Op.NOT_IN)
+
+
+@dataclass(frozen=True)
+class Problems:
+    """`missing`은 온톨로지에 없는 id이고, `rejected`는 IR을 다시 적어야 하는 까닭이다.
+
+    `missing`이 있으면 다른 검사를 하지 않아 `rejected`가 빈다.
+    """
+
+    missing: list[Reference]
+    rejected: list[str]
+
+
+def validate(ir: IR, ontology: Ontology) -> Problems:
+    """IR이 온톨로지와 맞는지 본다. 둘 다 비어 있는 IR만 컴파일한다."""
+    if missing := missing_ids([ir], ontology):
+        return Problems(sorted(missing), [])
+    checks = [
+        ir_params_problems, _dimension_problems, ir_value_problems, ir_per_problems, ir_order_problems,
+        ir_calc_problems,
+    ]
+    rejected = [problem for check in checks for problem in check(ir, ontology)]
+    return Problems([], list(dict.fromkeys(rejected or _join_problems(ir, ontology))))
 
 
 def referenced_ids(ir: IR) -> set[Reference]:
@@ -103,7 +144,9 @@ def missing_ids(irs: list[IR], ontology: Ontology) -> set[Reference]:
     """IR이 가리키지만 온톨로지에 없는 id를 모은다."""
     known = {
         "time_grain": {
-            f"{id_}/{grain}" for id_, item in ontology.dimensions.items() for grain in item.time_grains
+            f"{id_}/{grain}"
+            for id_, item in ontology.dimensions.items() if isinstance(item, TimeDimension)
+            for grain in item.time_grains
         },
         "metric": ontology.metrics.keys(),
         "dimension": ontology.dimensions.keys(),
@@ -115,21 +158,75 @@ def missing_ids(irs: list[IR], ontology: Ontology) -> set[Reference]:
 
 def ir_params_problems(ir: IR, ontology: Ontology) -> Iterator[str]:
     """IR이 가리키는 지표와 규칙마다 파라미터 값이 빠지거나 남거나 범위를 벗어났는지 본다."""
-    for metric in ir.metrics:
-        if isinstance(metric, MetricRef):
-            yield from params_problems(metric.ref, metric.params, ontology.metric_parameters(metric.id), ontology)
-    parts = [
-        *operands(ir),
-        *(item for item in ir.dimensions if isinstance(item, EntityDimension)),
-        *(item for item in ir.having if isinstance(item, Having)),
-    ]
-    for item in all_filters(ir):
+    for use in ir.metric_uses():
+        if isinstance(use.metric, str):
+            yield from params_problems(use.name, use.params, ontology.metric_parameters(use.metric), ontology)
+    for item in ir.all_filters():
         if isinstance(item, SegmentFilter):
             yield from params_problems(item.rule, item.params, ontology.rule_parameters(item.rule), ontology)
-        elif isinstance(item, MetricFilter):
-            parts += [item, item.minus] if item.minus else [item]
-    for part in parts:
-        yield from params_problems(part.metric, part.params, ontology.metric_parameters(part.metric), ontology)
+
+
+def _dimension_problems(ir: IR, ontology: Ontology) -> Iterator[str]:
+    """시간 차원과 수치 차원에만 쓰는 것을 다른 차원에 썼는지, 조건의 값이 그 차원의 값과 견줄 수 있는지 본다."""
+    dimensions = {dimension.ref: dimension for dimension in ir.dimensions}
+    filters = list(ir.all_filters())
+    conditions = [
+        *((item.dimension, item.op, item.value) for item in filters if isinstance(item, DimensionFilter)),
+        *(
+            (dimensions[item.dimension], item.op, item.value)
+            for item in ir.having if isinstance(item, DimensionHaving)
+        ),
+    ]
+    refs = [
+        *ir.dimensions,
+        *(ref for use in ir.metric_uses() for ref in use.dimensions),
+        *(metric.of for metric in ir.metrics if isinstance(metric, ValueAggregate)),
+        *(ref for ref, _, _ in conditions),
+    ]
+    times = [
+        *(item.dimension for item in filters if isinstance(item, TimeRangeFilter)),
+        *(calc.time_dimension for metric in ir.metrics for calc in metric.calc if isinstance(calc, Change)),
+    ]
+    binned = []
+    for ref in refs:
+        if isinstance(ref, DimensionRef) and ref.elapsed is not None:
+            times += [ref.elapsed.start, ref.elapsed.end]
+        elif isinstance(ref, DimensionRef) and ref.id is not None and ref.bins is not None:
+            binned.append(ref.id)
+    for id_ in dict.fromkeys(times):
+        if not isinstance(ontology.dimensions[id_], TimeDimension):
+            yield f"{id_}: 시간 차원이 아니라 날짜 범위나 기간을 정하지 못한다"
+    for id_ in dict.fromkeys(binned):
+        if not isinstance(ontology.dimensions[id_], NumberDimension):
+            yield f"{id_}: 수치 차원이 아니라 bins로 묶지 못한다"
+    for ref, op, value in conditions:
+        yield from _condition_problems(ref, op, value, ontology)
+
+
+def _condition_problems(
+    ref: Dimension, op: Op, value: Scalar | list[Scalar] | None, ontology: Ontology
+) -> Iterator[str]:
+    if value is None:
+        return
+    values = value if isinstance(value, list) else [value]
+    if isinstance(ref, EntityDimension) or ref.id is None:
+        is_flag = isinstance(ref, EntityDimension) and ref.top_percent is not None
+        name = ref.name if isinstance(ref, EntityDimension) else "elapsed"
+        if is_flag and op not in _MATCHING_OPS:
+            yield f"{name}: 순서가 없는 값이라 {op}로 견주지 못한다"
+        if wrong := [item for item in values if not (isinstance(item, bool) if is_flag else is_number(item))]:
+            yield f"{name}: 조건에 쓸 수 없는 값이다: {wrong}. 값의 꼴: {'true나 false' if is_flag else '수'}"
+        return
+    dimension = ontology.dimensions[ref.id]
+    if op not in _MATCHING_OPS and not dimension.is_ordered:
+        yield f"{ref.id}: 순서가 없는 값이라 {op}로 견주지 못한다"
+        return
+    if op in _MATCHING_OPS:
+        values = [item for item in values if item not in ontology.null_labels(ref.id)]
+    if wrong := [item for item in values if not dimension.accepts(item, ref.grain, op in _MATCHING_OPS)]:
+        yield f"{ref.id}: 조건에 쓸 수 없는 값이다: {wrong}. 값의 꼴: {dimension.expected_value(ref.grain)}"
+    elif (known := ontology.listed_values(ref.id)) and (unknown := [item for item in values if item not in known]):
+        yield f"{ref.id}: 없는 값이다: {unknown}. 있는 값은 {', '.join(known)}이다"
 
 
 def ir_order_problems(ir: IR, ontology: Ontology) -> Iterator[str]:
@@ -137,33 +234,37 @@ def ir_order_problems(ir: IR, ontology: Ontology) -> Iterator[str]:
 
     배송 완료만 고르는 조건은 기본 조건과 답이 같아 받는다. 취소만 빼는 조건처럼 다른 상태도 고르는 조건은 받지 않는다.
     """
-
-    def problems(metric: str, scope: Counted, dimensions: list[Dimension], filters: list[Filter]) -> Iterator[str]:
-        if scope.orders == "all":
-            if isinstance(scope, ValueAggregate):
-                releasable = in_one_order(scope.per, ontology)
+    for use in ir.metric_uses():
+        if use.orders == "all":
+            if isinstance(use.metric, ValueAggregate):
+                releasable = in_one_order(use.metric.per, ontology)
             else:
-                releasable = releases_orders(metric, ontology)
+                releasable = releases_orders(use.metric, ontology)
             if not releasable:
-                yield f"{metric}: 배송 완료 주문으로만 정의된 지표라 orders에 all을 쓰지 못한다"
-        elif any(d.id == _ORDER_STATUS for d in dimensions if isinstance(d, DimensionRef)) or any(
-            map(_looks_beyond_delivered, filters)
+                yield f"{use.name}: 배송 완료 주문으로만 정의된 지표라 orders에 all을 쓰지 못한다"
+        elif any(isinstance(ref, DimensionRef) and ref.id == ORDER_STATUS for ref in use.dimensions) or any(
+            map(_looks_beyond_delivered, use.filters)
         ):
-            yield f"{metric}: 배송 완료 주문만 세므로 다른 주문 상태를 보려면 orders를 all로 둔다"
+            yield f"{use.name}: 배송 완료 주문만 세므로 다른 주문 상태를 보려면 orders를 all로 둔다"
 
-    for metric in ir.metrics:
-        name = metric.ref if isinstance(metric, ValueAggregate) else metric.id
-        yield from problems(name, metric, metric.split(ir.dimensions), [*ir.filters, *metric.filters])
-    for operand in operands(ir):
-        yield from problems(operand.metric, operand, operand.split(ir.dimensions), [*ir.filters, *operand.filters])
-    for having in ir.having:
-        if isinstance(having, Having):
-            yield from problems(having.metric, having, ir.dimensions, ir.filters)
-    for entity in (*ir.dimensions, *all_filters(ir)):
-        if isinstance(entity, (EntityDimension, MetricFilter)):
-            yield from problems(entity.metric, entity, [], entity.filters)
-        if isinstance(entity, MetricFilter) and entity.minus is not None:
-            yield from problems(entity.minus.metric, entity, [], entity.filters)
+
+def _join_problems(ir: IR, ontology: Ontology) -> Iterator[str]:
+    """지표를 그 차원으로 나누고 그 조건을 걸 수 있는지 조인 계획을 세워 본다. 파라미터 값이 맞는 IR에만 쓴다."""
+    for use in ir.metric_uses():
+        if isinstance(use.metric, str):
+            metrics = [base.id for base in ontology.base_metrics(use.metric)]
+        else:
+            metrics = [use.metric]
+        for metric in metrics:
+            plan = plan_joins(metric, use.dimensions, use.filters, ontology, use.per, use.params, use.orders)
+            if isinstance(plan, Rejection):
+                for name, relationships in plan.fan_outs.items():
+                    yield f"{plan.metric}: {name} 기준으로 나누면 같은 값을 여러 번 더한다({', '.join(relationships)})"
+            elif isinstance(plan, SplitCondition):
+                yield (
+                    f"{plan.metric}: 조건 하나가 따로 늘어나는 관계({', '.join(plan.relationships)})에 함께 걸려 "
+                    f"판정할 행이 정해지지 않는다: {plan.condition.model_dump_json(exclude_none=True)}"
+                )
 
 
 def ir_value_problems(ir: IR, ontology: Ontology) -> Iterator[str]:
@@ -173,7 +274,7 @@ def ir_value_problems(ir: IR, ontology: Ontology) -> Iterator[str]:
             continue
         if metric.of.id is not None:
             dimension = ontology.dimensions[metric.of.id]
-            if dimension.data_type != "number" or not dimension.aggregatable:
+            if not isinstance(dimension, NumberDimension) or not dimension.aggregatable:
                 yield f"{metric.ref}: {metric.of.id}은 크기를 더하거나 평균할 수 있는 값이 아니라 집계하지 못한다"
         if value_fan_outs(metric.of, metric.per, ontology):
             yield f"{metric.ref}: {metric.per} 하나에 값이 여럿이라 하나로 정해지지 않는다. per를 값이 속한 개체로 둔다"
@@ -181,7 +282,7 @@ def ir_value_problems(ir: IR, ontology: Ontology) -> Iterator[str]:
 
 def ir_per_problems(ir: IR, ontology: Ontology) -> Iterator[str]:
     """`per`에 적은 여러 개체가 한 행에서 짝지어지는지 본다."""
-    for entity in (*ir.dimensions, *all_filters(ir)):
+    for entity in (*ir.dimensions, *ir.all_filters()):
         if isinstance(entity, (EntityDimension, MetricFilter)):
             concepts = per_concepts(entity.per)
             if not meet_in_one_row(concepts, ontology):
@@ -191,9 +292,9 @@ def ir_per_problems(ir: IR, ontology: Ontology) -> Iterator[str]:
 def _looks_beyond_delivered(item: Filter) -> bool:
     if isinstance(item, SegmentFilter):
         return item.rule == VALID_ORDER.rule and item.negate
-    if not isinstance(item, DimensionFilter) or item.dimension.id != _ORDER_STATUS:
+    if not isinstance(item, DimensionFilter) or item.dimension.id != ORDER_STATUS:
         return False
-    return not (item.op in (Op.EQ, Op.IN) and item.value in (_DELIVERED, [_DELIVERED]))
+    return not (item.op in (Op.EQ, Op.IN) and item.value in (DELIVERED, [DELIVERED]))
 
 
 def ir_calc_problems(ir: IR, ontology: Ontology) -> Iterator[str]:
@@ -206,7 +307,7 @@ def ir_calc_problems(ir: IR, ontology: Ontology) -> Iterator[str]:
                 if (
                     isinstance(along, DimensionRef)
                     and along.id is not None
-                    and ontology.dimensions[along.id].data_type == "string"
+                    and not ontology.dimensions[along.id].is_ordered
                 ):
                     yield f"{metric.ref}: {calc.along}은 순서가 있는 차원이 아니라 누적하지 못한다"
         if ir.totals == "shown" and not any(isinstance(calc, _BLANK_IN_TOTALS) for calc in metric.calc):

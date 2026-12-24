@@ -10,6 +10,7 @@ from pydantic import BaseModel, TypeAdapter
 
 from text_to_sql.config import ONTOLOGY_DIR, PROJECT_ROOT
 from text_to_sql.ontology import SECTIONS, Ontology, RuleRef, chained_type, load_ontology, reference_problems
+from text_to_sql.values import Grain, Scalar
 
 type Item = dict[str, Any]
 type KeyPath = tuple[str | int | bool, ...]
@@ -211,6 +212,7 @@ PRODUCT_TO_SELLER = {
         {"id": "analysis_start_date", "name": "가", "description": "가", "min": 1}, "기준일과 id가 겹친다",
     ),
     Violation("concepts", "seller", {"attributes": SELLER["attributes"] * 2}, "속성 id가 겹친다"),
+    Violation("rules", "valid_order", {"condition": "order_status = 'shipped'"}, "조건에 없는 이름 delivered"),
     Violation("rules", "observable", {"applies_when": {"rule": "observable"}}, "자기 자신으로 돌아온다"),
     Violation("concepts", "coupon", {**SELLER, "id": "coupon"}, "닿지 않는 개념: ['coupon']"),
     Violation("relationships", "product_to_seller", PRODUCT_TO_SELLER, "고리가 있어"),
@@ -218,6 +220,13 @@ PRODUCT_TO_SELLER = {
 def test_inconsistent_definition_is_reported(case: Violation) -> None:
     problems = list(reference_problems(with_definition(case.section, case.id, with_item(case)), CHECKS))
     assert any(case.message in problem for problem in problems)
+
+
+def test_names_used_in_code_must_exist() -> None:
+    rules = {id_: item for id_, item in ONTOLOGY.rules.items() if id_ != "valid_order"}
+    dimensions = {id_: item for id_, item in ONTOLOGY.dimensions.items() if id_ != "order_status"}
+    problems = list(reference_problems(replace(ONTOLOGY, rules=rules, dimensions=dimensions), CHECKS))
+    assert {"코드: 없는 이름 valid_order", "코드: 없는 이름 order_status"} <= set(problems)
 
 
 def test_boolean_dimension_without_labels_is_reported() -> None:
@@ -263,6 +272,43 @@ def test_constraint_with_same_id_does_not_hide_dimension_problem() -> None:
 def test_invalid_combination_is_rejected(case: Violation) -> None:
     with pytest.raises(ValueError, match=case.message):
         TypeAdapter(SECTIONS[case.section].model).validate_python(with_item(case))
+
+
+class Accepted(NamedTuple):
+    value: Scalar
+    grain: Grain | None
+    is_exact: bool
+    accepted: bool
+
+
+@pytest.mark.parametrize("case", [
+    Accepted(9, Grain.HOUR, True, True),
+    Accepted("9", Grain.HOUR, True, False),
+    Accepted(24, Grain.HOUR, True, False),
+    Accepted(24, Grain.HOUR, False, True),
+    Accepted(0, Grain.MONTH_OF_YEAR, True, False),
+    Accepted(13, Grain.MONTH_OF_YEAR, True, False),
+    Accepted(1.5, Grain.MONTH_OF_YEAR, True, False),
+    Accepted(7, Grain.DAY_OF_WEEK, True, True),
+    Accepted(8, Grain.DAY_OF_WEEK, True, False),
+    Accepted("2018-05-01", Grain.MONTH, True, True),
+    Accepted("2018-05-15", Grain.MONTH, True, False),
+    Accepted("2018-05-15", Grain.MONTH, False, True),
+    Accepted("2018-05-07", Grain.WEEK, True, True),
+    Accepted("2018-05-08", Grain.WEEK, True, False),
+    Accepted("2018-04-01", Grain.QUARTER, True, True),
+    Accepted("2018-05-01", Grain.QUARTER, True, False),
+    Accepted("2018-02-01", Grain.YEAR, True, False),
+    Accepted(5, Grain.MONTH, True, False),
+    Accepted("2018-05-01T09:00", Grain.MONTH, False, False),
+    Accepted("2018-05-01T09:00", None, True, True),
+    Accepted("2018-02-30", None, True, False),
+    Accepted("20180501", None, True, False),
+    Accepted("2018-W18-2", None, True, False),
+])
+def test_time_dimension_accepts_values_of_its_grain(case: Accepted) -> None:
+    item = ONTOLOGY.dimensions["purchase_date"]
+    assert item.accepts(case.value, case.grain, case.is_exact) == case.accepted
 
 
 class Chain(NamedTuple):

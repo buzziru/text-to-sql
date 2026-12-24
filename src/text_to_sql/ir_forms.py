@@ -1,7 +1,5 @@
 """IR이 쓰는 형태. 이름은 `docs/ir_questions.md` 2절의 형태 이름이다."""
 
-from collections.abc import Iterable, Iterator
-
 from text_to_sql.ir import (
     IR,
     Change,
@@ -12,7 +10,6 @@ from text_to_sql.ir import (
     DimensionRef,
     Divide,
     EntityDimension,
-    Filter,
     Having,
     MetricFilter,
     Minus,
@@ -24,10 +21,8 @@ from text_to_sql.ir import (
     ValueAggregate,
     per_concepts,
 )
-from text_to_sql.values import Grain
 
 BASIC = "기본"
-_EXTRACTED_GRAINS = {Grain.DAY_OF_WEEK, Grain.MONTH_OF_YEAR, Grain.HOUR}
 _CALC_FORMS = {
     Share: "비중, 합계 행",
     RunningTotal: "누적",
@@ -38,29 +33,11 @@ _CALC_FORMS = {
 }
 
 
-def _flat_filters(filters: Iterable[Filter]) -> Iterator[Filter]:
-    for item in filters:
-        yield item
-        if isinstance(item, MetricFilter):
-            yield from _flat_filters(item.filters)
-
-
-def operands(ir: IR) -> list[Minus | Divide]:
-    return [calc for metric in ir.metrics for calc in metric.calc if isinstance(calc, (Minus, Divide))]
-
-
-def all_filters(ir: IR) -> Iterator[Filter]:
-    """IR, 지표와 피연산자, 개체별 집계 차원에 걸린 조건을 안쪽 조건까지 모두 낸다."""
-    entities = [d for d in ir.dimensions if isinstance(d, EntityDimension)]
-    for owner in (ir, *ir.metrics, *operands(ir), *entities):
-        yield from _flat_filters(owner.filters)
-
-
 def ir_forms(ir: IR) -> set[str]:
-    filters = list(all_filters(ir))
+    filters = list(ir.all_filters())
     dimensions = [d for d in ir.dimensions if isinstance(d, DimensionRef)]
     refs = dimensions + [f.dimension for f in filters if isinstance(f, DimensionFilter)]
-    measures = [*ir.metrics, *operands(ir)]
+    measures = [*ir.metrics, *ir.operands()]
     forms = set()
     if any(isinstance(metric, ValueAggregate) for metric in ir.metrics):
         forms.add("차원값의 집계")
@@ -81,7 +58,7 @@ def ir_forms(ir: IR) -> set[str]:
         forms.add("계산한 값 조건")
     if sum(ref.grain is not None or ref.elapsed is not None for ref in dimensions) > 1:
         forms.add("차원별 grain")
-    if any(ref.grain in _EXTRACTED_GRAINS for ref in refs):
+    if any(ref.grain is not None and ref.grain.is_extracted for ref in refs):
         forms.add("날짜에서 뽑은 grain")
     if any(ref.elapsed is not None for ref in refs):
         forms.add("경과 기간")

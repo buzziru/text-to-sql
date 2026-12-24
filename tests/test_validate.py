@@ -1,6 +1,6 @@
 from collections.abc import Callable
 from datetime import date
-from typing import Literal, NamedTuple
+from typing import Any, Literal, NamedTuple
 
 import pytest
 
@@ -32,13 +32,15 @@ from text_to_sql.ir import (
 )
 from text_to_sql.ontology import load_ontology
 from text_to_sql.validate import (
+    Problems,
     ir_calc_problems,
     ir_order_problems,
     ir_params_problems,
     ir_per_problems,
     ir_value_problems,
+    validate,
 )
-from text_to_sql.values import Grain, Params
+from text_to_sql.values import Grain, Params, Scalar
 
 ONTOLOGY = load_ontology()
 
@@ -582,3 +584,133 @@ class PerEntities(NamedTuple):
 def test_entities_of_per_meet_in_one_row(case: PerEntities, build: Callable[[Per], IR]) -> None:
     problems = list(ir_per_problems(build(case.per), ONTOLOGY))
     assert len(problems) == int(case.rejected), problems
+
+
+class Unfit(NamedTuple):
+    label: str
+    ir: dict[str, Any]
+    reason: str
+
+
+ORDERS = [{"id": "order_count"}]
+PAYMENTS = [{"id": "payment_amount"}]
+SELLER_STATES = [{"id": "seller_state"}]
+SHIPPING_YEAR = {"kind": "time_range", "dimension": "shipping_limit_date", "start": "2018-01-01", "end": "2019-01-01"}
+REVIEW_TO_SHIPPING = {"elapsed": {"start": "review_created_date", "end": "shipping_limit_date", "unit": "day"}}
+
+
+def matching(dimension: str | dict[str, Any], op: str, value: Scalar | list[Scalar]) -> dict[str, Any]:
+    ref = {"id": dimension} if isinstance(dimension, str) else dimension
+    return {"metrics": ORDERS, "filters": [{"kind": "dimension", "dimension": ref, "op": op, "value": value}]}
+
+
+PURCHASE_MONTH = {"id": "purchase_date", "grain": "month"}
+TOP_BUYERS = {"metric": "order_count", "per": "customer", "top_percent": 10, "name": "top"}
+
+NO_ITEMS = str(ONTOLOGY.relationships["order_contains_order_item"].null_label)
+
+UNFIT = [
+    Unfit("범주 차원의 구간", {"metrics": ORDERS, "dimensions": [{"id": "customer_state", "bins": [1, 2]}]}, "bins"),
+    Unfit("시간 차원의 구간", {"metrics": ORDERS, "dimensions": [{"id": "purchase_date", "bins": [1, 2]}]}, "bins"),
+    Unfit("범주 차원의 날짜 범위", {"metrics": ORDERS, "filters": [
+        {"kind": "time_range", "dimension": "customer_state", "start": "2018-01-01"}]}, "시간 차원이 아니라"),
+    Unfit("범주 차원부터의 기간", {"metrics": ORDERS, "dimensions": [
+        {"elapsed": {"start": "customer_state", "end": "purchase_date", "unit": "day"}, "name": "e"}]},
+        "시간 차원이 아니라"),
+    Unfit("집계할 값이 범주 차원부터의 기간", {"metrics": [{"aggregate": "avg", "per": "order", "name": "v", "of": {
+        "elapsed": {"start": "customer_state", "end": "purchase_date", "unit": "day"}}}]}, "시간 차원이 아니라"),
+    Unfit("범주 차원에 수", matching("customer_state", "=", 1), "값의 꼴: 문자열"),
+    Unfit("범주 차원의 크기 비교", matching("customer_state", ">", "SP"), "순서가 없는 값"),
+    Unfit("수치 차원에 문자열", matching("payment_installments", "=", "3"), "값의 꼴: 수"),
+    Unfit("수치 차원에 참·거짓", matching("payment_installments", "=", True), "값의 꼴: 수"),
+    Unfit("빈 값 이름의 크기 비교", matching("review_score", ">", "리뷰 없음"), "값의 꼴: 수"),
+    Unfit("참·거짓 차원에 라벨", matching("late_delivery_status", "=", "지연"), "값의 꼴: true나 false"),
+    Unfit("시간 차원에 달 이름", matching(PURCHASE_MONTH, "=", "5월"), "값의 꼴: month의 시작일"),
+    Unfit("달의 시작일이 아닌 날짜", matching(PURCHASE_MONTH, "=", "2018-05-15"), "값의 꼴: month의 시작일"),
+    Unfit("시간 차원에 수", matching("purchase_date", "=", 20180101), "값의 꼴: 시각"),
+    Unfit("시각 차원이 날짜와 같음", matching("purchase_date", "=", "2018-05-01"), "grain을 day로"),
+    Unfit("날짜 차원이 시각과 같음", matching("estimated_date", "=", "2018-05-01 09:00"), "값의 꼴: 날짜(YYYY-MM-DD)"),
+    Unfit("경과 기간에 문자열", matching(REVIEW_TO_SHIPPING, "=", "3"), "값의 꼴: 수"),
+    Unfit("없는 결제 수단", matching("payment_type", "in", ["credit_card", "pix"]), "없는 값이다: ['pix']"),
+    Unfit("수치 차원에 다른 관계의 빈 값 이름", matching("payment_installments", "=", "리뷰 없음"), "값의 꼴: 수"),
+    Unfit("범주 차원에 다른 관계의 빈 값 이름", matching("payment_type", "=", NO_ITEMS), "없는 값이다"),
+    Unfit("결과 행의 차원 조건", {"metrics": ORDERS, "dimensions": [{"id": "customer_state"}], "having": [
+        {"dimension": "customer_state", "op": "=", "value": 1}]}, "값의 꼴: 문자열"),
+    Unfit("상위 비율에 수", {"metrics": ORDERS, "dimensions": [TOP_BUYERS], "having": [
+        {"dimension": "top", "op": "=", "value": 1}]}, "값의 꼴: true나 false"),
+    Unfit("지표를 fan-out 차원으로 나눔", {"metrics": PAYMENTS, "dimensions": SELLER_STATES},
+          "seller_state 기준으로 나누면"),
+    Unfit("뺄 지표를 나눔", {"metrics": [
+        {"id": "product_amount", "calc": [{"type": "minus", "metric": "payment_amount"}]}],
+        "dimensions": SELLER_STATES}, "payment_amount: seller_state"),
+    Unfit("나눈 뒤 뺄 지표가 바꿔 나눈 차원을 나눌 지표도 따름", {"metrics": [{"id": "product_amount", "calc": [
+        {"type": "divide", "metric": "payment_amount"},
+        {"type": "minus", "metric": "freight_amount", "split_by": {"customer_state": "seller_state"}}]}],
+        "dimensions": [{"id": "customer_state"}]}, "payment_amount: customer_state"),
+    Unfit("결과에 없는 지표를 나눔", {"metrics": ORDERS, "dimensions": SELLER_STATES, "having": [
+        {"metric": "payment_amount", "op": ">", "value": 1}]}, "payment_amount: seller_state"),
+    Unfit("바꿔 나눈 차원", {"metrics": [*PAYMENTS, {"id": "payment_amount", "name": "b", "split_by": {
+        "customer_state": "seller_state"}}], "dimensions": [{"id": "customer_state"}]},
+        "payment_amount: customer_state"),
+    Unfit("기간마다 다시 집계", {"metrics": [{"id": "payment_amount", "each": {
+        "id": "shipping_limit_date", "grain": "month", "stat": "avg"}}], "filters": [SHIPPING_YEAR]},
+        "payment_amount: shipping_limit_date"),
+    Unfit("개체별 지표 조건", {"metrics": ORDERS, "filters": [
+        {"kind": "metric", "metric": "payment_amount", "per": "seller", "op": ">", "value": 1}]},
+        "payment_amount: seller"),
+    Unfit("개체별 지표 조건에서 뺄 지표", {"metrics": ORDERS, "filters": [
+        {"kind": "metric", "metric": "product_amount", "minus": {"metric": "payment_amount"}, "per": "seller",
+         "op": ">", "value": 1}]}, "payment_amount: seller"),
+    Unfit("개체별 집계 차원", {"metrics": ORDERS, "dimensions": [
+        {"metric": "payment_amount", "per": "seller", "name": "paid"}]}, "payment_amount: seller"),
+    Unfit("비율의 분자", {"metrics": [{"id": "average_order_value"}], "dimensions": [{"id": "review_record_score"}]},
+          "product_amount: review_record_score"),
+    Unfit("조건 하나가 fan-out 관계 둘에 걸림", matching(REVIEW_TO_SHIPPING, ">", 3), "판정할 행이 정해지지 않는다"),
+    Unfit("조건 한쪽의 fan-out을 지표가 이미 지남", {
+        **matching(REVIEW_TO_SHIPPING, ">", 3), "metrics": [{"id": "product_amount"}]}, "판정할 행이 정해지지 않는다"),
+    Unfit("조건 한쪽의 fan-out을 결과 차원이 이미 지남", {
+        **matching(REVIEW_TO_SHIPPING, ">", 3), "dimensions": SELLER_STATES}, "판정할 행이 정해지지 않는다"),
+]
+
+
+@pytest.mark.parametrize("case", UNFIT, ids=lambda case: case.label)
+def test_ir_that_does_not_fit_ontology_is_rejected(case: Unfit) -> None:
+    problems = validate(IR.model_validate(case.ir), ONTOLOGY)
+    assert problems.missing == []
+    assert len(problems.rejected) == 1, problems.rejected
+    assert case.reason in problems.rejected[0]
+
+
+class Fit(NamedTuple):
+    label: str
+    ir: dict[str, Any]
+
+
+FIT = [
+    Fit("빈 값 이름과 같은 수치 차원", matching("review_score", "=", "리뷰 없음")),
+    Fit("이어진 행이 없을 때의 이름", matching("seller_state", "!=", NO_ITEMS)),
+    Fit("참·거짓 차원", matching("late_delivery_status", "in", [True, False])),
+    Fit("자른 시점", matching(PURCHASE_MONTH, ">=", "2018-05-01")),
+    Fit("날짜 차원이 날짜와 같음", matching("estimated_date", "=", "2018-05-01")),
+    Fit("시각 차원과 날짜의 크기 비교", matching("purchase_date", ">=", "2018-05-01")),
+    Fit("하루로 묶은 시각 차원이 날짜와 같음", matching({"id": "purchase_date", "grain": "day"}, "=", "2018-05-01")),
+    Fit("달 중간 날짜와 크기 비교", matching(PURCHASE_MONTH, ">=", "2018-05-15")),
+    Fit("있는 결제 수단", matching("payment_type", "!=", "boleto")),
+    Fit("수치 차원의 구간", {"metrics": PAYMENTS, "dimensions": [{"id": "payment_installments", "bins": [2, 6]}]}),
+    Fit("중복 없이 세는 지표는 fan-out 차원으로도 나눔", {"metrics": ORDERS, "dimensions": SELLER_STATES}),
+]
+
+
+@pytest.mark.parametrize("case", FIT, ids=lambda case: case.label)
+def test_ir_that_fits_ontology_passes(case: Fit) -> None:
+    assert validate(IR.model_validate(case.ir), ONTOLOGY) == Problems([], [])
+
+
+def test_missing_ids_stop_other_checks() -> None:
+    ir = IR.model_validate(matching("no_such_dimension", ">", "x"))
+    assert validate(ir, ONTOLOGY) == Problems([("dimension", "no_such_dimension")], [])
+
+
+def test_parameter_problems_stop_join_check() -> None:
+    problems = validate(result_metric("repeat_rate_within", {}), ONTOLOGY)
+    assert problems == Problems([], ["repeat_rate_within: 파라미터 days의 값이 없다"])

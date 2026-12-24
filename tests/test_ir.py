@@ -210,6 +210,16 @@ class Invalid(NamedTuple):
 
 
 INVALID = {
+    "개체별 지표 조건의 값이 문자열이다": Invalid(
+        "Input should be a valid integer", {"metrics": METRIC, "filters": [HAS_ITEM | {"value": "2"}]}),
+    "개체별 지표 조건의 값이 참이다": Invalid(
+        "Input should be a valid integer", {"metrics": METRIC, "filters": [HAS_ITEM | {"value": True}]}),
+    "having의 값이 문자열이다": Invalid(
+        "Input should be a valid integer",
+        {"metrics": METRIC, "dimensions": [STATE], "having": [{"metric": "order_count", "op": ">", "value": "2"}]}),
+    "지표 열 조건의 값이 문자열이다": Invalid(
+        "Input should be a valid integer",
+        {"metrics": METRIC, "dimensions": [STATE], "having": [{"column": "order_count", "op": ">", "value": "2"}]}),
     "지표가 없다": Invalid("metrics\n  List should have at least 1 item after validation, not 0", {"metrics": []}),
     "모르는 필드": Invalid(
         "group_by\n  Extra inputs are not permitted",
@@ -331,7 +341,7 @@ INVALID = {
         "metrics": [{"id": "order_count", "calc": [{"type": "share", "within": ["customer_state"]}]}],
         "dimensions": [STATE]}),
     "차원 없이 share": Invalid(
-        "share.within에는 IR의 차원 가운데 일부만 적는다",
+        "share는 결과를 차원으로 나눌 때만 쓴다",
         {"metrics": [{"id": "order_count", "calc": [{"type": "share"}]}]}),
     "running_total.along이 모르는 이름": Invalid(
         "running_total.along 'purchase_date'가 IR의 차원이 아니다",
