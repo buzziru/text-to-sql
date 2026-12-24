@@ -137,33 +137,149 @@ def count(con: duckdb.DuckDBPyConnection, sql: str) -> int:
     return con.sql(sql).fetchall()[0][0]
 
 
-class UnlinkedCase(NamedTuple):
-    op: str
-    value: str | list[str]
-    expected: str
+class EmptyCase(NamedTuple):
+    """`match`와 `misread`는 주문에 상품을 `LEFT JOIN`한 행 `i`와 `p`에 거는 조건이고, `{v}`는 차원의 컬럼이다."""
+
+    dimension: str
+    values: list[str | int]
+    match: str
+    misread: str
 
 
-NO_ITEMS = "NOT EXISTS (SELECT 1 FROM silver.order_items i WHERE i.order_id = o.order_id)"
-HAS_TOYS = (
-    "EXISTS (SELECT 1 FROM silver.order_items i JOIN gold.dim_products p ON p.product_id = i.product_id "
-    "WHERE i.order_id = o.order_id AND p.product_category_name_english = 'toys')"
+ORDER_ITEMS = (
+    "silver.orders o LEFT JOIN silver.order_items i ON i.order_id = o.order_id "
+    "LEFT JOIN gold.dim_products p ON p.product_id = i.product_id"
 )
-UNLINKED_CASES = [
-    UnlinkedCase("=", "상품 없는 주문", NO_ITEMS),
-    UnlinkedCase("!=", "상품 없는 주문", f"NOT {NO_ITEMS}"),
-    UnlinkedCase("in", ["상품 없는 주문", "toys"], f"({NO_ITEMS} OR {HAS_TOYS})"),
+COLUMNS = {"product_category": "p.product_category_name_english", "product_weight": "p.product_weight_g"}
+NO_ITEM = "i.order_id IS NULL"
+EMPTY = "(i.order_id IS NOT NULL AND {v} IS NULL)"
+EMPTY_CASES = [
+    case
+    for dimension, own, value, equals in [
+        ("product_category", "카테고리 없음", "toys", "COALESCE({v} = 'toys', FALSE)"),
+        ("product_weight", "무게 기록 없음", 500, "COALESCE({v} = 500, FALSE)"),
+    ]
+    for case in [
+        EmptyCase(dimension, [value], equals, f"({equals} OR {EMPTY})"),
+        EmptyCase(dimension, ["상품 없는 주문"], NO_ITEM, "{v} IS NULL"),
+        EmptyCase(dimension, [own], EMPTY, "{v} IS NULL"),
+        EmptyCase(dimension, [value, "상품 없는 주문"], f"({equals} OR {NO_ITEM})", f"({equals} OR {{v}} IS NULL)"),
+        EmptyCase(dimension, [value, own], f"({equals} OR {EMPTY})", f"({equals} OR {{v}} IS NULL)"),
+        EmptyCase(dimension, ["상품 없는 주문", own], "{v} IS NULL", NO_ITEM),
+    ]
 ]
 
 
-@pytest.mark.parametrize("case", UNLINKED_CASES, ids=[case.op for case in UNLINKED_CASES])
-def test_filter_on_the_unlinked_name_matches_rows_without_links(
-    case: UnlinkedCase, con: duckdb.DuckDBPyConnection
+@pytest.mark.parametrize("negate", [False, True], ids=["in", "not_in"])
+@pytest.mark.parametrize("case", EMPTY_CASES, ids=[f"{c.dimension}-{c.values}" for c in EMPTY_CASES])
+def test_empty_values_match_only_their_own_name(
+    case: EmptyCase, negate: bool, con: duckdb.DuckDBPyConnection
 ) -> None:
-    condition = {"kind": "dimension", "dimension": {"id": "product_category"}, "op": case.op, "value": case.value}
-    ((counted,),) = run({"metrics": [{"id": "order_count", "orders": "all"}], "filters": [condition]}, con)[1]
-    expected = count(con, f"SELECT COUNT(*) FROM silver.orders o WHERE {case.expected}")
-    assert 0 < expected < count(con, "SELECT COUNT(*) FROM silver.orders")
+    single = len(case.values) == 1
+    op = ("!=" if negate else "=") if single else ("not_in" if negate else "in")
+    condition = {
+        "kind": "dimension", "dimension": {"id": case.dimension},
+        "op": op, "value": case.values[0] if single else case.values,
+    }
+    raw = {"metrics": [{"id": "order_count", "orders": "all"}], "filters": [condition]}
+
+    def orders(row: str) -> int:
+        matched = f"SELECT o.order_id FROM {ORDER_ITEMS} WHERE {row.format(v=COLUMNS[case.dimension])}"
+        return count(con, f"SELECT COUNT(*) FROM silver.orders WHERE order_id {'NOT ' * negate}IN ({matched})")
+
+    def orders_by_category(row: str) -> set[tuple[Any, ...]]:
+        test = row.format(v=COLUMNS[case.dimension])
+        named = f"COALESCE({COLUMNS['product_category']}, '카테고리 없음')"
+        name = f"CASE WHEN {NO_ITEM} THEN '상품 없는 주문' ELSE {named} END"
+        return set(con.sql(
+            f"SELECT {name}, COUNT(DISTINCT o.order_id) FROM {ORDER_ITEMS} WHERE {'NOT ' * negate}({test}) GROUP BY 1"
+        ).fetchall())
+
+    ((counted,),) = run(raw, con)[1]
+    assert 0 < orders(case.match) < count(con, "SELECT COUNT(*) FROM silver.orders")
+    assert orders(case.match) != orders(case.misread)
+    assert counted == orders(case.match)
+
+    rows = set(run({**raw, "dimensions": [{"id": "product_category"}]}, con)[1])
+    assert orders_by_category(case.match) != orders_by_category(case.misread)
+    assert rows == orders_by_category(case.match)
+
+
+def test_order_without_items_meets_a_negated_filter_on_the_same_row(con: duckdb.DuckDBPyConnection) -> None:
+    toys_or_none = {
+        "kind": "dimension", "dimension": {"id": "product_category"}, "op": "in", "value": ["toys", "상품 없는 주문"]
+    }
+    not_half_kilo = {"kind": "dimension", "dimension": {"id": "product_weight"}, "op": "!=", "value": 500}
+    raw = {"metrics": [{"id": "order_count", "orders": "all"}], "filters": [toys_or_none, not_half_kilo]}
+    ((counted,),) = run(raw, con)[1]
+    orders = f"SELECT COUNT(DISTINCT o.order_id) FROM {ORDER_ITEMS} WHERE "
+    toys = "p.product_category_name_english = 'toys' AND p.product_weight_g IS DISTINCT FROM 500"
+    assert count(con, f"{orders}{NO_ITEM} OR ({toys})") != count(con, orders + toys)
+    assert counted == count(con, f"{orders}{NO_ITEM} OR ({toys})")
+
+
+class StatusCase(NamedTuple):
+    dimension: str
+    op: str
+    value: str | bool
+    match: str
+    misread: str
+
+
+LATE = "CAST(delivered_at AS DATE) > estimated_delivery_date"
+STATUS_CASES = [
+    StatusCase("late_delivery_status", "!=", True, f"({LATE}) IS NOT TRUE", f"NOT ({LATE})"),
+    StatusCase("late_delivery_status", "=", "배송일 미기록", "delivered_at IS NULL", f"NOT ({LATE})"),
+    StatusCase("delivered_date", "!=", "수령 기록 없음", "delivered_at IS NOT NULL", "TRUE"),
+]
+
+
+@pytest.mark.parametrize("case", STATUS_CASES, ids=[f"{c.dimension}-{c.op}-{c.value}" for c in STATUS_CASES])
+def test_empty_flags_and_dates_match_their_name(case: StatusCase, con: duckdb.DuckDBPyConnection) -> None:
+    condition = {"kind": "dimension", "dimension": {"id": case.dimension}, "op": case.op, "value": case.value}
+    ((counted,),) = run({"metrics": [{"id": "order_count"}], "filters": [condition]}, con)[1]
+    delivered = "SELECT COUNT(*) FROM gold.fact_orders WHERE order_status = 'delivered' AND "
+    assert count(con, delivered + case.match) != count(con, delivered + case.misread)
+    assert counted == count(con, delivered + case.match) > 0
+
+
+def test_product_with_an_unjudged_order_is_not_free_of_late_ones(con: duckdb.DuckDBPyConnection) -> None:
+    never_late = {"kind": "segment", "rule": "late_delivery", "negate": True}
+    ((counted,),) = run({"metrics": [{"id": "product_count"}], "filters": [never_late]}, con)[1]
+    products = (
+        "SELECT COUNT(*) FROM gold.dim_products p WHERE NOT EXISTS (SELECT 1 FROM silver.order_items i "
+        "JOIN gold.fact_orders o ON o.order_id = i.order_id "
+        "WHERE i.product_id = p.product_id AND o.order_status = 'delivered' AND ({}) IS {})"
+    )
+    expected = count(con, products.format(LATE, "NOT FALSE"))
+    assert expected != count(con, products.format(LATE, "TRUE"))
     assert counted == expected
+
+
+def test_elapsed_weeks_count_full_seven_days(con: duckdb.DuckDBPyConnection) -> None:
+    weeks = {"elapsed": {"start": "purchase_date", "end": "delivered_date", "unit": "week"}, "name": "weeks"}
+    one_or_two = {"kind": "dimension", "dimension": weeks, "op": "between", "value": [1, 2]}
+    raw = {"metrics": [{"id": "order_count"}], "dimensions": [weeks], "filters": [one_or_two]}
+    days = "DATE_DIFF('day', CAST(purchased_at AS DATE), CAST(delivered_at AS DATE))"
+    delivered = "FROM gold.fact_orders WHERE order_status = 'delivered' AND"
+    full = con.sql(f"SELECT {days} // 7, COUNT(*) {delivered} {days} BETWEEN 7 AND 20 GROUP BY 1").fetchall()
+    calendar = "DATE_DIFF('day', DATE_TRUNC('week', purchased_at), DATE_TRUNC('week', delivered_at)) // 7"
+    crossed = con.sql(f"SELECT {calendar}, COUNT(*) {delivered} {calendar} BETWEEN 1 AND 2 GROUP BY 1").fetchall()
+    assert set(full) != set(crossed)
+    assert set(run(raw, con)[1]) == set(full)
+
+
+def test_empty_name_comes_from_the_joins_of_the_metric(con: duckdb.DuckDBPyConnection) -> None:
+    by_price = [{"id": "item_price"}]
+    orders = {"id": "order_count", "orders": "all"}
+    of_orders, rows = run({"metrics": [orders], "dimensions": by_price}, con)
+    assert None in dict(rows)
+    assert of_orders.null_labels == {"item_price": "상품 없는 주문"}
+    of_items, rows = run({"metrics": [{"id": "order_item_count"}], "dimensions": by_price}, con)
+    assert None not in dict(rows)
+    assert of_items.null_labels == {}
+    of_both, _ = run({"metrics": [{"id": "order_item_count"}, orders], "dimensions": by_price}, con)
+    assert of_both.null_labels == {"item_price": "상품 없는 주문"}
 
 
 def test_top_n_per_city_ranks_within_city_and_state(con: duckdb.DuckDBPyConnection) -> None:
@@ -204,22 +320,3 @@ def test_is_null_reads_the_value_before_naming_empty_ones(con: duckdb.DuckDBPyCo
     ((counted,),) = run({"metrics": [{"id": "order_count"}], "filters": [empty]}, con)[1]
     delivered = "SELECT COUNT(*) FROM gold.fact_orders WHERE order_status = 'delivered'"
     assert counted == count(con, f"{delivered} AND delivered_at IS NULL") > 0
-
-
-def test_empty_number_is_a_value_that_differs_from_any_number(con: duckdb.DuckDBPyConnection) -> None:
-    not_half_kilo = {"kind": "dimension", "dimension": {"id": "product_weight"}, "op": "!=", "value": 500}
-    ((counted,),) = run({"metrics": [{"id": "order_count"}], "filters": [not_half_kilo]}, con)[1]
-    delivered = "SELECT COUNT(*) FROM silver.orders o WHERE o.order_status = 'delivered' AND NOT EXISTS "
-    item = (
-        "(SELECT 1 FROM silver.order_items i JOIN gold.dim_products p ON p.product_id = i.product_id "
-        "WHERE i.order_id = o.order_id AND {})"
-    )
-    expected = count(con, delivered + item.format("p.product_weight_g = 500"))
-    assert expected != count(con, delivered + item.format("(p.product_weight_g = 500 OR p.product_weight_g IS NULL)"))
-    assert counted == expected
-
-
-def test_unlinked_name_on_a_number_leaves_out_empty_values(con: duckdb.DuckDBPyConnection) -> None:
-    no_items = {"kind": "dimension", "dimension": {"id": "product_weight"}, "op": "=", "value": "상품 없는 주문"}
-    ((counted,),) = run({"metrics": [{"id": "order_count", "orders": "all"}], "filters": [no_items]}, con)[1]
-    assert counted == count(con, f"SELECT COUNT(*) FROM silver.orders o WHERE {NO_ITEMS}")

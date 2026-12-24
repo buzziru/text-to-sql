@@ -113,8 +113,7 @@ def compile_ir(ir: IR, ontology: Ontology) -> Compiled:
         query = query.limit(ir.limit.n)
     if ordered:
         query = query.order_by(*ordered)
-    shown = with_grouped(ir.dimensions, ontology)
-    return Compiled(query, [*names, *metrics], len(names), _null_labels(shown, ontology))
+    return Compiled(query, [*names, *metrics], len(names), _null_labels(aggregates, ontology))
 
 
 def _output(name: str, table: str | None = None) -> exp.Column:
@@ -250,15 +249,19 @@ class _Scope:
         return exp.to_table(node.table).as_(self._aliases[node])
 
 
+def _plan(use: MetricUse, ontology: Ontology) -> JoinPlan:
+    plan = plan_joins(use.metric, use.dimensions, use.filters, ontology, use.per, use.params, use.orders)
+    if not isinstance(plan, JoinPlan):
+        raise ValueError(f"조인 계획을 세우지 못했다: {plan}")
+    return plan
+
+
 def _aggregate(use: MetricUse, ontology: Ontology, entity_of: "_Scope | None" = None) -> exp.Select:
     """비율이 아닌 지표나 차원값의 집계 하나를 차원으로 나눠 집계한다. 결과 열은 차원, 값 순서다.
 
     `entity_of`가 있으면 그 질의의 행이 가리키는 `use.per` 개체 하나의 값을 낸다.
     """
-    plan = plan_joins(use.metric, use.dimensions, use.filters, ontology, use.per, use.params, use.orders)
-    if not isinstance(plan, JoinPlan):
-        raise ValueError(f"조인 계획을 세우지 못했다: {plan}")
-
+    plan = _plan(use, ontology)
     scope = _Scope(plan.base, plan.joins, entity_of)
     names = [ref.ref for ref in use.dimensions]
     dimensions = [_shown(ref, scope, ontology).as_(ref.ref, quoted=True) for ref in use.dimensions]
@@ -378,15 +381,19 @@ def _named_in_sql(ref: DimensionRef, ontology: Ontology) -> bool:
     return bool(ref.bins) or (ref.id is not None and isinstance(ontology.dimensions[ref.id], CategoryDimension))
 
 
-def _null_labels(dimensions: list[Dimension], ontology: Ontology) -> dict[str, str]:
-    """결과에서 NULL로 남는 차원 열과, 그 빈 값을 보일 때 쓸 이름. 차원의 이름이 없으면 관계의 이름을 쓴다."""
+def _null_labels(aggregates: list[MetricUse], ontology: Ontology) -> dict[str, str]:
+    """결과에서 NULL로 남는 차원 열과, 그 빈 값을 보일 때 쓸 이름. 차원의 이름이 없으면 조인한 관계의 이름을 쓴다."""
     found: dict[str, str] = {}
-    for ref in dimensions:
-        if not isinstance(ref, DimensionRef) or ref.id is None or _named_in_sql(ref, ontology):
-            continue
-        own = ontology.dimensions[ref.id].null_label
-        if labels := [own] if own else sorted(ontology.null_labels(ref.id)):
-            found[ref.ref] = labels[0]
+    for use in aggregates:
+        plan = _plan(use, ontology)
+        scope = _Scope(plan.base, plan.joins)
+        for ref in use.dimensions:
+            if not isinstance(ref, DimensionRef) or ref.id is None or _named_in_sql(ref, ontology):
+                continue
+            own = ontology.dimensions[ref.id].null_label
+            unlinked = [label for _, label in scope.unlinked(_dimension_node(ref.id, ontology), ontology)]
+            for label in [own] if own else unlinked:
+                found.setdefault(ref.ref, label)
     return found
 
 
@@ -397,35 +404,40 @@ def bin_labels(bins: list[float]) -> list[str]:
     return [f"{edges[0]} 미만", *between, f"{edges[-1]} 이상"]
 
 
+def _empty_states(ref: DimensionRef, scope: _Scope, ontology: Ontology) -> list[tuple[exp.Expr, str]]:
+    """차원값이 비는 까닭마다 그 판정과 이름. 한 행은 하나에만 들고, 판정은 NULL을 내지 않는다."""
+    if ref.id is None:
+        return []
+    unlinked = scope.unlinked(_dimension_node(ref.id, ontology), ontology)
+    own = ontology.dimensions[ref.id].null_label
+    if own is None:
+        return unlinked
+    linked = [exp.not_(missing) for missing, _ in unlinked]
+    return [*unlinked, (exp.and_(_value(ref, scope, ontology).is_(exp.null()), *linked), own)]
+
+
 def _shown(ref: Dimension, scope: _Scope, ontology: Ontology) -> exp.Expr:
     """결과에 보이는 차원값. 참·거짓은 라벨로, 빈 값은 `null_label`로 바꾼다."""
     value = _value(ref, scope, ontology)
     if not isinstance(ref, DimensionRef):
         return value
+    ifs: list[exp.If] = []
     if ref.bins:
         labels = [exp.Literal.string(label) for label in bin_labels(ref.bins)]
         below = zip(ref.bins, labels[:-1], strict=True)
         ifs = [exp.If(this=value < exp.convert(edge), true=label) for edge, label in below]
-        value = exp.Case(ifs=[*ifs, exp.If(this=value >= exp.convert(ref.bins[-1]), true=labels[-1])])
-    if ref.id is None:
-        return value
-    dimension = ontology.dimensions[ref.id]
-    unlinked = scope.unlinked(_dimension_node(ref.id, ontology), ontology)
+        ifs.append(exp.If(this=value >= exp.convert(ref.bins[-1]), true=labels[-1]))
+    dimension = ontology.dimensions[ref.id] if ref.id is not None else None
     if isinstance(dimension, CategoryDimension) and dimension.labels:
-        value = exp.Case(ifs=[
+        ifs = [
             exp.If(this=value, true=exp.Literal.string(dimension.labels[True])),
             exp.If(this=exp.not_(value), true=exp.Literal.string(dimension.labels[False])),
-        ])
-    if not dimension.null_label and not unlinked:
-        return value
-    if not _named_in_sql(ref, ontology):
-        return value
-    if dimension.null_label:
-        value = exp.Coalesce(this=value, expressions=[exp.Literal.string(dimension.null_label)])
-    if unlinked:
-        ifs = [exp.If(this=missing, true=exp.Literal.string(label)) for missing, label in unlinked]
-        value = exp.Case(ifs=ifs, default=value)
-    return value
+        ]
+    default = None if ifs else value
+    if _named_in_sql(ref, ontology):
+        states = _empty_states(ref, scope, ontology)
+        ifs = [*(exp.If(this=empty, true=exp.Literal.string(label)) for empty, label in states), *ifs]
+    return exp.Case(ifs=ifs, default=default) if ifs else value
 
 
 def _condition(condition: Filter, scope: _Scope, ontology: Ontology, lenient: bool = False) -> exp.Expr:
@@ -461,37 +473,26 @@ def _date(day: date) -> exp.Expr:
 
 
 def _dimension_condition(condition: DimensionFilter, scope: _Scope, ontology: Ontology) -> exp.Expr:
-    ref, op = condition.dimension, condition.op
-    values = _listed(condition.value)
+    value, op = _value(condition.dimension, scope, ontology), condition.op
+    if op is Op.IS_NULL:
+        return value.is_(exp.null())
+    if op is Op.IS_NOT_NULL:
+        return exp.not_(value.is_(exp.null()))
     if not op.is_matching:
-        value = _value(ref, scope, ontology)
-        if op is Op.IS_NULL:
-            return value.is_(exp.null())
-        if op is Op.IS_NOT_NULL:
-            return exp.not_(value.is_(exp.null()))
-        return _compare(value, op, values)
+        return _compare(value, op, _listed(condition.value))
+    test = _matches(condition.dimension, _listed(condition.value), scope, ontology)
+    return exp.not_(exp.paren(test)) if op.is_negative else test
 
-    negative = op in (Op.NE, Op.NOT_IN)
-    dimension = ontology.dimensions[ref.id] if ref.id is not None else None
-    if isinstance(dimension, CategoryDimension):
-        labels = dimension.labels or {}
-        wanted = [labels[value] if isinstance(value, bool) else value for value in values]
-        test = _shown(ref, scope, ontology).isin(*(exp.convert(value) for value in wanted))
-        return exp.not_(test) if negative else test
-    value = _value(ref, scope, ontology)
-    own = dimension.null_label if dimension is not None else None
-    unlinked = scope.unlinked(_dimension_node(ref.id, ontology), ontology) if ref.id is not None else []
+
+def _matches(ref: DimensionRef, wanted: list[Scalar], scope: _Scope, ontology: Ontology) -> exp.Expr:
+    """차원값이나 빈 값의 이름이 `wanted`에 있는지. 빈 값의 이름이 없는 차원만 값이 비면 NULL을 낸다."""
     names = ontology.null_labels(ref.id) if ref.id is not None else set()
-    listed = [item for item in values if item not in names]
-    tests: list[exp.Expr] = [value.isin(*(exp.convert(item) for item in listed))] if listed else []
-    if own in values:
-        linked = [exp.not_(exp.paren(missing)) for missing, _ in unlinked]
-        tests.append(exp.and_(value.is_(exp.null()), *linked))
-    tests += [missing for missing, label in unlinked if label in values]
-    test = exp.or_(*tests) if tests else exp.false()
-    if names and len(listed) == len(values):
-        test = exp.and_(exp.not_(value.is_(exp.null())), test)
-    return exp.not_(exp.paren(test)) if negative else test
+    tests = [empty for empty, label in _empty_states(ref, scope, ontology) if label in wanted]
+    if listed := [exp.convert(item) for item in wanted if item not in names]:
+        value = _value(ref, scope, ontology)
+        same = value.isin(*listed)
+        tests.append(exp.and_(exp.not_(value.is_(exp.null())), same) if names else same)
+    return exp.or_(*tests) if tests else exp.false()
 
 
 def _exists(item: ExistsFilter, outer: _Scope, ontology: Ontology, lenient: bool = False) -> exp.Expr:
@@ -511,15 +512,16 @@ def _exists(item: ExistsFilter, outer: _Scope, ontology: Ontology, lenient: bool
 
 
 def _accepts_unlinked(item: ExistsFilter, ontology: Ontology) -> bool:
-    """이어진 행이 하나도 없는 것도 조건에 맞는지 본다. 모든 조건이 그 관계의 `null_label`을 값으로 받을 때다."""
+    """이어진 행이 하나도 없는 것도 조건에 맞는지 본다. 그때의 차원값인 관계의 `null_label`을 모든 조건이 받을 때다."""
     first = item.joins[0]
     relationship = ontology.relationships[first.relationship] if first.relationship else None
     if relationship is None or relationship.null_label is None or relationship.target != first.right.concept:
         return False
     return not item.exists_filters and all(
         isinstance(condition, DimensionFilter)
-        and condition.op in (Op.EQ, Op.IN)
-        and relationship.null_label in _listed(condition.value)
+        and condition.dimension.id is not None
+        and condition.op.is_matching
+        and (relationship.null_label in _listed(condition.value)) != condition.op.is_negative
         for condition in item.filters
     )
 
