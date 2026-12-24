@@ -1,7 +1,7 @@
 # 온톨로지 YAML 규약
 
 - 키와 형식의 정본은 `src/text_to_sql/ontology.py`의 모델이다. 모델에 없는 키, 빠진 필수 키, 값이 빈 키, 없는 `id`를 가리키는 참조가 있으면 `load_ontology`가 실패한다. 테이블과 컬럼이 DB에 있는지는 테스트가 본다. 새 키는 모델에 먼저 더한다. 이 문서에는 키의 뜻과 쓰는 규칙만 적는다.
-- 원천은 `source.table`(`<스키마>.<테이블>`)과 `source.column`으로 적는다. 개념의 속성은 식별자를 포함해, 그 개념을 한 행에 하나씩 담은 gold 테이블(차원 테이블이나 팩트)에 있으면 그것을 원천으로 둔다. 거기에 없으면 silver를 원천으로 둔다. 지표는 `grain`이 주문이면 `gold.fact_orders`, 상품 항목이면 `gold.fact_order_items`, 결제면 `gold.fact_payments`, 리뷰면 `gold.fact_reviews`, 고객이면 `gold.dim_customers`를 원천으로 둔다. 팩트에는 모든 상태의 주문이, `gold.dim_customers`에는 모든 고객이 들어 있고 고객의 구매 속성은 배송 완료 주문으로만 계산한다. gold에 값을 더하는 기준은 `sql/CLAUDE.md`를 따른다.
+- 원천은 `source.table`(`<스키마>.<테이블>`)과 `source.column`으로 적는다. 개념의 속성은 식별자를 포함해, 그 개념을 한 행에 하나씩 담은 gold 테이블(차원 테이블이나 팩트)에 있으면 그것을 원천으로 둔다. 거기에 없으면 silver를 원천으로 둔다. 지표는 `grain`이 주문이면 `gold.fact_orders`, 상품 항목이면 `gold.fact_order_items`, 결제면 `gold.fact_payments`, 리뷰면 `gold.fact_reviews`, 고객이면 `gold.dim_customers`를 원천으로 둔다. 팩트는 주문 상태로 행을 거르지 않는다. `gold.dim_customers`에는 모든 고객이 들어 있고, 고객의 구매 속성은 배송 완료 주문으로만 계산한다. gold에 값을 더하는 기준은 `sql/CLAUDE.md`를 따른다.
 - 설명과 별칭은 한국어로 쓴다.
 - 별칭은 그 항목의 값 하나를 가리킨다. 시간 차원의 별칭이 grain을 정하는 말(첫 구매월, 주문일)이면 문자열 대신 `{text: <별칭>, grain: <grain>}`으로 적어 그 grain을 함께 둔다. 지표의 별칭이 파라미터 값을 정하는 말(분기 내 재구매율)이면 `{text: <별칭>, params: {<파라미터>: <값>}}`으로 적는다. 둘 다 정하지 않는 말(구매 시점, N일 내 재구매율)은 문자열로 둔다.
 - 다른 개념의 같은 종류 항목과 겹칠 수 있는 말은 주체나 대상을 붙여 쓴다(`고객 도시`, `리뷰 점수`).
