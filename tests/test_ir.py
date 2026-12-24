@@ -181,6 +181,8 @@ class Invalid(NamedTuple):
 
 PAIR = {"pair": "product_category", "name": "category"}
 INVALID = {
+    "판매자 주의 짝": Invalid("'product_category', 'product' or 'seller'", {
+        "metrics": [{"id": "order_count"}], "dimensions": [{"pair": "seller_state", "name": "state"}]}),
     "짝이 둘": Invalid("짝으로 나누는 차원은 하나만", {
         "metrics": [{"id": "order_count"}], "dimensions": [PAIR, {"pair": "seller", "name": "seller"}]}),
     "짝의 둘째 열과 이름이 같은 지표": Invalid("짝의 둘째 열 이름", {

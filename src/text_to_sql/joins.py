@@ -359,14 +359,6 @@ def comes_from_items(node: Node, ontology: Ontology) -> bool:
     return any(step.target == _ITEM for step in ontology.graph.path(_order_concept(ontology), node.concept))
 
 
-def is_one_per_item(dimension: str, ontology: Ontology) -> bool:
-    """상품 항목마다 값이 하나로 정해지고, 주문에는 여럿일 수 있는 차원인지 본다."""
-    return all(
-        comes_from_items(node, ontology) and not ontology.graph.fan_outs(_ITEM, node.concept)
-        for node in _source_nodes(dimension, ontology)
-    )
-
-
 def _identity_node(concept: str, ontology: Ontology) -> Node:
     return Node(concept, ontology.concepts[concept].identity_table)
 

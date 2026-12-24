@@ -472,16 +472,16 @@ class EntityDimension(Counted):
 class PairDimension(_Model):
     """한 주문에 함께 든 서로 다른 값 둘의 짝으로 결과를 나누는 차원.
 
-    `pair`는 카테고리, 상품, 판매자처럼 상품 항목마다 하나로 정해지는 차원의 id다. 가장 자주 함께 팔린 두
-    카테고리는 pair product_category, metric order_count다. 결과 열은 `name`과 `<name>_2`이고, 글자순으로 앞선 값이
-    `name`에 온다. 순서만 다른 짝은 하나로 보고, 값이 없는 상품은 짝에서 뺀다. 짝은 그 주문의 모든 상품 항목으로
-    만들며, 한 주문이 여러 짝에 들 수 있다. 짝이 없는 주문은 결과에 들지 않는다.
+    `pair`는 짝을 이룰 차원의 id다. 가장 자주 함께 팔린 두 카테고리는 pair product_category, metric order_count다.
+    결과 열은 `name`과 `<name>_2`이고, 글자순으로 앞선 값이 `name`에 온다. 순서만 다른 짝은 하나로 보고, 값이 없는
+    상품은 짝에서 뺀다. 짝은 그 주문의 모든 상품 항목으로 만들며, 한 주문이 여러 짝에 들 수 있다. 짝이 없는
+    주문은 결과에 들지 않는다.
 
     지표는 `calc`, `each`, `split_by` 없이 쓴다. `totals`, 개체마다 집계하는 차원, 짝에 거는 `having`과 함께 쓰지
     않는다.
     """
 
-    pair: str
+    pair: Literal["product_category", "product", "seller"]
     name: str
 
     @property

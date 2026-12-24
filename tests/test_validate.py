@@ -615,17 +615,12 @@ DIVIDE_BY_DELIVERED = {
     "type": "divide", "metric": "order_count", "split_by": {"purchase_date": "delivered_date"}}
 FIRST_HALF = {"kind": "time_range", "dimension": "purchase_date", "start": "2018-01-01", "end": "2018-07-01"}
 PAIR = {"pair": "product_category", "name": "category"}
-NOT_PAIRED = ["customer_state", "payment_type", "same_state_shipping", "seller_city", "item_price", "purchase_date"]
 UNFIT = [
-    *(
-        Unfit(f"{id_}의 짝", {"metrics": ORDERS, "dimensions": [{"pair": id_, "name": "x"}]}, f"{id_}: 상품 항목마다")
-        for id_ in NOT_PAIRED
-    ),
     *(
         Unfit(f"짝으로 나눈 {metric}", {"metrics": [{"id": metric}], "dimensions": [PAIR]}, reason)
         for metric, reason in [
-            ("product_amount", "product_amount: 짝마다"), ("order_total_amount", "order_total_amount: 짝마다"),
-            ("seller_count", "seller_count: 짝마다"), ("average_order_value", "product_amount: 짝마다"),
+            ("product_amount", "product_amount: 행을"), ("order_total_amount", "order_total_amount: 행을"),
+            ("seller_count", "seller_count: 행을"), ("average_order_value", "product_amount: 행을"),
         ]
     ),
     Unfit("짝과 상품 항목의 차원", {"metrics": ORDERS, "dimensions": [PAIR, {"id": "seller_state"}]},

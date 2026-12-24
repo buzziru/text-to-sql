@@ -496,28 +496,32 @@ def _cut_week_notes(ir: IR, ontology: Ontology) -> list[str]:
         ]
         for time_id in dict.fromkeys([*by_week, *last_weeks]):
             periods = [(date.min, as_of if use.orders == "delivered" else date.max)]
-            rows = [(date.min, date.max)]
+            weeks = days = [(date.min, date.max)]
             may_miss_the_end = False
             for id_, found in conditions:
                 if id_ == time_id and found is not None:
                     periods = _common(periods, found)
                 else:
                     may_miss_the_end = True
-            for ref, found in row_conditions if time_id in by_week else []:
-                if ref.id == time_id and ref.grain is Grain.WEEK and found is not None:
-                    rows = _common(rows, found)
-                else:
+            for ref, found in row_conditions:
+                if ref not in use.dimensions:
+                    continue
+                if ref.id != time_id or found is None:
                     may_miss_the_end = True
+                elif ref.grain is Grain.WEEK:
+                    weeks = _common(weeks, found)
+                else:
+                    days = _common(days, found)
             cuts: list[tuple[date, str]] = []
             for start, end in periods:
                 if start != week_start(start):
-                    cuts.append((week_start(start), f"{start}부터"))
+                    cuts.append((start, f"{start}부터"))
                 if end not in (date.max, week_start(end)) and not (may_miss_the_end and end == as_of):
                     last = end - timedelta(days=1)
-                    cuts.append((week_start(last), f"{last}까지"))
+                    cuts.append((last, f"{last}까지"))
             notes += [
-                f"{week}에 시작하는 주는 {part}의 값이라 한 주가 다 차지 않았다."
-                for week, part in cuts if any(start <= week < end for start, end in rows)
+                f"{week_start(day)}에 시작하는 주는 {part}의 값이라 한 주가 다 차지 않았다."
+                for day, part in cuts if _is_in(week_start(day), weeks) and _is_in(day, days)
             ]
     return list(dict.fromkeys(notes))
 
@@ -540,7 +544,7 @@ def _periods_of(
     ref: DimensionRef, op: Op, value: Scalar | list[Scalar] | None
 ) -> list[_Period] | None:
     """조건이 고르는 기간들. 끝은 포함하지 않고, 맞닿은 기간은 하나로 잇는다. 기간으로 옮기지 못하면 `None`이다."""
-    if ref.id is None or ref.grain is None or ref.grain.is_extracted or value is None or op.is_negative:
+    if ref.id is None or ref.grain is None or ref.grain.is_extracted or value is None:
         return None
     periods = sorted(_period_at(str(item), ref.grain) for item in (value if isinstance(value, list) else [value]))
     match op:
@@ -560,7 +564,14 @@ def _periods_of(
             joined[-1] = (joined[-1][0], end)
         else:
             joined.append((start, end))
+    if op.is_negative:
+        edges = [date.min, *(edge for period in joined for edge in period), date.max]
+        return list(zip(edges[::2], edges[1::2], strict=True))
     return joined
+
+
+def _is_in(day: date, periods: list[_Period]) -> bool:
+    return any(start <= day < end for start, end in periods)
 
 
 def _period_at(moment: str, grain: Grain) -> _Period:

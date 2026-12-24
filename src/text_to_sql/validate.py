@@ -38,7 +38,6 @@ from text_to_sql.joins import (
     dimension_nodes,
     filter_nodes,
     in_one_order,
-    is_one_per_item,
     meet_in_one_row,
     plan_joins,
     releases_orders,
@@ -48,7 +47,6 @@ from text_to_sql.ontology import (
     DELIVERED,
     ORDER_STATUS,
     BaseMetric,
-    CategoryDimension,
     NumberDimension,
     Ontology,
     TimeDimension,
@@ -217,26 +215,17 @@ def _dimension_problems(ir: IR, ontology: Ontology) -> Iterator[str]:
 
 
 def _pair_problems(ir: IR, ontology: Ontology) -> Iterator[str]:
-    """짝을 만들 수 있는 차원인지, 지표와 다른 차원과 조건이 주문마다 정해지는지 본다."""
+    """짝으로 나눌 수 있는 지표인지, 함께 쓴 차원과 조건이 상품 항목의 것이 아닌지 본다."""
     for pair in ir.dimensions:
         if not isinstance(pair, PairDimension):
             continue
-        dimension = ontology.dimensions[pair.pair]
-        if (
-            not isinstance(dimension, CategoryDimension) or dimension.labels or dimension.group_with
-            or not is_one_per_item(pair.pair, ontology)
-        ):
-            yield f"{pair.pair}: 상품 항목마다 하나로 정해지는 이름이나 식별자가 아니라 짝으로 나누지 못한다"
         for use in ir.metric_uses():
             if pair not in use.dimensions or not isinstance(use.metric, str):
                 continue
             for base in ontology.base_metrics(use.metric):
                 grain = Node(base.grain.concept, base.source.table)
-                if (
-                    base.aggregation.counts_every_row or comes_from_items(grain, ontology)
-                    or not in_one_order(grain.concept, ontology)
-                ):
-                    yield f"{base.id}: 짝마다 주문을 모아 집계하는 지표가 아니라 짝으로 나누지 못한다"
+                if base.aggregation.counts_every_row or comes_from_items(grain, ontology):
+                    yield f"{base.id}: 행을 모두 더하거나 상품 항목을 집계하는 지표라 짝으로 나누지 못한다"
             nodes = {ref.ref: dimension_nodes(ref, ontology) for ref in use.dimensions}
             nodes |= {
                 item.model_dump_json(exclude_none=True): filter_nodes(item, ontology) for item in use.filters
