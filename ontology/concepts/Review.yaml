@@ -27,7 +27,7 @@ attributes:
       - 리뷰 ID
     description: 고객 리뷰의 식별자. 여러 주문에 나타날 수 있어 단독으로는 고유하지 않다.
     source:
-      table: silver.order_reviews
+      table: gold.fact_reviews
       column: review_id
     data_type: string
 
@@ -37,7 +37,7 @@ attributes:
       - 주문 ID
     description: 리뷰가 연결된 주문 고유 식별자
     source:
-      table: silver.order_reviews
+      table: gold.fact_reviews
       column: order_id
     data_type: string
 
@@ -47,7 +47,7 @@ attributes:
       - 리뷰 점수
     description: 고객이 주문에 대한 평가로 남긴 점수(1 ~ 5점)
     source:
-      table: silver.order_reviews
+      table: gold.fact_reviews
       column: review_score
     data_type: number
 
@@ -83,7 +83,7 @@ attributes:
     description: >
       고객이 남긴 리뷰가 생성된 일자
     source:
-      table: silver.order_reviews
+      table: gold.fact_reviews
       column: review_created_date
     data_type: date
 
@@ -94,6 +94,6 @@ attributes:
     description: >
       리뷰에 대한 판매자 또는 플랫폼의 답변 일시
     source:
-      table: silver.order_reviews
+      table: gold.fact_reviews
       column: review_answered_at
     data_type: timestamp

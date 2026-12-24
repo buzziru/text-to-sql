@@ -19,6 +19,8 @@
 | [`silver.v_order_quality`](#silverv_order_quality) | 주문(뷰) | `order_id` | `order_id` → orders |
 | [`gold.fact_orders`](#goldfact_orders) | 모든 상태의 주문 | `order_id` | `order_id` → orders |
 | [`gold.fact_order_items`](#goldfact_order_items) | 모든 상태의 주문에 든 상품 | `order_id`, `order_item_id` | `order_id` → fact_orders, `product_id` → dim_products, `seller_id` → dim_sellers |
+| [`gold.fact_payments`](#goldfact_payments) | 모든 상태의 주문에 딸린 결제 한 건 | `order_id`, `payment_sequential` | `order_id` → fact_orders |
+| [`gold.fact_reviews`](#goldfact_reviews) | 모든 상태의 주문에 달린 리뷰 | `review_id`, `order_id` | `order_id` → fact_orders |
 | [`gold.dim_customers`](#golddim_customers) | 모든 고객 | `customer_unique_id` | `customer_unique_id` → fact_orders |
 | [`gold.customer_rfm`](#goldcustomer_rfm) | 2017년 이후 첫 구매한 고객의 RFM 점수와 세그먼트 | `customer_unique_id` | `customer_unique_id` → dim_customers |
 | [`gold.dim_sellers`](#golddim_sellers) | 판매자 | `seller_id` | `seller_id` → fact_order_items |
@@ -228,6 +230,40 @@ NULL은 비교할 값이 없다는 뜻이다. 시각 비교는 한쪽 시각이 
 | `freight_value` | DECIMAL(12,2) | | 배송비 |
 | `distance_km` | DOUBLE | 있음 | 고객과 판매자의 우편번호 대표 좌표 사이 지표면 최단 거리(km). 좌표가 없으면 NULL |
 | `shipped_within_state` | BOOLEAN | | 고객의 배송지 주와 판매자의 주가 같은지 |
+
+### gold.fact_payments
+
+모든 상태의 주문에 딸린 결제가 있다. 배송 완료 주문만 보려면 `order_status = 'delivered'`를 건다.
+
+| 컬럼 | 타입 | NULL | 의미 |
+| --- | --- | --- | --- |
+| `order_id` | VARCHAR | | 주문 식별자 |
+| `payment_sequential` | TINYINT | | 주문 안의 결제 순번 |
+| `order_status` | VARCHAR | | 주문 상태 |
+| `purchased_at` | TIMESTAMP | | 주문한 시각 |
+| `customer_id` | VARCHAR | | 주문마다 새로 만든 고객 식별자 |
+| `customer_unique_id` | VARCHAR | | 실제 고객 식별자 |
+| `customer_state` | VARCHAR | | 배송지 주 |
+| `payment_type` | VARCHAR | | 결제 수단 |
+| `payment_installments` | BIGINT | | 할부 횟수. 1은 일시불 |
+| `payment_value` | DECIMAL(12,2) | | 결제 금액 |
+
+### gold.fact_reviews
+
+모든 상태의 주문에 달린 리뷰가 있다. 배송 완료 주문만 보려면 `order_status = 'delivered'`를 건다. 리뷰 글은 `silver.order_reviews`에만 있다.
+
+| 컬럼 | 타입 | NULL | 의미 |
+| --- | --- | --- | --- |
+| `review_id` | VARCHAR | | 리뷰 식별자. 여러 주문에 나타날 수 있어 단독으로는 고유하지 않다 |
+| `order_id` | VARCHAR | | 주문 식별자 |
+| `order_status` | VARCHAR | | 주문 상태 |
+| `purchased_at` | TIMESTAMP | | 주문한 시각 |
+| `customer_id` | VARCHAR | | 주문마다 새로 만든 고객 식별자 |
+| `customer_unique_id` | VARCHAR | | 실제 고객 식별자 |
+| `customer_state` | VARCHAR | | 배송지 주 |
+| `review_score` | INTEGER | | 평점(1\~5) |
+| `review_created_date` | DATE | | 리뷰가 만들어진 날 |
+| `review_answered_at` | TIMESTAMP | | 리뷰에 답변한 시각 |
 
 ### gold.dim_customers
 

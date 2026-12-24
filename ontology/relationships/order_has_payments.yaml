@@ -17,5 +17,5 @@ mapping:
     table: gold.fact_orders
     column: order_id
   target:
-    table: silver.order_payments
+    table: gold.fact_payments
     column: order_id

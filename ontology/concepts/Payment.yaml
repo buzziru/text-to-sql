@@ -24,7 +24,7 @@ attributes:
       - 주문 ID
     description: 개별 주문 식별자
     source:
-      table: silver.order_payments
+      table: gold.fact_payments
       column: order_id
     data_type: string
 
@@ -34,7 +34,7 @@ attributes:
       - 결제 순번
     description: 주문마다 1번부터 시작하고, 여러 결제 수단으로 분할 결제할 때 그 순서를 나타낸다.
     source:
-      table: silver.order_payments
+      table: gold.fact_payments
       column: payment_sequential
     data_type: number
 
@@ -47,7 +47,7 @@ attributes:
     description: 
       주문 결제에 사용된 결제 방식의 유형
     source:
-      table: silver.order_payments
+      table: gold.fact_payments
       column: payment_type
     data_type: string
     value_domain:
@@ -72,7 +72,7 @@ attributes:
       개별 결제 금액을 나누어 납부하는 할부 횟수.
       1은 일시불 결제를 나타낸다.
     source:
-      table: silver.order_payments
+      table: gold.fact_payments
       column: payment_installments
     data_type: number
 
@@ -85,6 +85,6 @@ attributes:
       개별 결제 레코드에서 처리된 결제 금액.
       금액 단위는 브라질 헤알(BRL)이다.
     source:
-      table: silver.order_payments
+      table: gold.fact_payments
       column: payment_value
     data_type: number
