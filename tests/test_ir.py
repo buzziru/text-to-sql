@@ -217,6 +217,9 @@ INVALID = {
     "조건에 kind가 없다": Invalid(
         "Unable to extract tag using discriminator 'kind'",
         {"metrics": METRIC, "filters": [{"rule": "repeat_customer"}]}),
+    "per에 같은 개체를 두 번 적는다": Invalid(
+        "per에 같은 개체를 두 번 적지 않는다",
+        {"metrics": METRIC, "filters": [HAS_ITEM | {"per": ["order", "order"]}]}),
     "id와 elapsed를 함께 쓴다": Invalid(
         "id와 elapsed 가운데 하나만 쓴다",
         {
