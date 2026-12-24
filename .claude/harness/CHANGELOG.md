@@ -101,3 +101,4 @@
 | 2026-12-24 | 보완 | domain-fact | `ontology/CLAUDE.md` | 쓰지 않기로 한 컬럼과 이유를 `excluded_columns.yaml`에 두게 하고, 지표의 계산에 `hours_between`을 더함 | 온톨로지에 없는 컬럼이 일부러 뺀 것인지 잊은 것인지 알 수 없었음 | tests/test_column_classification.py | 요청: 2026-12-24 |
 | 2026-12-24 | 보완 | quality | `ontology/CLAUDE.md`, `.claude/harness/descriptions.py` | 차원과 지표의 설명이나 별칭을 바꾸면 커밋하기 전에 원천의 설명과 나란히 보게 함 | 원천의 뜻을 되풀이한 설명이 두 작업의 평가에서 나왔음(`.claude/rubrics/code.md#R3`) | tests/test_descriptions.py | 요청: 2026-12-24 |
 | 2026-12-24 | 보완 | quality | `tests/CLAUDE.md` | 검사를 만들거나 고칠 때 정본이 적은 대상을 모두 보는지 대조하게 함 | 대상의 일부만 보는 검사가 네 작업의 평가에서 나왔음(`.claude/rubrics/code.md#R2`) | 장치 없음: 대상은 정본을 읽어야 안다 | 요청: 2026-12-24 |
+| 2026-12-24 | 보완 | workflow | `.claude/skills/question-check/SKILL.md`, `.claude/rules/docs.md`, `.claude/hooks/agent_reads.py` | 질문 점검마다 받은 질문과 판정을 `docs/question_checks/<주제>/`에 모아 git으로 추적하게 함 | 점검한 질문이 추적되지 않는 `_workspace/`에 있어 다음 점검과 IR 확장 때 다시 찾기 어려웠음 | tests/test_agent_reads.py | 요청: 2026-12-24 |
