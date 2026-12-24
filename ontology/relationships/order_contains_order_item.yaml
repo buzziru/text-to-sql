@@ -7,10 +7,12 @@ source: order
 target: order_item
 
 description: >
-  하나의 order는 하나 이상의 order_item을 포함할 수 있다.
+  하나의 order는 order_item이 없거나 하나 이상 있다.
   각각의 order_item은 하나의 order에 속한다.
 
 type: one_to_many
+
+null_label: 상품 없는 주문
 
 mapping:
   source:
