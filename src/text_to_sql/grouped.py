@@ -2,15 +2,23 @@
 
 from collections.abc import Collection
 
-from text_to_sql.ir import Dimension, DimensionRef, Measure
+from text_to_sql.ir import (
+    Dimension,
+    DimensionRef,
+    Measure,
+    PairDimension,
+    SecondOfPair,
+)
 from text_to_sql.ontology import Ontology
 
 
 def with_grouped(dimensions: list[Dimension], ontology: Ontology) -> list[Dimension]:
-    """차원마다 `group_with`의 차원을 바로 뒤에 붙인다."""
+    """차원마다 `group_with`의 차원이나 짝의 둘째 값을 바로 뒤에 붙인다."""
     found: list[Dimension] = []
     for ref in dimensions:
         found.append(ref)
+        if isinstance(ref, PairDimension):
+            found.append(SecondOfPair(pair=ref.pair, name=ref.name))
         found += [DimensionRef(id=id_) for id_ in _attached(ref, dimensions, ontology)]
     return found
 

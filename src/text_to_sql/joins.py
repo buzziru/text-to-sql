@@ -16,6 +16,7 @@ from text_to_sql.ir import (
     Filter,
     MetricFilter,
     OrderScope,
+    PairDimension,
     Per,
     SegmentFilter,
     TimeRangeFilter,
@@ -26,6 +27,7 @@ from text_to_sql.ontology import DELIVERED_RULE, Ontology, RuleRef, Step
 from text_to_sql.values import Aggregation, Op, Params
 
 VALID_ORDER = SegmentFilter(kind="segment", rule=DELIVERED_RULE)
+_ITEM = "order_item"
 _POSITIVE_OPS = {Op.NE: Op.EQ, Op.NOT_IN: Op.IN}
 
 
@@ -264,7 +266,7 @@ def _place_filters(
     for condition in conditions:
         steps = {}
         reached = []
-        for node in _filter_nodes(condition, ontology):
+        for node in filter_nodes(condition, ontology):
             step = scope.next_fan_out(node.concept)
             if step is None:
                 scope.reach(node)
@@ -286,7 +288,7 @@ def _place_filters(
         groups.setdefault(relationship, (step, []))[1].append(condition)
 
     if to_orders & {join.relationship for join in scope.joins} and VALID_ORDER not in row_filters:
-        scope.reach(*_filter_nodes(VALID_ORDER, ontology))
+        scope.reach(*filter_nodes(VALID_ORDER, ontology))
         row_filters.append(VALID_ORDER)
 
     exists_filters = []
@@ -344,6 +346,27 @@ class _Joins:
         self._nodes.add(join.right)
 
 
+def pair_joins(ref: PairDimension, ontology: Ontology) -> tuple[Node, list[Join]]:
+    """상품 항목에서 주문과 짝을 이룰 값까지의 조인."""
+    joins = _Joins(_identity_node(_ITEM, ontology), ontology)
+    for node in (*dimension_nodes(ref, ontology), *_source_nodes(ref.pair, ontology)):
+        joins.reach(node)
+    return joins.base, joins.joins
+
+
+def comes_from_items(node: Node, ontology: Ontology) -> bool:
+    """주문에서 상품 항목을 거쳐야 정해지는 개념인지 본다."""
+    return any(step.target == _ITEM for step in ontology.graph.path(_order_concept(ontology), node.concept))
+
+
+def is_one_per_item(dimension: str, ontology: Ontology) -> bool:
+    """상품 항목마다 값이 하나로 정해지고, 주문에는 여럿일 수 있는 차원인지 본다."""
+    return all(
+        comes_from_items(node, ontology) and not ontology.graph.fan_outs(_ITEM, node.concept)
+        for node in _source_nodes(dimension, ontology)
+    )
+
+
 def _identity_node(concept: str, ontology: Ontology) -> Node:
     return Node(concept, ontology.concepts[concept].identity_table)
 
@@ -362,6 +385,8 @@ def _source_nodes(dimension: str, ontology: Ontology) -> list[Node]:
 def dimension_nodes(ref: Dimension, ontology: Ontology) -> list[Node]:
     if isinstance(ref, EntityDimension):
         return [_identity_node(concept, ontology) for concept in per_concepts(ref.per)]
+    if isinstance(ref, PairDimension):
+        return [_identity_node(_order_concept(ontology), ontology)]
     ids = [ref.id] if ref.elapsed is None else [ref.elapsed.start, ref.elapsed.end]
     return [node for dimension in ids if dimension is not None for node in _source_nodes(dimension, ontology)]
 
@@ -375,7 +400,7 @@ def _without_negation(condition: Filter) -> Filter | None:
     return None
 
 
-def _filter_nodes(condition: Filter, ontology: Ontology) -> list[Node]:
+def filter_nodes(condition: Filter, ontology: Ontology) -> list[Node]:
     match condition:
         case DimensionFilter():
             return dimension_nodes(condition.dimension, ontology)

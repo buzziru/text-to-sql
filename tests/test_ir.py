@@ -179,7 +179,30 @@ class Invalid(NamedTuple):
     ir: Item
 
 
+PAIR = {"pair": "product_category", "name": "category"}
 INVALID = {
+    "짝이 둘": Invalid("짝으로 나누는 차원은 하나만", {
+        "metrics": [{"id": "order_count"}], "dimensions": [PAIR, {"pair": "seller", "name": "seller"}]}),
+    "짝의 둘째 열과 이름이 같은 지표": Invalid("짝의 둘째 열 이름", {
+        "metrics": [{"id": "order_count", "name": "category_2"}], "dimensions": [PAIR]}),
+    "짝의 비중": Invalid("calc, each, split_by", {
+        "metrics": [{"id": "order_count", "calc": [{"type": "share"}]}], "dimensions": [PAIR]}),
+    "짝으로 나눈 월평균": Invalid("calc, each, split_by", {
+        "metrics": [{"id": "order_count", "each": {"id": "purchase_date", "grain": "month", "stat": "avg"}}],
+        "dimensions": [PAIR]}),
+    "지표 하나만 짝으로 나눔": Invalid("calc, each, split_by", {
+        "metrics": [{"id": "order_count", "split_by": {"category": None}}], "dimensions": [PAIR]}),
+    "짝으로 나눈 차원값의 집계": Invalid("calc, each, split_by", {
+        "metrics": [{"aggregate": "avg", "of": {"id": "review_score"}, "per": "order", "name": "score"}],
+        "dimensions": [PAIR]}),
+    "짝의 합계 행": Invalid("totals와 개체별 집계 차원", {
+        "metrics": [{"id": "order_count"}], "dimensions": [PAIR], "totals": "all"}),
+    "짝과 개체별 집계 차원": Invalid("totals와 개체별 집계 차원", {
+        "metrics": [{"id": "order_count"}],
+        "dimensions": [PAIR, {"metric": "seller_count", "per": "order", "name": "sellers"}]}),
+    "짝에 거는 having": Invalid("짝으로 나누는 차원에는 having을", {
+        "metrics": [{"id": "order_count"}], "dimensions": [PAIR],
+        "having": [{"dimension": "category", "op": "=", "value": "toys"}]}),
     "나눌 지표와 뺄 지표의 split_by를 합치면 같은 차원이 두 번 든다": Invalid(
         "내용이 같은 차원이 두 번 있다",
         {

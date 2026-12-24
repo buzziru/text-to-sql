@@ -43,6 +43,7 @@ from text_to_sql.ir import (
     MetricUse,
     Minus,
     MovingAverage,
+    PairDimension,
     PeriodUnit,
     ResultMetric,
     RunningTotal,
@@ -393,6 +394,8 @@ def _overlap_notes(ir: IR, ontology: Ontology) -> list[str]:
         item = ontology.metrics[metric.id]
         if isinstance(item, RatioMetric) or not all(isinstance(calc, (Share, RunningTotal)) for calc in metric.calc):
             continue
+        if item.aggregation.counts_items and any(isinstance(ref, PairDimension) for ref in ir.dimensions):
+            names[_label(item)] = None
         refs = [ref for ref in metric.split(ir.dimensions) if not _is_part_of_counted(ref, item, ontology)]
         nodes = [node for ref in refs for node in dimension_nodes(ref, ontology)]
         if any(ontology.counts_again(item, node.concept) for node in nodes):

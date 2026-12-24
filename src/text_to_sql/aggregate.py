@@ -17,19 +17,32 @@ from text_to_sql.ir import (
     Filter,
     MetricFilter,
     MetricUse,
+    PairDimension,
     Per,
     PeriodUnit,
+    SecondOfPair,
     SegmentFilter,
     TimeRangeFilter,
     ValueAggregate,
     per_concepts,
 )
-from text_to_sql.joins import ExistsFilter, Join, JoinPlan, Node, nearest_column, plan_joins
+from text_to_sql.joins import (
+    ExistsFilter,
+    Join,
+    JoinPlan,
+    Node,
+    dimension_nodes,
+    nearest_column,
+    pair_joins,
+    plan_joins,
+)
 from text_to_sql.ontology import AttributeRef, BaseMetric, CategoryDimension, MetricSource, Ontology, RatioMetric
 from text_to_sql.values import Aggregation, Grain, Op, Params, Scalar
 
 DIALECT = "duckdb"
 VALUE = "__value"
+_SECOND_VALUE = "__second_value"
+_PAIR = "pair"
 _NO_VALUE = "값 없음"
 AS_OF_DATE = "as_of_date"
 
@@ -159,6 +172,10 @@ def aggregate(
         value = _source_value(ontology.base_metrics(use.metric)[0].source, plan.base, scope)
     collect = _AGGREGATES[aggregation]
     entities = [_entity_values(ref, scope, ontology) for ref in use.dimensions if isinstance(ref, EntityDimension)]
+    pairs = [
+        _pairs(ref, scope, ontology) for ref in use.dimensions
+        if isinstance(ref, PairDimension) and not isinstance(ref, SecondOfPair)
+    ]
     conditions = [_condition(condition, scope, ontology) for condition in plan.row_filters]
     conditions += [_exists(item, scope, ontology) for item in plan.exists_filters]
     if entity_of is not None:
@@ -166,6 +183,8 @@ def aggregate(
     rows = scope.rows()
     for values, on in entities:
         rows = rows.join(values, on=on, join_type="left")
+    for values, on in pairs:
+        rows = rows.join(values, on=on, join_type="inner")
     rows = rows.where(*conditions)
 
     if plan.distinct_key is None or aggregation is Aggregation.COUNT_DISTINCT:
@@ -235,6 +254,25 @@ def _entity_values(ref: EntityDimension, scope: _Scope, ontology: Ontology) -> t
         exp.column(name, table=alias, quoted=True).eq(scope.column(*key)) for name, key in zip(ids, keys, strict=True)
     ))
     return query.subquery(exp.to_identifier(alias, quoted=True)), on
+
+
+def _pairs(ref: PairDimension, scope: _Scope, ontology: Ontology) -> tuple[exp.Expr, exp.Expr]:
+    """주문마다 서로 다른 값 둘의 짝을 모은 질의와, 그것을 `scope`의 행에 잇는 조건."""
+    (order,) = dimension_nodes(ref, ontology)
+    keys = _identity(order, ontology)
+    items = _Scope(*pair_joins(ref, ontology))
+    ids = [items.column(order, key).as_(key) for key in keys]
+    value = _raw(ref.pair, items, ontology)
+    values = items.rows().select(*ids, value.as_(VALUE, quoted=True)).where(exp.not_(value.is_(exp.null()))).distinct()
+    first, second = (exp.column(VALUE, table=name, quoted=True) for name in ("a", "b"))
+    same = [exp.column(key, table="a").eq(exp.column(key, table="b")) for key in keys]
+    query = exp.select(
+        *(exp.column(key, table="a") for key in keys),
+        first.as_(VALUE, quoted=True),
+        second.as_(_SECOND_VALUE, quoted=True),
+    ).from_(values.subquery("a")).join(values.copy().subquery("b"), on=exp.and_(*same, first < second))
+    on = exp.and_(*(exp.column(key, table=_PAIR).eq(scope.column(order, key)) for key in keys))
+    return query.subquery(_PAIR), on
 
 
 def _counts_missing_as_zero(ref: EntityDimension, ontology: Ontology) -> bool:
@@ -323,6 +361,8 @@ def _value(ref: Dimension, scope: _Scope, ontology: Ontology) -> exp.Expr:
         if _counts_missing_as_zero(ref, ontology):
             return exp.Coalesce(this=value, expressions=[exp.Literal.number(0)])
         return value
+    if isinstance(ref, PairDimension):
+        return exp.column(_SECOND_VALUE if isinstance(ref, SecondOfPair) else VALUE, table=_PAIR, quoted=True)
     if ref.elapsed is not None:
         start, end = (exp.cast(_raw(id_, scope, ontology), "date") for id_ in (ref.elapsed.start, ref.elapsed.end))
         if ref.elapsed.unit == "month":
@@ -339,7 +379,7 @@ def _value(ref: Dimension, scope: _Scope, ontology: Ontology) -> exp.Expr:
 
 def is_text(ref: Dimension, ontology: Ontology) -> bool:
     """결과 열이 문자열인지 본다. 날짜와 수치는 타입을 지키려고 빈 값을 NULL로 둔다."""
-    if ordered_names(ref):
+    if isinstance(ref, PairDimension) or ordered_names(ref):
         return True
     return isinstance(ref, DimensionRef) and ref.id is not None and isinstance(
         ontology.dimensions[ref.id], CategoryDimension
@@ -362,6 +402,8 @@ def bin_labels(bins: list[float]) -> list[str]:
 
 def ordered_names(ref: Dimension) -> Sequence[str]:
     """글자순이 아니라 정해진 순서로 놓는 차원값의 이름. 구간과 요일이 여기에 든다."""
+    if isinstance(ref, PairDimension):
+        return ()
     if ref.bins:
         return bin_labels(ref.bins)
     return ref.grain.number_names if isinstance(ref, DimensionRef) and ref.grain is not None else ()
@@ -379,7 +421,7 @@ def _empty_states(ref: Dimension, scope: _Scope, ontology: Ontology) -> list[tup
     if isinstance(ref, EntityDimension):
         empty = _value(ref, scope, ontology).is_(exp.null())
         return [] if _counts_missing_as_zero(ref, ontology) else [(empty, _NO_VALUE)]
-    if ref.id is None:
+    if isinstance(ref, PairDimension) or ref.id is None:
         return []
     unlinked = scope.unlinked(_dimension_node(ref.id, ontology), ontology)
     own = ontology.dimensions[ref.id].null_label
@@ -393,7 +435,7 @@ def _shown(ref: Dimension, scope: _Scope, ontology: Ontology, renamed: list[str]
     """결과에 보이는 차원값. 참·거짓은 라벨로, 빈 값은 그 이름으로 바꾼다. `renamed`가 있으면 거기 있는 이름만 쓴다."""
     value = _value(ref, scope, ontology)
     ifs: list[exp.If] = []
-    if ref.bins:
+    if not isinstance(ref, PairDimension) and ref.bins:
         labels = [exp.Literal.string(label) for label in bin_labels(ref.bins)]
         below = zip(ref.bins, labels[:-1], strict=True)
         ifs = [exp.If(this=value < exp.convert(edge), true=label) for edge, label in below]

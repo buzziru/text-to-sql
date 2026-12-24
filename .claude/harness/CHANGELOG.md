@@ -137,3 +137,4 @@
 | 2026-12-25 | 보완 | domain-fact | `ontology/CLAUDE.md` | 결제와 리뷰 지표의 원천을 `gold.fact_payments`와 `gold.fact_reviews`로 정함 | 두 팩트를 만들어 지표가 모두 gold를 읽게 함(사용자 결정) | 장치 없음: 원천을 바꿀 때 평가에서 봄 | 요청: 2026-12-25 |
 | 2026-12-25 | 보완 | domain-fact | `ontology/CLAUDE.md` | 결과에 보이는 차원값의 꼴에 요일과 시간대를 더함 | 정답 SQL의 꼴을 이 문서에 맡기는데 `sql-writer`는 코드의 설명을 읽지 못함(사용자 결정: 요일은 이름, 월요일부터) | tests/test_compiler_results_db.py | 요청: 2026-12-25 |
 | 2026-12-25 | 보완 | domain-fact | `ontology/CLAUDE.md` | 지표의 원천 컬럼 둘을 함께 한 값으로 세는 계산 `pair`를 더함 | 이름이 같은 도시가 여러 주에 있어 도시 이름만으로는 고객 도시 수를 세지 못함 | src/text_to_sql/ontology.py의 모델 검증, tests/test_ontology_models.py | 요청: 2026-12-25 |
+| 2026-12-25 | 보완 | domain-fact | `ontology/CLAUDE.md` | 한 주문에 함께 든 값 둘의 짝이 결과에 놓이는 꼴을 더함 | 정답 SQL의 꼴을 이 문서에 맡기는데 짝의 어느 값이 첫 열인지 적혀 있지 않음(사용자 결정: 짝의 뜻) | tests/test_compiler_results_db.py | 요청: 2026-12-25 |

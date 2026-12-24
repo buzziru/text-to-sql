@@ -20,6 +20,7 @@ from text_to_sql.ir import (
     MetricRef,
     Minus,
     MovingAverage,
+    PairDimension,
     ResultMetric,
     RunningTotal,
     SegmentFilter,
@@ -30,9 +31,14 @@ from text_to_sql.ir import (
 )
 from text_to_sql.joins import (
     VALID_ORDER,
+    Node,
     Rejection,
     SplitCondition,
+    comes_from_items,
+    dimension_nodes,
+    filter_nodes,
     in_one_order,
+    is_one_per_item,
     meet_in_one_row,
     plan_joins,
     releases_orders,
@@ -42,6 +48,7 @@ from text_to_sql.ontology import (
     DELIVERED,
     ORDER_STATUS,
     BaseMetric,
+    CategoryDimension,
     NumberDimension,
     Ontology,
     TimeDimension,
@@ -70,7 +77,7 @@ def validate(ir: IR, ontology: Ontology) -> Problems:
     if missing := missing_ids([ir], ontology):
         return Problems(sorted(missing), [])
     checks = [
-        ir_params_problems, _dimension_problems, ir_value_problems, ir_per_problems, ir_order_problems,
+        ir_params_problems, _dimension_problems, _pair_problems, ir_value_problems, ir_per_problems, ir_order_problems,
         ir_calc_problems,
     ]
     rejected = [problem for check in checks for problem in check(ir, ontology)]
@@ -87,6 +94,8 @@ def referenced_ids(ir: IR) -> set[Reference]:
             refs.update(("concept", concept) for concept in per_concepts(ref.per))
             for inner in ref.filters:
                 condition(inner)
+        elif isinstance(ref, PairDimension):
+            refs.add(("dimension", ref.pair))
         elif ref.id is not None:
             refs.add(("dimension", ref.id))
             if ref.grain is not None:
@@ -168,7 +177,7 @@ def ir_params_problems(ir: IR, ontology: Ontology) -> Iterator[str]:
 
 def _dimension_problems(ir: IR, ontology: Ontology) -> Iterator[str]:
     """시간 차원과 수치 차원에만 쓰는 것을 다른 차원에 썼는지, 조건의 값이 그 차원의 값과 견줄 수 있는지 본다."""
-    dimensions = {dimension.ref: dimension for dimension in ir.dimensions}
+    dimensions = {ref.ref: ref for ref in ir.dimensions if not isinstance(ref, PairDimension)}
     filters = list(ir.all_filters())
     conditions = [
         *((item.dimension, item.op, item.value) for item in filters if isinstance(item, DimensionFilter)),
@@ -207,8 +216,38 @@ def _dimension_problems(ir: IR, ontology: Ontology) -> Iterator[str]:
             yield f"split_by의 '{name}'과 {target}은 늘 함께 나누는 차원(group_with)의 짝이 맞지 않아 바꾸지 못한다"
 
 
+def _pair_problems(ir: IR, ontology: Ontology) -> Iterator[str]:
+    """짝을 만들 수 있는 차원인지, 지표와 다른 차원과 조건이 주문마다 정해지는지 본다."""
+    for pair in ir.dimensions:
+        if not isinstance(pair, PairDimension):
+            continue
+        dimension = ontology.dimensions[pair.pair]
+        if (
+            not isinstance(dimension, CategoryDimension) or dimension.labels or dimension.group_with
+            or not is_one_per_item(pair.pair, ontology)
+        ):
+            yield f"{pair.pair}: 상품 항목마다 하나로 정해지는 이름이나 식별자가 아니라 짝으로 나누지 못한다"
+        for use in ir.metric_uses():
+            if pair not in use.dimensions or not isinstance(use.metric, str):
+                continue
+            for base in ontology.base_metrics(use.metric):
+                grain = Node(base.grain.concept, base.source.table)
+                if (
+                    base.aggregation.counts_every_row or comes_from_items(grain, ontology)
+                    or not in_one_order(grain.concept, ontology)
+                ):
+                    yield f"{base.id}: 짝마다 주문을 모아 집계하는 지표가 아니라 짝으로 나누지 못한다"
+            nodes = {ref.ref: dimension_nodes(ref, ontology) for ref in use.dimensions}
+            nodes |= {
+                item.model_dump_json(exclude_none=True): filter_nodes(item, ontology) for item in use.filters
+            }
+            for name, found in nodes.items():
+                if any(comes_from_items(node, ontology) for node in found):
+                    yield f"{name}: 상품 항목의 값이라 짝으로 나눌 때 함께 쓰지 못한다"
+
+
 def _condition_problems(
-    ref: Dimension, op: Op, value: Scalar | list[Scalar] | None, ontology: Ontology
+    ref: DimensionRef | EntityDimension, op: Op, value: Scalar | list[Scalar] | None, ontology: Ontology
 ) -> Iterator[str]:
     if value is None:
         return

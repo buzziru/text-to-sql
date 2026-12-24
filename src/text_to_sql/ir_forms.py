@@ -14,6 +14,7 @@ from text_to_sql.ir import (
     MetricFilter,
     Minus,
     MovingAverage,
+    PairDimension,
     RunningTotal,
     SegmentFilter,
     Share,
@@ -50,7 +51,9 @@ def ir_forms(ir: IR) -> set[str]:
         forms.add("지표별 차원")
     if any(measure.each is not None for measure in measures):
         forms.add("기간별 재집계")
-    if len(dimensions) < len(ir.dimensions):
+    if any(isinstance(d, PairDimension) for d in ir.dimensions):
+        forms.add("한 주문 안의 짝")
+    if any(isinstance(d, EntityDimension) for d in ir.dimensions):
         forms.add("개체별 집계 차원")
     if any(isinstance(e, (EntityDimension, MetricFilter)) and len(per_concepts(e.per)) > 1 for e in counted):
         forms.add("개체 조합")
