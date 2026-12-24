@@ -2,7 +2,7 @@ import re
 import statistics
 from collections import defaultdict
 from collections.abc import Callable, Iterator
-from datetime import date, datetime
+from datetime import date, datetime, time
 from decimal import Decimal
 from pathlib import Path
 from typing import Any, NamedTuple
@@ -528,6 +528,32 @@ def test_average_delivery_days_matches_silver_order_dates(con: duckdb.DuckDBPyCo
         if status == "delivered" and delivered is not None
     ]
     assert metric_value(con, "average_delivery_days") == pytest.approx(statistics.mean(days))
+
+
+class ReviewRecord(NamedTuple):
+    review: str
+    created: date
+    answered: datetime
+    status: str
+
+
+def answer_hours(record: ReviewRecord) -> float:
+    return (record.answered - datetime.combine(record.created, time.min)).total_seconds() / 3600
+
+
+def test_review_and_product_metrics_match_silver_rows(con: duckdb.DuckDBPyConnection) -> None:
+    records = [ReviewRecord(*row) for row in con.execute(
+        "SELECT r.review_id, r.review_created_date, r.review_answered_at, o.order_status"
+        " FROM silver.order_reviews r JOIN silver.orders o USING (order_id)"
+    ).fetchall()]
+    delivered = [record for record in records if record.status == "delivered"]
+    products = [product for product, in con.execute("SELECT product_id FROM silver.products").fetchall()]
+    expected = {
+        "review_count": len({record.review for record in delivered}),
+        "average_answer_hours": statistics.mean(map(answer_hours, delivered)),
+        "product_count": len(set(products)),
+    }
+    assert {metric: metric_value(con, metric) for metric in expected} == pytest.approx(expected)
 
 
 class SoldItem(NamedTuple):
