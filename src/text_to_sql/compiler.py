@@ -478,18 +478,20 @@ def _dimension_condition(condition: DimensionFilter, scope: _Scope, ontology: On
         wanted = [labels[value] if isinstance(value, bool) else value for value in values]
         test = _shown(ref, scope, ontology).isin(*(exp.convert(value) for value in wanted))
         return exp.not_(test) if negative else test
-    empty_names = ontology.null_labels(ref.id) if ref.id is not None else set()
-    listed = [value for value in values if value not in empty_names]
     value = _value(ref, scope, ontology)
+    own = dimension.null_label if dimension is not None else None
+    unlinked = scope.unlinked(_dimension_node(ref.id, ontology), ontology) if ref.id is not None else []
+    names = ontology.null_labels(ref.id) if ref.id is not None else set()
+    listed = [item for item in values if item not in names]
     tests: list[exp.Expr] = [value.isin(*(exp.convert(item) for item in listed))] if listed else []
-    if len(listed) < len(values):
-        tests.append(value.is_(exp.null()))
-    test = exp.or_(*tests)
-    if empty_names and len(listed) == len(values):
+    if own in values:
+        linked = [exp.not_(exp.paren(missing)) for missing, _ in unlinked]
+        tests.append(exp.and_(value.is_(exp.null()), *linked))
+    tests += [missing for missing, label in unlinked if label in values]
+    test = exp.or_(*tests) if tests else exp.false()
+    if names and len(listed) == len(values):
         test = exp.and_(exp.not_(value.is_(exp.null())), test)
-    if not negative:
-        return test
-    return exp.not_(exp.paren(test))
+    return exp.not_(exp.paren(test)) if negative else test
 
 
 def _exists(item: ExistsFilter, outer: _Scope, ontology: Ontology, lenient: bool = False) -> exp.Expr:

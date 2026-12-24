@@ -180,6 +180,14 @@ def test_top_n_per_city_ranks_within_city_and_state(con: duckdb.DuckDBPyConnecti
     )
     assert count(con, f"SELECT COUNT(DISTINCT customer_city) {places}") < count(con, f"SELECT COUNT(*) {places}")
     assert len(rows) == count(con, f"SELECT COUNT(*) {places}")
+    best = con.sql(
+        "SELECT city, state, MAX(amount) FROM ("
+        "SELECT f.customer_city city, f.customer_state state, SUM(i.price) amount "
+        "FROM gold.fact_orders f JOIN silver.order_items i ON i.order_id = f.order_id "
+        "JOIN gold.dim_products p ON p.product_id = i.product_id WHERE f.order_status = 'delivered' "
+        "GROUP BY 1, 2, p.product_category_name_english) GROUP BY 1, 2"
+    ).fetchall()
+    assert {(city, state): amount for city, state, _, amount in rows} == {(c, s): amount for c, s, amount in best}
 
 
 def test_negated_segment_drops_rows_the_rule_cannot_judge(con: duckdb.DuckDBPyConnection) -> None:
@@ -196,3 +204,22 @@ def test_is_null_reads_the_value_before_naming_empty_ones(con: duckdb.DuckDBPyCo
     ((counted,),) = run({"metrics": [{"id": "order_count"}], "filters": [empty]}, con)[1]
     delivered = "SELECT COUNT(*) FROM gold.fact_orders WHERE order_status = 'delivered'"
     assert counted == count(con, f"{delivered} AND delivered_at IS NULL") > 0
+
+
+def test_empty_number_is_a_value_that_differs_from_any_number(con: duckdb.DuckDBPyConnection) -> None:
+    not_half_kilo = {"kind": "dimension", "dimension": {"id": "product_weight"}, "op": "!=", "value": 500}
+    ((counted,),) = run({"metrics": [{"id": "order_count"}], "filters": [not_half_kilo]}, con)[1]
+    delivered = "SELECT COUNT(*) FROM silver.orders o WHERE o.order_status = 'delivered' AND NOT EXISTS "
+    item = (
+        "(SELECT 1 FROM silver.order_items i JOIN gold.dim_products p ON p.product_id = i.product_id "
+        "WHERE i.order_id = o.order_id AND {})"
+    )
+    expected = count(con, delivered + item.format("p.product_weight_g = 500"))
+    assert expected != count(con, delivered + item.format("(p.product_weight_g = 500 OR p.product_weight_g IS NULL)"))
+    assert counted == expected
+
+
+def test_unlinked_name_on_a_number_leaves_out_empty_values(con: duckdb.DuckDBPyConnection) -> None:
+    no_items = {"kind": "dimension", "dimension": {"id": "product_weight"}, "op": "=", "value": "상품 없는 주문"}
+    ((counted,),) = run({"metrics": [{"id": "order_count", "orders": "all"}], "filters": [no_items]}, con)[1]
+    assert counted == count(con, f"SELECT COUNT(*) FROM silver.orders o WHERE {NO_ITEMS}")
