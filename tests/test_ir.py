@@ -382,6 +382,21 @@ INVALID = {
             "type": "change", "time_dimension": "purchase_date", "shift": 1, "unit": "year",
             "output": "previous"}]}],
         "dimensions": [STATE]}),
+    "change로 앞당길 시간 차원을 dimension 조건으로 좁힌다": Invalid(
+        "change로 비교할 시간 차원의 기간은 time_range로, 보일 행은 having으로 적는다",
+        {
+        "metrics": [{"id": "order_count", "calc": [{
+            "type": "change", "time_dimension": "purchase_date", "shift": 1, "unit": "month",
+            "output": "previous"}]}],
+        "dimensions": [MONTH], "filters": [dimension_filter(MONTH, "=", "2018-03-01")]}),
+    "change로 비교할 지표의 split_by 차원을 dimension 조건으로 좁힌다": Invalid(
+        "change로 비교할 시간 차원의 기간은 time_range로, 보일 행은 having으로 적는다",
+        {
+        "metrics": [{"id": "order_count", "split_by": {"purchase_date": "delivered_date"},
+                     "filters": [dimension_filter({"id": "delivered_date", "grain": "month"}, "in", ["2018-03-01"])],
+                     "calc": [{"type": "change", "time_dimension": "delivered_date", "shift": 1, "unit": "month",
+                               "output": "previous"}]}],
+        "dimensions": [MONTH]}),
     "change의 시간 차원이 요일": Invalid(
         "change는 day~year grain으로 나눈 시간 차원에만 쓴다",
         {

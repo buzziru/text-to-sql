@@ -29,7 +29,7 @@ from text_to_sql.values import Aggregation, Grain, Op, Params, Scalar
 
 DIALECT = "duckdb"
 VALUE = "__value"
-NO_VALUE = "값 없음"
+_NO_VALUE = "값 없음"
 _AS_OF_DATE = "as_of_date"
 
 
@@ -114,7 +114,7 @@ class _Scope:
         return exp.to_table(node.table).as_(self._aliases[node])
 
 
-def plan_of(use: MetricUse, ontology: Ontology) -> JoinPlan:
+def _plan_of(use: MetricUse, ontology: Ontology) -> JoinPlan:
     plan = plan_joins(use.metric, use.dimensions, use.filters, ontology, use.per, use.params, use.orders)
     if not isinstance(plan, JoinPlan):
         raise ValueError(f"조인 계획을 세우지 못했다: {plan}")
@@ -129,7 +129,7 @@ def aggregate(
     `entity_of`가 있으면 식별자로 나누지 않고 그 질의의 행이 가리키는 `use.per` 개체 하나의 값을 낸다. `renamed`는
     다른 차원의 자리에 놓을 차원과, 그 자리의 차원에서 쓰는 빈 값의 이름이다.
     """
-    plan = plan_of(use, ontology)
+    plan = _plan_of(use, ontology)
     scope = _Scope(plan.base, plan.joins, entity_of)
     identity = [(node, column) for node in _entities(use.per, ontology) for column in _identity(node, ontology)]
     dimensions = [
@@ -330,7 +330,7 @@ def is_text(ref: Dimension, ontology: Ontology) -> bool:
 
 def empty_names(use: MetricUse, ontology: Ontology) -> dict[str, list[str]]:
     """차원 열마다 빈 값을 부를 수 있는 이름. 차원의 것이 먼저이고 조인한 관계의 것이 뒤다."""
-    plan = plan_of(use, ontology)
+    plan = _plan_of(use, ontology)
     scope = _Scope(plan.base, plan.joins)
     return {ref.ref: [label for _, label in reversed(_empty_states(ref, scope, ontology))] for ref in use.dimensions}
 
@@ -346,7 +346,7 @@ def _empty_states(ref: Dimension, scope: _Scope, ontology: Ontology) -> list[tup
     """차원값이 비는 까닭마다 그 판정과 이름. 한 행은 하나에만 들고, 판정은 NULL을 내지 않는다."""
     if isinstance(ref, EntityDimension):
         empty = _value(ref, scope, ontology).is_(exp.null())
-        return [] if _counts_missing_as_zero(ref, ontology) else [(empty, NO_VALUE)]
+        return [] if _counts_missing_as_zero(ref, ontology) else [(empty, _NO_VALUE)]
     if ref.id is None:
         return []
     unlinked = scope.unlinked(_dimension_node(ref.id, ontology), ontology)

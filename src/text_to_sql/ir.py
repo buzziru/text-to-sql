@@ -570,7 +570,13 @@ class Change(_Model):
     판매자의 7월 대비 매출). 지표마다 기간을 `filters`로 나눠 적지 않고 이 계산을 쓴다.
 
     비교 기간의 값은 IR의 시간 범위 밖에 있어도 가져온다. 시간 차원으로 나눴으면 `unit`은 앞당긴 시점이 그 grain의
-    시작 시점이 되는 단위만 쓴다(월별 결과에 day나 week는 쓰지 않는다).
+    시작 시점이 되는 단위만 쓴다(월별 결과에 day나 week는 쓰지 않는다). 앞당긴 달에 같은 날이 없으면 그 달의 말일과
+    비교한다(3월 29~31일의 한 달 전은 모두 2월 28일).
+
+    개체별 지표 조건(MetricFilter) 안의 기간은 앞당기지 않는다. 같은 개체가 비교 기간에 낸 값과 비교한다.
+
+    앞당길 시간 차원에는 `DimensionFilter`로 값을 걸지 않는다. 기간은 `TimeRangeFilter`로, 결과에서 보일 행은
+    `DimensionHaving`으로 적는다.
     """
 
     type: Literal["change"]
@@ -616,6 +622,16 @@ class Divide(Measure):
 
     type: Literal["divide"]
     metric: str
+
+
+def compared_time(change: Change, column: str | None, dimensions: list[Dimension]) -> str | None:
+    """`dimensions`로 나눈 집계를 비교 기간에서 잴 때 앞당길 시간 차원. 앞당기지 않는 집계면 None이다.
+
+    `column`은 `change`를 하는 지표가 비교할 시간 차원을 놓은 결과 열이고, 그 시간으로 나누지 않았으면 None이다.
+    """
+    if column is None:
+        return change.time_dimension
+    return next((ref.id for ref in dimensions if isinstance(ref, DimensionRef) and ref.ref == column), None)
 
 
 def divisor_of(minus: Minus, divide: Divide) -> Divide:
@@ -989,11 +1005,19 @@ class IR(_Model):
                 raise ValueError(
                     f"{grain} grain으로 나눈 결과는 {change.unit} 단위로 앞당겨 비교하지 못한다"
                 )
-            return
-        if not self._has_closed_range(change.time_dimension, metric):
+        elif not self._has_closed_range(change.time_dimension, metric):
             raise ValueError(
                 "change.time_dimension이 dimensions에도, 시작과 끝이 있는 시간 범위에도 없어 앞당길 기간이 없다"
             )
+        column = grouped[0].ref if grouped else None
+        for measure in (metric, *(calc for calc in metric.calc if isinstance(calc, (Minus, Divide)))):
+            time = compared_time(change, column, measure.split(self.dimensions))
+            if time is not None and any(
+                isinstance(item, DimensionFilter) and item.dimension.id == time and item.value is not None
+                and (item.dimension.grain is None or item.dimension.grain in _TRUNCATING_GRAINS)
+                for item in (*self.filters, *measure.filters)
+            ):
+                raise ValueError("change로 비교할 시간 차원의 기간은 time_range로, 보일 행은 having으로 적는다")
 
     def _check_calc(self, calc: Calc, metric: ResultMetric, dimensions: dict[str, Dimension]) -> None:
         undivided = {ref for ref, target in metric.split_by.items() if target is None}

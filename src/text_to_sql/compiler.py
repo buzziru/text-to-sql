@@ -2,7 +2,7 @@
 
 from collections.abc import Collection
 from dataclasses import dataclass, field, replace
-from datetime import timedelta
+from datetime import date, timedelta
 
 from sqlglot import exp
 
@@ -39,16 +39,18 @@ from text_to_sql.ir import (
     MetricUse,
     Minus,
     MovingAverage,
+    PeriodUnit,
     ResultMetric,
     RunningTotal,
     Share,
     TimeRangeFilter,
     ValueAggregate,
+    compared_time,
     divisor_of,
 )
 from text_to_sql.joins import dimension_nodes
 from text_to_sql.ontology import CategoryDimension, Ontology, RatioMetric
-from text_to_sql.values import Op, Scalar
+from text_to_sql.values import Grain, Op, Scalar
 
 _KEYS = "keys"
 _PERIOD = "__period"
@@ -113,7 +115,7 @@ def compile_ir(ir: IR, ontology: Ontology) -> Compiled:
         dimensions=len(table.names),
         null_labels=table.null_labels(),
         has_total=ir.totals is not None,
-        notes=_overlap_notes(ir, ontology),
+        notes=[*_overlap_notes(ir, ontology), *_dimension_notes(ir, ontology), *_month_end_notes(ir, ontology)],
     )
 
 
@@ -129,6 +131,14 @@ class _Part:
     names: list[str]
     adds_rows: bool = True
     moved_back: dict[str, exp.Interval] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class _Before:
+    """`change`가 비교할 기간. `column`은 비교할 시간 차원을 놓은 결과 열이고, 그 시간으로 나누지 않았으면 None이다."""
+
+    change: Change
+    column: str | None
 
 
 class _Table:
@@ -151,19 +161,23 @@ class _Table:
         return self._calculated(source, metric, metric.calc, None)
 
     def value(
-        self, metric: str | ValueAggregate, measure: Measure, change: Change | None = None,
+        self, metric: str | ValueAggregate, measure: Measure, before: _Before | None = None,
         within: list[str] | None = None,
     ) -> exp.Expr:
-        """계산을 하지 않은 지표 값. `change`가 있으면 비교 기간의 값, `within`이 있으면 그 차원으로만 나눈 값이다."""
+        """계산을 하지 않은 지표 값. `before`가 있으면 비교 기간의 값, `within`이 있으면 그 차원으로만 나눈 값이다.
+
+        결과 행이 비교할 시간을 갖고 이 값은 그 시간으로 나누지 않았으면, 비교 기간에도 원래 범위의 값을 쓴다.
+        """
         split = grouped_split(measure, self._ir.dimensions, self._ontology)
         measure = measure.model_copy(update={"split_by": split})
         rows = [ref for ref in self.dimensions if within is None or ref.ref in within]
+        dimensions = measure.split(rows)
         filters = [*self._ir.filters, *measure.filters]
         moved: dict[str, exp.Interval] = {}
-        if change is not None:
-            filters = [self._moved(item, change) for item in filters]
-            moved = dict.fromkeys(self._times(rows, change), _interval(change.shift, change.unit))
-        dimensions = measure.split(rows)
+        if before is not None and (time := compared_time(before.change, before.column, dimensions)) is not None:
+            filters = [self._moved(item, time, before.change) for item in filters]
+            if before.column is not None:
+                moved = {before.column: _interval(before.change.shift, before.change.unit)}
         part = _Part(
             exp.select(), [ref.ref for ref in dimensions],
             adds_rows=len(dimensions) == len(self.dimensions) and not moved, moved_back=moved,
@@ -183,6 +197,7 @@ class _Table:
         ref = next(ref for ref in self.dimensions if ref.ref == having.dimension)
         op, wanted, value = having.op, listed(having.value), _output(having.dimension, _KEYS)
         names = self._empty_names[having.dimension]
+        known = self._ontology.null_labels(ref.id) if isinstance(ref, DimensionRef) and ref.id else set(names)
         empty = value.is_(exp.null())
         if is_text(ref, self._ontology) and names:
             empty = value.isin(*names)
@@ -195,7 +210,7 @@ class _Table:
         if is_text(ref, self._ontology):
             test = value.isin(*(exp.convert(item) for item in self._labelled(ref, wanted)))
         else:
-            given = [exp.convert(item) for item in wanted if item not in names]
+            given = [exp.convert(item) for item in wanted if item not in known]
             same = value.isin(*given) if given else exp.false()
             test = exp.and_(exp.not_(empty), same) if names else same
             if names and names[0] in wanted:
@@ -220,54 +235,47 @@ class _Table:
         return _joined(self._parts, self.names, metrics, tests)
 
     def _names_of_empty_values(self) -> dict[str, list[str]]:
-        """차원마다 빈 값을 부르는 이름. 그 차원을 다른 차원으로 바꾸지 않은 지표의 조인에서 구한다."""
+        """차원마다 빈 값을 부르는 이름. 그 차원을 다른 차원으로 바꾸지 않은 집계의 조인에서 구한다."""
         found: dict[str, list[str]] = {name: [] for name in self.names}
-        for metric in self._ir.metrics:
-            split = grouped_split(metric, self._ir.dimensions, self._ontology)
-            rows = [ref for ref in self.dimensions if ref.ref not in split]
-            source = metric if isinstance(metric, ValueAggregate) else metric.id
-            filters = [*self._ir.filters, *metric.filters]
-            for base in self._bases(MetricUse(VALUE, source, metric.params, metric.orders, rows, filters)):
+        for use in self._ir.metric_uses():
+            if use.per is not None or self._is_total:
+                continue
+            rows = with_grouped([ref for ref in use.dimensions if ref in self._ir.dimensions], self._ontology)
+            for base in self._bases(replace(use, dimensions=rows)):
                 for name, labels in empty_names(base, self._ontology).items():
                     found[name] += [label for label in labels if label not in found[name]]
         return found
 
     def _calculated(
-        self, metric: str | ValueAggregate, measure: Measure, calcs: list[Calc], change: Change | None
+        self, metric: str | ValueAggregate, measure: Measure, calcs: list[Calc], before: _Before | None
     ) -> exp.Expr:
-        """`calcs`를 차례로 한 값. `change`가 있으면 같은 계산을 비교 기간에서 한다."""
+        """`calcs`를 차례로 한 값. `before`가 있으면 같은 계산을 비교 기간에서 한다."""
         if not calcs:
-            return self.value(metric, measure, change)
-        *before, calc = calcs
+            return self.value(metric, measure, before)
+        *earlier, calc = calcs
         if self._is_total and isinstance(calc, (RunningTotal, MovingAverage, Change)):
             return exp.null()
         if self._is_total and isinstance(calc, Share):
             return exp.Literal.number(1)
         if isinstance(calc, Change):
-            now = self._calculated(metric, measure, before, None)
-            return _changed(now, self._calculated(metric, measure, before, calc), calc)
+            column = next((
+                ref.ref for ref in measure.split(self.dimensions)
+                if isinstance(ref, DimensionRef) and ref.id == calc.time_dimension
+            ), None)
+            now = self._calculated(metric, measure, earlier, None)
+            return _changed(now, self._calculated(metric, measure, earlier, _Before(calc, column)), calc)
         if isinstance(calc, Minus):
-            divided = [divisor_of(calc, item) if isinstance(item, Divide) else item for item in before]
-            subtracted = self._calculated(calc.metric, calc, divided, change)
-            difference = exp.paren(self._calculated(metric, measure, before, change)) - exp.paren(subtracted)
+            divided = [divisor_of(calc, item) if isinstance(item, Divide) else item for item in earlier]
+            subtracted = self._calculated(calc.metric, calc, divided, before)
+            difference = exp.paren(self._calculated(metric, measure, earlier, before)) - exp.paren(subtracted)
             return exp.Abs(this=difference) if calc.absolute else difference
-        value = self._calculated(metric, measure, before, change)
+        value = self._calculated(metric, measure, earlier, before)
         if isinstance(calc, Divide):
-            return ratio(value, self.value(calc.metric, calc, change))
+            return ratio(value, self.value(calc.metric, calc, before))
         if isinstance(calc, Share):
             within = grouped_names(calc.within, self._ir.dimensions, self._ontology)
-            return ratio(value, self.value(metric, measure, self._whole_moves(change, within), within))
+            return ratio(value, self.value(metric, measure, before, within))
         return self._window(value, calc)
-
-    def _whole_moves(self, change: Change | None, within: list[str]) -> Change | None:
-        """비중의 분모도 앞당기는지. 행이 시간 차원을 갖고 분모가 갖지 않으면 분모는 원래 범위의 전체다."""
-        if change is None:
-            return None
-        times = self._times(self.dimensions, change)
-        return change if not times or set(times) & set(within) else None
-
-    def _times(self, dimensions: list[Dimension], change: Change) -> list[str]:
-        return [ref.ref for ref in dimensions if isinstance(ref, DimensionRef) and ref.id == change.time_dimension]
 
     def _window(self, value: exp.Expr, calc: RunningTotal | MovingAverage) -> exp.Expr:
         ref = next(ref for ref in self.dimensions if ref.ref == calc.along)
@@ -337,9 +345,9 @@ class _Table:
         query = query.select(stats[each.stat](this=value).as_(VALUE, quoted=True))
         return query.group_by(*(exp.Literal.number(i + 1) for i in range(len(names))))
 
-    def _moved(self, item: Filter, change: Change) -> Filter:
+    def _moved(self, item: Filter, time: str, change: Change) -> Filter:
         """시간 차원에 걸린 범위를 앞당긴다. 끝날이 앞당긴 달에 없으면 그 달의 말일까지 넣는다."""
-        if not isinstance(item, TimeRangeFilter) or item.dimension != change.time_dimension:
+        if not isinstance(item, TimeRangeFilter) or item.dimension != time:
             return item
         start, end = time_bounds(item, self._ontology)
         if start is not None:
@@ -368,6 +376,46 @@ def _overlap_notes(ir: IR, ontology: Ontology) -> list[str]:
         if any(ontology.counts_again(item, node.concept) for node in nodes):
             names[next((alias for alias in item.aliases if isinstance(alias, str)), item.name)] = None
     return [f"{name}: 한 대상을 여러 행에서 셀 수 있어, 행의 합이 전체보다 클 수 있다." for name in names]
+
+
+def _dimension_notes(ir: IR, ontology: Ontology) -> list[str]:
+    """차원에 적힌 안내 가운데 이 질의가 그 차원으로 나눈 지표의 것."""
+    notes = [
+        note.text
+        for use in ir.metric_uses()
+        for ref in use.dimensions if isinstance(ref, DimensionRef) and ref.id is not None
+        for note in ontology.dimensions[ref.id].result_notes if note.metric == use.metric
+    ]
+    return list(dict.fromkeys(notes))
+
+
+def _month_end_notes(ir: IR, ontology: Ontology) -> list[str]:
+    """일별 결과에 앞당긴 달에는 없는 날이 들 수 있을 때의 안내."""
+    for metric in ir.metrics:
+        for change in metric.calc:
+            if not isinstance(change, Change) or change.unit in (PeriodUnit.DAY, PeriodUnit.WEEK):
+                continue
+            is_daily = any(
+                isinstance(ref, DimensionRef) and ref.id == change.time_dimension and ref.grain is Grain.DAY
+                for ref in metric.split(ir.dimensions)
+            )
+            bounds = [
+                time_bounds(item, ontology) for item in (*ir.filters, *metric.filters)
+                if isinstance(item, TimeRangeFilter) and item.dimension == change.time_dimension
+            ]
+            if is_daily and _has_day_to_clamp(bounds, change):
+                return ["비교할 달에 같은 날이 없으면 그 달의 말일과 비교했다."]
+    return []
+
+
+def _has_day_to_clamp(bounds: list[tuple[date | None, date | None]], change: Change) -> bool:
+    """시작이나 끝이 없는 기간에는 그런 날이 있다고 본다."""
+    first = max((start for start, _ in bounds if start is not None), default=None)
+    end = min((end for _, end in bounds if end is not None), default=None)
+    if first is None or end is None:
+        return True
+    days = (first + timedelta(days=i) for i in range((end - first).days))
+    return any(moved_back(day, change.shift, change.unit).day != day.day for day in days)
 
 
 def _output(name: str, table: str | None = None) -> exp.Column:

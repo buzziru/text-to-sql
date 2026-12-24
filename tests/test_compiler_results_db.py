@@ -207,6 +207,14 @@ WHERE a.mon >= '2018-01-01' AND a.mon < '2018-07-01'"""
 WHOLE = "(SELECT SUM(n) FROM t WHERE mon >= '{}' AND mon < '{}')"
 FREIGHT = {"type": "minus", "metric": "freight_amount"}
 
+DELIVERED_CHANGE = {**CHANGE, "time_dimension": "delivered_date"}
+IN_ROWS_OF_YEAR = [
+    {"dimension": "purchase_date", "op": ">=", "value": "2017-01-01"},
+    {"dimension": "purchase_date", "op": "<", "value": "2018-01-01"},
+]
+BY_DELIVERED = """, m AS (
+    SELECT CAST(DATE_TRUNC('month', delivered_at) AS DATE) AS k, COUNT(*) AS n FROM d GROUP BY 1)"""
+IN_HALF_BEFORE = "purchased_at >= '2017-01-01' AND purchased_at < '2017-07-01'"
 CALC_CASES = [
     Case(
         "moving_average_needs_every_month",
@@ -282,6 +290,45 @@ CALC_CASES = [
         "a.mon - INTERVAL 1 MONTH", "a.mon",
     ),
     Case(
+        "change_follows_the_time_that_the_metric_is_split_by",
+        {"metrics": [{**SOLD, "split_by": {"purchase_date": "delivered_date"}, "calc": [DELIVERED_CHANGE]}],
+         "dimensions": [MONTH], "having": IN_ROWS_OF_YEAR},
+        BY_DELIVERED + """ SELECT a.k, a.n - COALESCE(b.n, 0) FROM m a LEFT JOIN m b ON {}
+        WHERE a.k >= '2017-01-01' AND a.k < '2018-01-01'""",
+        "b.k = a.k - INTERVAL 1 MONTH", "b.k = a.k",
+    ),
+    Case(
+        "change_moves_the_divisor_by_its_own_time",
+        {"metrics": [{**SOLD, "split_by": {"purchase_date": "delivered_date"},
+                      "calc": [{"type": "divide", "metric": "order_count"}, DELIVERED_CHANGE]}],
+         "dimensions": [MONTH], "having": IN_ROWS_OF_YEAR},
+        BY_DELIVERED + """, p AS (SELECT mon AS k, COUNT(*) AS n FROM d GROUP BY 1)
+        SELECT a.k, a.n / p.n - b.n / {} FROM m a JOIN p USING (k) JOIN m b ON b.k = a.k - INTERVAL 1 MONTH
+        WHERE a.k >= '2017-01-01' AND a.k < '2018-01-01'""",
+        "(SELECT n FROM p WHERE p.k = b.k)", "p.n",
+    ),
+    Case(
+        "change_keeps_the_period_of_a_divisor_without_the_time",
+        {"metrics": [{"id": "product_amount", "filters": [HALF], "calc": [{
+            "type": "divide", "metric": "product_amount", "filters": [YEAR], "split_by": {"purchase_date": None},
+            "each": {**MONTH, "stat": "avg"},
+        }, CHANGE]}], "dimensions": [MONTH]},
+        BY_MONTH + """, w AS (SELECT AVG(p) AS p FROM m WHERE k >= '2017-01-01' AND k < '2018-01-01'),
+        o AS (SELECT SUM(p) / 12 AS p FROM m WHERE k >= '2016-12-01' AND k < '2017-12-01')
+        SELECT a.k, a.p / w.p - b.p / {} FROM m a JOIN m b ON b.k = a.k - INTERVAL 1 MONTH, w, o
+        WHERE a.k >= '2018-01-01' AND a.k < '2018-07-01'""",
+        "w.p", "o.p",
+    ),
+    Case(
+        "change_compares_the_same_chosen_entities",
+        {"metrics": [{"id": "product_amount", "calc": [{**CHANGE, "unit": "year", "output": "previous"}]}],
+         "filters": [HALF, {"kind": "metric", "metric": "order_count", "per": "seller", "op": ">=", "value": 20,
+                            "filters": [HALF]}]},
+        f""", c AS (SELECT seller_id FROM i WHERE {{}} GROUP BY 1 HAVING COUNT(DISTINCT order_id) >= 20)
+        SELECT SUM(price) FROM i JOIN c USING (seller_id) WHERE {IN_HALF_BEFORE}""",
+        IN_HALF, IN_HALF_BEFORE,
+    ),
+    Case(
         "minus_after_share_subtracts_shares",
         {"metrics": [{"id": "product_amount", "calc": [SHARE, FREIGHT]}], "dimensions": [STATE], "filters": [HALF]},
         BY_STATE + " SELECT k, p / SUM(p) OVER () - {} FROM m", "f / SUM(f) OVER ()", "f",
@@ -320,7 +367,30 @@ def having(dimension: str, op: str, value: str | int | list[str | int] | None = 
 
 STATUS = "CASE WHEN late IS NULL THEN '배송일 미기록' WHEN late THEN '{}' ELSE '{}' END"
 SCORES = "SELECT review_score, COUNT(*) FROM d WHERE {} GROUP BY 1"
+STATUSES = """SELECT CASE WHEN late THEN '지연' WHEN NOT late THEN '정시 도착' ELSE '배송일 미기록' END, COUNT(*)
+FROM d WHERE {} GROUP BY 1"""
 HAVING_CASES = [
+    Case("empty_score_is_left_out", having("review_score", "is_not_null"), SCORES,
+         "review_score IS NOT NULL", "TRUE"),
+    Case("empty_status_is_left_out", having("late_delivery_status", "is_not_null"), STATUSES,
+         "late IS NOT NULL", "TRUE"),
+    Case("status_is_matched_by_its_meaning", having("late_delivery_status", "=", True), STATUSES,
+         "late", "NOT late"),
+    Case("empty_status_differs_from_late", having("late_delivery_status", "!=", True), STATUSES,
+         "late IS DISTINCT FROM TRUE", "NOT late"),
+    Case(
+        "name_of_a_state_that_does_not_occur_matches_no_row",
+        {**having("product_weight", "!=", "상품 없는 주문"), "metrics": [{"id": "order_item_count"}]},
+        """SELECT product_weight_g, COUNT(*) FROM i JOIN silver.products USING (product_id)
+        WHERE {} GROUP BY 1""",
+        "TRUE", "product_weight_g IS NOT NULL",
+    ),
+    Case(
+        "filter_leaves_out_empty_scores",
+        {"metrics": [{"id": "order_count"}], "dimensions": [STATE],
+         "filters": [{"kind": "dimension", "dimension": {"id": "review_score"}, "op": "is_not_null"}]},
+        "SELECT customer_state, COUNT(*) FROM d WHERE {} GROUP BY 1", "review_score IS NOT NULL", "TRUE",
+    ),
     Case("empty_score_differs_from_five", having("review_score", "!=", 5), SCORES,
          "review_score IS DISTINCT FROM 5", "review_score <> 5"),
     Case("empty_score_is_kept_by_its_name", having("review_score", "in", [5, "리뷰 없음"]), SCORES,
@@ -453,6 +523,61 @@ def test_only_columns_that_count_are_noted(case: NoteCase) -> None:
     plain = {"id": "average_review_score", "name": "plain"}
     result = compiled({"metrics": [plain, case.metric], "dimensions": [case.dimension]})
     assert bool(result.notes) == case.noted
+
+
+def test_a_review_has_one_score(con: duckdb.DuckDBPyConnection) -> None:
+    """점수로 나눈 리뷰 수에 합계 안내가 없는 근거다."""
+    query = "SELECT review_id FROM silver.order_reviews GROUP BY 1 HAVING COUNT(DISTINCT review_score) > 1"
+    assert not con.sql(query).fetchall()
+
+
+class MonthEndCase(NamedTuple):
+    grain: str
+    unit: str
+    period: dict[str, Any] | None
+    noted: bool
+
+
+MONTH_END_CASES = {
+    "march_has_days_that_february_lacks": MonthEndCase("day", "month", during("2018-03-01", "2018-04-01"), True),
+    "every_day_is_in_february": MonthEndCase("day", "month", during("2018-03-01", "2018-03-29"), False),
+    "leap_day": MonthEndCase("day", "year", during("2016-02-01", "2016-03-01"), True),
+    "no_leap_day": MonthEndCase("day", "year", YEAR, False),
+    "november_to_august": MonthEndCase("day", "quarter", during("2017-11-01", "2017-12-01"), False),
+    "may_to_february": MonthEndCase("day", "quarter", during("2018-05-01", "2018-06-01"), True),
+    "no_period": MonthEndCase("day", "month", None, True),
+    "week_before": MonthEndCase("day", "week", during("2018-03-01", "2018-04-01"), False),
+    "months": MonthEndCase("month", "month", during("2018-03-01", "2018-04-01"), False),
+}
+
+
+@pytest.mark.parametrize("case", MONTH_END_CASES.values(), ids=MONTH_END_CASES)
+def test_comparison_with_the_last_day_is_noted(case: MonthEndCase) -> None:
+    result = compiled({
+        "metrics": [{"id": "order_count", "calc": [{**CHANGE, "unit": case.unit}]}],
+        "dimensions": [{"id": "purchase_date", "grain": case.grain}],
+        "filters": [case.period] if case.period else [],
+    })
+    expected = ["비교할 달에 같은 날이 없으면 그 달의 말일과 비교했다."] if case.noted else []
+    assert result.notes == expected
+
+
+def test_notes_of_the_dimension_are_shown_once() -> None:
+    dimension = {"id": "seller_longest_streak"}
+    texts = {note.text for note in ONTOLOGY.dimensions["seller_longest_streak"].result_notes}
+    noted = compiled({"metrics": [{"id": "product_amount"}, {"id": "order_item_count"}], "dimensions": [dimension]})
+    assert noted.notes == list(texts)
+    assert not compiled({"metrics": [{"id": "seller_count"}], "dimensions": [dimension]}).notes
+
+
+@pytest.mark.parametrize("raw", [
+    {"metrics": [{"id": "order_item_count", "orders": "all",
+                  "calc": [{"type": "divide", "metric": "order_count", "orders": "all"}]}]},
+    {"metrics": [{"id": "order_item_count", "orders": "all"}],
+     "having": [{"metric": "order_count", "orders": "all", "op": ">", "value": 0}]},
+], ids=["divisor", "having"])
+def test_empty_rows_of_a_second_metric_are_named(raw: dict[str, Any]) -> None:
+    assert compiled({**raw, "dimensions": [{"id": "item_price"}]}).null_labels == {"item_price": "상품 없는 주문"}
 
 
 def test_split_city_needs_a_city_with_its_own_state() -> None:
