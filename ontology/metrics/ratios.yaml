@@ -43,7 +43,7 @@ metrics:
         params: {days: 180}
       - text: 1년 내 재구매율
         params: {days: 365}
-    description: 첫 구매 후 N일을 관측할 수 있는 고객 가운데 N일 안에 재구매한 고객의 비율.
+    description: 관측할 수 있는(observable) 고객 가운데 N일 내 재구매(repeat_within)한 고객의 비율.
     aggregation: RATIO
     numerator: repeat_customer_count_within
     denominator: observable_customer_count

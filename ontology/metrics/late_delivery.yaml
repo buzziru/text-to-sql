@@ -27,7 +27,6 @@ metrics:
     name: Delivery Recorded Order Count
     aliases:
       - 배송일 기록 주문 수
-      - 지연 판정 주문 수
 
     description: >
       배송 시각이 기록된 주문의 수.

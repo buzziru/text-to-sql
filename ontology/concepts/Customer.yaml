@@ -13,7 +13,7 @@ aliases:
 identity:
   attribute: customer_unique_id
   description: >
-    Olist dataset에서 동일 고객을 식별하기 위한 기준.
+    고객 한 명을 세는 기준.
 
 attributes:
   - id: customer_unique_id
