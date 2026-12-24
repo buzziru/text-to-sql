@@ -40,7 +40,7 @@ metrics:
         - order_id
 
     source:
-      table: silver.order_reviews
+      table: gold.fact_reviews
       column: review_id
 
     default_filters:
@@ -64,7 +64,7 @@ metrics:
         - order_id
 
     source:
-      table: silver.order_reviews
+      table: gold.fact_reviews
       column:
         - review_created_date
         - review_answered_at

@@ -220,17 +220,27 @@ def test_metrics_on_all_orders_count_valid_orders_by_default(columns: Columns) -
     assert missing == []
 
 
-def test_facts_keep_every_order_and_item(con: duckdb.DuckDBPyConnection) -> None:
-    for fact, source, key in (
-        ("gold.fact_orders", "silver.orders", "order_id"),
-        ("gold.fact_order_items", "silver.order_items", "order_id, order_item_id"),
-    ):
-        assert con.execute(f"SELECT {key} FROM {source} EXCEPT ALL SELECT {key} FROM {fact}").fetchall() == []
-        assert con.execute(f"SELECT {key} FROM {fact} EXCEPT ALL SELECT {key} FROM {source}").fetchall() == []
-        assert con.execute(
-            f"SELECT COUNT(*) FROM {fact} f JOIN silver.orders o USING (order_id)"
-            " WHERE f.order_status IS DISTINCT FROM o.order_status"
-        ).fetchall() == [(0,)]
+@pytest.mark.parametrize(("fact", "source"), [
+    ("gold.fact_orders", "silver.orders"),
+    ("gold.fact_order_items", "silver.order_items"),
+    ("gold.fact_payments", "silver.order_payments"),
+    ("gold.fact_reviews", "silver.order_reviews"),
+])
+def test_facts_keep_every_silver_row_and_value(fact: str, source: str, con: duckdb.DuckDBPyConnection) -> None:
+    orders = (
+        "(SELECT order_id, order_status, purchased_at, customer_id, customer_unique_id, customer_state"
+        " FROM silver.orders JOIN silver.customers USING (customer_id))"
+    )
+    in_fact = {row[0] for row in con.execute(f"DESCRIBE {fact}").fetchall()}
+    for table, distinct in ((source, ""), (orders, "DISTINCT ")):
+        columns = [row[0] for row in con.execute(f"DESCRIBE SELECT * FROM {table}").fetchall() if row[0] in in_fact]
+        assert "order_id" in columns and len(columns) > 1
+        moved = f"SELECT {distinct}{', '.join(columns)} FROM {fact}"
+        kept = f"SELECT {', '.join(columns)} FROM {table}"
+        if distinct:
+            kept += f" WHERE order_id IN (SELECT order_id FROM {source})"
+        assert con.execute(f"{kept} EXCEPT ALL {moved}").fetchall() == []
+        assert con.execute(f"{moved} EXCEPT ALL {kept}").fetchall() == []
 
 
 type FirstOrder = tuple[bool | None, float | None]

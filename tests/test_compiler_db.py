@@ -103,7 +103,7 @@ class Tables(NamedTuple):
     }, ["gold.dim_products", "gold.fact_order_items"]),
     Tables("이어진 행이 여럿일 수 있으면 조인함", {
         "metrics": [{"id": "order_count"}], "dimensions": [{"id": "review_record_score"}],
-    }, ["gold.fact_orders", "silver.order_reviews"]),
+    }, ["gold.fact_orders", "gold.fact_reviews"]),
 ], ids=lambda case: case.name)
 def test_only_tables_with_columns_not_at_hand_are_joined(case: Tables) -> None:
     query = compile_ir(IR.model_validate(case.ir), ONTOLOGY).query

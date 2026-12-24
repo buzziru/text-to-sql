@@ -17,7 +17,7 @@ metrics:
         - payment_sequential
 
     source:
-      table: silver.order_payments
+      table: gold.fact_payments
       column: payment_sequential
 
     default_filters:
