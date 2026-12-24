@@ -240,17 +240,25 @@ def _place_filters(
     groups: dict[str, tuple[Step, list[Filter]]] = {}
     for condition in conditions:
         steps = {}
+        reached = []
         for node in _filter_nodes(condition, ontology):
             step = scope.next_fan_out(node.concept)
             if step is None:
                 scope.reach(node)
+                reached.append(node.concept)
             else:
                 steps[step.relationship] = step
         if not steps:
             row_filters.append(condition)
             continue
-        if len(steps) > 1:
-            raise _SplitConditionError(condition, tuple(steps))
+        already = {
+            relationship
+            for step in steps.values()
+            for concept in reached
+            for relationship in ontology.graph.fan_outs(step.source, concept)
+        }
+        if len(steps) > 1 or already:
+            raise _SplitConditionError(condition, tuple(sorted(steps.keys() | already)))
         ((relationship, step),) = steps.items()
         groups.setdefault(relationship, (step, []))[1].append(condition)
 
