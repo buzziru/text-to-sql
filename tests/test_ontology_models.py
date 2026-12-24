@@ -243,15 +243,27 @@ def replaced(path: str, old: str, new: str, message: str) -> BrokenFile:
 
 
 @pytest.mark.parametrize("case", [
-    BrokenFile("dimensions/copy.yaml", lambda root: (root / "dimensions/r_score.yaml").read_text("utf-8"), "중복 id"),
+    BrokenFile(
+        "dimensions/customer/copy.yaml",
+        lambda root: (root / "dimensions/customer/r_score.yaml").read_text("utf-8"),
+        "중복 id",
+    ),
     BrokenFile("metrics/review.yaml", lambda root: "metric: []", "맨 위 키"),
     BrokenFile("notes/a.yaml", lambda root: "id: a", "읽는 곳이 없는 파일"),
     replaced("constraints/order.yaml", "rule: valid_order", "rule: missing", "없는 이름 missing"),
-    replaced("dimensions/customer_state.yaml", "name:", "nmae:", "nmae"),
+    replaced("dimensions/order_customer/customer_state.yaml", "name:", "nmae:", "nmae"),
 ])
 def test_load_fails_on_broken_files(root: Path, case: BrokenFile) -> None:
     text = case.text(root)
     (root / case.path).parent.mkdir(exist_ok=True)
     (root / case.path).write_text(text, encoding="utf-8")
     with pytest.raises(ValueError, match=case.message):
+        load_ontology(root)
+
+
+@pytest.mark.parametrize("dimension, folder", [("customer_state", "order_customer"), ("late_delivery_status", "order")])
+def test_dimension_in_wrong_folder_is_rejected(root: Path, dimension: str, folder: str) -> None:
+    path = root / "dimensions" / folder / f"{dimension}.yaml"
+    path.rename(root / "dimensions" / "seller" / path.name)
+    with pytest.raises(ValueError, match=f"dimensions/{folder}/{dimension}.yaml"):
         load_ontology(root)

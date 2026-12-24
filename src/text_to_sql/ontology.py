@@ -313,7 +313,7 @@ SECTIONS = {
     "concepts": Section("concepts/*.yaml", Concept),
     "relationships": Section("relationships/*.yaml", Relationship),
     "metrics": Section("metrics/*.yaml", Metric, "metrics"),
-    "dimensions": Section("dimensions/*.yaml", Dimension),
+    "dimensions": Section("dimensions/*/*.yaml", Dimension),
     "rules": Section("business_rules/*.yaml", BusinessRule),
     "constraints": Section("constraints/*.yaml", Constraint, "constraints"),
     "domain_knowledges": Section("domain_knowledges/*.yaml", DomainKnowledge),
@@ -331,7 +331,18 @@ def load_ontology(root: Path = ONTOLOGY_DIR) -> Ontology:
     ontology = Ontology(**{name: _read(root, section) for name, section in SECTIONS.items()})
     if problems := list(reference_problems(ontology, root.parent / "sql" / "checks")):
         raise ValueError("\n".join(problems))
+    if misplaced := list(_misplaced_dimensions(ontology, root)):
+        raise ValueError("\n".join(misplaced))
     return ontology
+
+
+def _misplaced_dimensions(ontology: Ontology, root: Path) -> Iterator[str]:
+    for id_, dimension in ontology.dimensions.items():
+        source = dimension["source"]
+        concept = source["concept"] if "concept" in source else ontology.rules[source["rule"]]["scope"]["concept"]
+        path = Path("dimensions", concept, f"{id_}.yaml")
+        if not (root / path).exists():
+            yield f"차원 {id_}의 파일은 {path.as_posix()}에 둔다"
 
 
 def _read(root: Path, section: Section) -> dict[str, dict]:

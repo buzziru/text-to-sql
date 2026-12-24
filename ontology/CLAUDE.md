@@ -14,7 +14,7 @@
 | `concepts/` | 개념(엔티티) | |
 | `relationships/` | 개념 사이 관계. 파일 하나에 관계 하나 | `null_label`은 이어진 행이 없을 때 그 너머의 값을 부르는 이름이다. `mapping`과 `type`은 아래에 적는다 |
 | `metrics/` | 지표 | 아래에 적는다 |
-| `dimensions/` | 차원(IR의 `dimensions`가 가리키는 값) | 규칙의 판정을 값으로 쓰는 차원은 `source.rule`을 쓴다. `time_grains`는 그 시간 차원으로 결과를 나누거나 필터를 걸 때 쓸 수 있는 단위다. `labels`는 참·거짓을 결과에 보일 말이다. 나머지는 아래에 적는다 |
+| `dimensions/` | 차원(IR의 `dimensions`가 가리키는 값). `<개념 id>/<차원 id>.yaml`에 두며, 개념은 `source.concept`이고 `source.rule`이면 그 규칙의 `scope.concept`다 | 규칙의 판정을 값으로 쓰는 차원은 `source.rule`을 쓴다. `time_grains`는 그 시간 차원으로 결과를 나누거나 필터를 걸 때 쓸 수 있는 단위다. `labels`는 참·거짓을 결과에 보일 말이다. 나머지는 아래에 적는다 |
 | `business_rules/` | 업무 규칙 | `applies_when.rule`은 이 규칙을 적용하기 전에 걸러 둘 규칙이다. `unknown_when`은 판정이 NULL이 되는 경우이고, NULL이 나오는 규칙에만 적는다 |
 | `constraints/` | 데이터 품질 제약 | `conditions`의 `when`은 조건을 적용할 행을 고른다. `severity`와 `check`는 아래에 적는다 |
 | `domain_knowledges/` | 도메인 사실(브라질 CEP 등) | |
