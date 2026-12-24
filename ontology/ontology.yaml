@@ -16,6 +16,7 @@ reference_dates:
     value: 2018-09-01
     description: >
       기준일. 데이터가 끝난 달의 다음 날이다. "최근 N개월"과 RFM 최근성은 이 날을 기준으로 센다.
+      "최근 N주"에는 이 날이 든 주를 넣고, 주는 월요일에 시작한다.
 
 parameters:
   - id: days

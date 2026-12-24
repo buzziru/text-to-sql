@@ -7,6 +7,8 @@ aliases:
   - {text: 주문일, grain: day}
   - {text: 구매 월, grain: month}
   - {text: 주문 월, grain: month}
+  - {text: 주문 요일, grain: day_of_week}
+  - {text: 주문 시간대, grain: hour}
 
 description: >
   승인일이나 배송일이 아니다.
@@ -19,6 +21,9 @@ data_type: timestamp
 
 time_grains:
   - day
+  - week
   - month
   - quarter
   - year
+  - day_of_week
+  - hour

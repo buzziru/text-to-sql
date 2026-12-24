@@ -289,6 +289,7 @@ class Accepted(NamedTuple):
     Accepted(0, Grain.MONTH_OF_YEAR, Op.EQ, False),
     Accepted(13, Grain.MONTH_OF_YEAR, Op.EQ, False),
     Accepted(1.5, Grain.MONTH_OF_YEAR, Op.EQ, False),
+    Accepted(0, Grain.DAY_OF_WEEK, Op.EQ, False),
     Accepted(7, Grain.DAY_OF_WEEK, Op.EQ, True),
     Accepted(8, Grain.DAY_OF_WEEK, Op.EQ, False),
     Accepted("2018-05-01", Grain.MONTH, Op.EQ, True),
