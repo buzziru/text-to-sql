@@ -31,7 +31,7 @@ from text_to_sql.values import Aggregation, Grain, Op, Params, Scalar
 DIALECT = "duckdb"
 VALUE = "__value"
 _NO_VALUE = "값 없음"
-_AS_OF_DATE = "as_of_date"
+AS_OF_DATE = "as_of_date"
 
 
 def ratio(numerator: exp.Expr, denominator: exp.Expr) -> exp.Expr:
@@ -431,7 +431,7 @@ def time_bounds(condition: TimeRangeFilter, ontology: Ontology) -> tuple[date | 
     """범위의 시작과 끝(끝은 포함하지 않는다). 최근 기간은 기준일부터 거꾸로 센다. 주는 기준일이 든 주부터 센다."""
     if condition.last is None:
         return condition.start, condition.end
-    as_of = ontology.reference_dates[_AS_OF_DATE].value
+    as_of = ontology.reference_dates[AS_OF_DATE].value
     if condition.last.unit is PeriodUnit.WEEK:
         return moved_back(week_start(as_of), condition.last.n - 1, PeriodUnit.WEEK), as_of
     return moved_back(as_of, condition.last.n, condition.last.unit), as_of

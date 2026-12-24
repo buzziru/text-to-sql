@@ -594,6 +594,11 @@ TIE_CASES = {
         by_order_count([STATE, WEEKDAY], "asc", limit={"n": 1, "per": ["customer_state"]}),
         STATE_WEEKDAYS + "QUALIFY ROW_NUMBER() OVER (PARTITION BY s ORDER BY n, {}) = 1 ORDER BY s", "w", "w DESC",
     ),
+    "groups_of_weekdays_begin_on_monday": TieCase(
+        by_order_count([WEEKDAY, STATE], "desc", limit={"n": 3, "per": ["purchase_date"]}),
+        STATE_WEEKDAYS.replace("SELECT s, ", "SELECT ").replace(", n FROM t", ", s, n FROM t")
+        + "QUALIFY ROW_NUMBER() OVER (PARTITION BY w ORDER BY n DESC, s) <= 3 ORDER BY {}, n DESC, s", "w", "1",
+    ),
     "dimension_that_always_goes_together": TieCase(
         by_order_count([{"id": "customer_city"}], "asc", limit={"n": 50}),
         "SELECT customer_city, customer_state, COUNT(*) FROM d GROUP BY 1, 2 ORDER BY 3, {} LIMIT 50", "1, 2", "2, 1",
@@ -726,7 +731,7 @@ def test_comparison_with_the_last_day_is_noted(case: MonthEndCase) -> None:
 
 class WeekCase(NamedTuple):
     query: dict[str, Any]
-    period: dict[str, Any]
+    filters: list[dict[str, Any]]
     notes: list[str]
 
 
@@ -735,22 +740,40 @@ BY_WEEK = {"metrics": [ORDERS], "dimensions": [{"id": "purchase_date", "grain": 
 WEEKLY = {"metrics": [{**ORDERS, "each": {"id": "purchase_date", "grain": "week", "stat": "avg"}}]}
 CUT_LAST_WEEK = "2018-08-27에 시작하는 주는 2018-08-31까지의 값이라 한 주가 다 차지 않았다."
 WEEK_CASES = {
-    "last_weeks": WeekCase(BY_WEEK, LAST_WEEKS, [CUT_LAST_WEEK]),
-    "average_of_last_weeks": WeekCase(WEEKLY, LAST_WEEKS, [CUT_LAST_WEEK]),
-    "sum_of_last_weeks": WeekCase({"metrics": [ORDERS]}, LAST_WEEKS, [CUT_LAST_WEEK]),
-    "both_ends": WeekCase(BY_WEEK, MARCH, [
+    "last_weeks": WeekCase(BY_WEEK, [LAST_WEEKS], [CUT_LAST_WEEK]),
+    "average_of_last_weeks": WeekCase(WEEKLY, [LAST_WEEKS], [CUT_LAST_WEEK]),
+    "sum_of_last_weeks": WeekCase({"metrics": [ORDERS]}, [LAST_WEEKS], [CUT_LAST_WEEK]),
+    "both_ends": WeekCase(BY_WEEK, [MARCH], [
         "2018-02-26에 시작하는 주는 2018-03-01부터의 값이라 한 주가 다 차지 않았다.",
         "2018-03-26에 시작하는 주는 2018-03-31까지의 값이라 한 주가 다 차지 않았다.",
     ]),
-    "whole_weeks": WeekCase(BY_WEEK, during("2018-03-05", "2018-04-02"), []),
-    "month": WeekCase({"metrics": [ORDERS]}, MARCH, []),
-    "weeks_of_another_time": WeekCase(BY_WEEK, during("2018-03-01", "2018-04-01", "delivered_date"), []),
+    "whole_weeks": WeekCase(BY_WEEK, [during("2018-03-05", "2018-04-02")], []),
+    "month": WeekCase({"metrics": [ORDERS]}, [MARCH], []),
+    "weeks_of_another_time": WeekCase(
+        BY_WEEK, [during("2018-03-01", "2018-04-01", "delivered_date")], [CUT_LAST_WEEK],
+    ),
+    "no_period": WeekCase(BY_WEEK, [], [CUT_LAST_WEEK]),
+    "period_beyond_the_data": WeekCase(BY_WEEK, [during("2018-01-01", "2019-01-01")], [CUT_LAST_WEEK]),
+    "orders_that_go_beyond_the_data": WeekCase({**BY_WEEK, "metrics": [{**ORDERS, "orders": "all"}]}, [], []),
+    "period_of_the_metric_is_narrower": WeekCase(
+        {**BY_WEEK, "metrics": [{**ORDERS, "filters": [during("2018-03-05", "2018-03-26")]}]}, [MARCH], [],
+    ),
+    "weeks_of_the_subtracted_metric": WeekCase(
+        {"metrics": [{**ORDERS, "calc": [{"type": "minus", "metric": "order_count", "filters": [LAST_WEEKS]}]}]},
+        [], [CUT_LAST_WEEK],
+    ),
+    "last_weeks_of_each_customer": WeekCase(
+        {"metrics": [ORDERS]},
+        [{"kind": "metric", "metric": "order_count", "per": "customer", "op": ">=", "value": 2,
+          "filters": [LAST_WEEKS]}],
+        [CUT_LAST_WEEK],
+    ),
 }
 
 
 @pytest.mark.parametrize("case", WEEK_CASES.values(), ids=WEEK_CASES)
 def test_weeks_cut_by_the_period_are_noted(case: WeekCase) -> None:
-    assert compiled({**case.query, "filters": [case.period]}).notes == case.notes
+    assert compiled({**case.query, "filters": case.filters}).notes == case.notes
 
 
 def elapsed(start: str, end: str) -> dict[str, Any]:

@@ -7,6 +7,7 @@ from datetime import date, timedelta
 from sqlglot import exp
 
 from text_to_sql.aggregate import (
+    AS_OF_DATE,
     DIALECT,
     VALUE,
     aggregate,
@@ -103,10 +104,11 @@ def compile_ir(ir: IR, ontology: Ontology) -> Compiled:
     if (ordered and any(map(ordered_names, table.dimensions))) or (ir.limit and ir.limit.per):
         query = exp.select("*").from_(query.subquery("result"))
     if ir.limit and ir.limit.per:
-        groups = [_output(name) for name in grouped_names(ir.limit.per, ir.dimensions, ontology)]
+        per = grouped_names(ir.limit.per, ir.dimensions, ontology)
+        groups = [_output(name) for name in per]
         rank = exp.Window(this=exp.RowNumber(), partition_by=groups, order=exp.Order(expressions=ordered))
         query = query.qualify(rank <= exp.Literal.number(ir.limit.n))
-        ordered = [*(exp.Ordered(this=group) for group in groups), *ordered]
+        ordered = [*(exp.Ordered(this=_sort_key(name, table.dimensions)) for name in per), *ordered]
     elif ir.limit:
         query = query.order_by(*ordered).limit(ir.limit.n)
     if ir.totals:
@@ -448,19 +450,22 @@ def _month_end_notes(ir: IR, ontology: Ontology) -> list[str]:
 
 
 def _cut_week_notes(ir: IR, ontology: Ontology) -> list[str]:
-    """주마다의 값이나 최근 몇 주의 값에, 기간의 시작이나 끝에서 잘린 주가 들 때의 안내."""
+    """주마다의 값이나 최근 몇 주의 값에, 기간이나 데이터의 끝에서 잘린 주가 들 때의 안내.
+
+    배송 완료 주문의 데이터는 기준일 전날에 끝난 것으로 본다.
+    """
     notes = []
-    for metric in ir.metrics:
-        weekly = {
-            ref.id for ref in (*metric.split(ir.dimensions), metric.each)
-            if isinstance(ref, (DimensionRef, Each)) and ref.grain is Grain.WEEK
-        }
-        for item in (*ir.filters, *metric.filters):
-            if not isinstance(item, TimeRangeFilter):
-                continue
-            if item.dimension not in weekly and (item.last is None or item.last.unit is not PeriodUnit.WEEK):
-                continue
-            start, end = time_bounds(item, ontology)
+    for use in ir.metric_uses():
+        ranges = [item for item in use.filters if isinstance(item, TimeRangeFilter)]
+        weekly = [ref.id for ref in use.dimensions if isinstance(ref, DimensionRef) and ref.grain is Grain.WEEK]
+        weekly += [item.dimension for item in ranges if item.last is not None and item.last.unit is PeriodUnit.WEEK]
+        for time in dict.fromkeys(weekly):
+            bounds = [time_bounds(item, ontology) for item in ranges if item.dimension == time]
+            ends = [end for _, end in bounds if end is not None]
+            if use.orders == "delivered":
+                ends.append(ontology.reference_dates[AS_OF_DATE].value)
+            start = max((start for start, _ in bounds if start is not None), default=None)
+            end = min(ends, default=None)
             if start is not None and start != week_start(start):
                 notes.append(f"{week_start(start)}에 시작하는 주는 {start}부터의 값이라 한 주가 다 차지 않았다.")
             if end is not None and end != week_start(end):

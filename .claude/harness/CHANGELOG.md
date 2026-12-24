@@ -135,3 +135,4 @@
 | 2026-12-25 | 보완 | workflow | `CLAUDE.md`, `scripts/compiled_snapshot.py` | 원천이나 컴파일러를 바꾸기 전후의 결과와 조인 수를 비교하는 스크립트를 명령에 더함 | 같은 비교를 두 번째로 하게 됨. IR 113개에 8초 | 장치 없음: 사람이 볼 때만 돌림 | 요청: 2026-12-24 |
 | 2026-12-25 | 보완 | workflow | `.claude/agents/sql-writer.md`, `eval/CLAUDE.md` | 원천 테이블 규칙을 `sql-writer` 정의에도 적고, 갈리는 해석을 `calc`로 넘긴다고 밝힘 | `sql-writer`는 `eval/CLAUDE.md`를 읽지 못해 그 규칙을 알 수 없었음 | tests/test_eval_set.py | 요청: 2026-12-25 |
 | 2026-12-25 | 보완 | domain-fact | `ontology/CLAUDE.md` | 결제와 리뷰 지표의 원천을 `gold.fact_payments`와 `gold.fact_reviews`로 정함 | 두 팩트를 만들어 지표가 모두 gold를 읽게 함(사용자 결정) | 장치 없음: 원천을 바꿀 때 평가에서 봄 | 요청: 2026-12-25 |
+| 2026-12-25 | 보완 | domain-fact | `ontology/CLAUDE.md` | 결과에 보이는 차원값의 꼴에 요일과 시간대를 더함 | 정답 SQL의 꼴을 이 문서에 맡기는데 `sql-writer`는 코드의 설명을 읽지 못함(사용자 결정: 요일은 이름, 월요일부터) | tests/test_compiler_results_db.py | 요청: 2026-12-25 |
