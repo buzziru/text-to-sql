@@ -13,12 +13,13 @@ from test_ir import NO_MISMATCH, listed_forms, month_end_ranges, needs_mismatch
 from test_ontology import METRICS, metric_sql
 
 from text_to_sql.config import DB_PATH
-from text_to_sql.ir import IR, DimensionRef, MetricRef, Op, Share
+from text_to_sql.ir import IR, DimensionRef, MetricRef, Share
 from text_to_sql.ir_forms import ir_forms
 from text_to_sql.ontology import BaseMetric, load_ontology
 from text_to_sql.validate import (
     validate,
 )
+from text_to_sql.values import Op
 
 type Item = dict[str, Any]
 type Rows = list[tuple[Any, ...]]

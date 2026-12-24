@@ -14,7 +14,6 @@ from text_to_sql.ir import (
     EntityDimension,
     Filter,
     MetricFilter,
-    Op,
     OrderScope,
     Per,
     SegmentFilter,
@@ -23,7 +22,7 @@ from text_to_sql.ir import (
     per_concepts,
 )
 from text_to_sql.ontology import DELIVERED_RULE, Ontology, RuleRef, Step
-from text_to_sql.values import Aggregation, Params
+from text_to_sql.values import Aggregation, Op, Params
 
 VALID_ORDER = SegmentFilter(kind="segment", rule=DELIVERED_RULE)
 _POSITIVE_OPS = {Op.NE: Op.EQ, Op.NOT_IN: Op.IN}

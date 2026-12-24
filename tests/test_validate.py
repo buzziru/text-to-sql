@@ -20,7 +20,6 @@ from text_to_sql.ir import (
     MetricRef,
     Minus,
     MovingAverage,
-    Op,
     OrderScope,
     Per,
     PeriodUnit,
@@ -40,7 +39,7 @@ from text_to_sql.validate import (
     ir_value_problems,
     validate,
 )
-from text_to_sql.values import Grain, Params, Scalar
+from text_to_sql.values import Grain, Op, Params, Scalar
 
 ONTOLOGY = load_ontology()
 
@@ -629,6 +628,10 @@ UNFIT = [
     Unfit("달의 시작일이 아닌 날짜", matching(PURCHASE_MONTH, "=", "2018-05-15"), "값의 꼴: month의 시작일"),
     Unfit("시간 차원에 수", matching("purchase_date", "=", 20180101), "값의 꼴: 시각"),
     Unfit("시각 차원이 날짜와 같음", matching("purchase_date", "=", "2018-05-01"), "grain을 day로"),
+    Unfit("시각 차원이 날짜까지", matching("purchase_date", "<=", "2018-05-01"), "grain을 day로"),
+    Unfit("시각 차원이 날짜 뒤", matching("purchase_date", ">", "2018-05-01"), "grain을 day로"),
+    Unfit("시각 차원이 날짜 사이", matching("purchase_date", "between", ["2018-05-01", "2018-05-31"]), "grain을 day로"),
+    Unfit("날짜 차원을 시각과 견줌", matching("estimated_date", "<", "2018-05-01 09:00"), "값의 꼴: 날짜(YYYY-MM-DD)"),
     Unfit("날짜 차원이 시각과 같음", matching("estimated_date", "=", "2018-05-01 09:00"), "값의 꼴: 날짜(YYYY-MM-DD)"),
     Unfit("경과 기간에 문자열", matching(REVIEW_TO_SHIPPING, "=", "3"), "값의 꼴: 수"),
     Unfit("없는 결제 수단", matching("payment_type", "in", ["credit_card", "pix"]), "없는 값이다: ['pix']"),
@@ -692,7 +695,11 @@ FIT = [
     Fit("참·거짓 차원", matching("late_delivery_status", "in", [True, False])),
     Fit("자른 시점", matching(PURCHASE_MONTH, ">=", "2018-05-01")),
     Fit("날짜 차원이 날짜와 같음", matching("estimated_date", "=", "2018-05-01")),
-    Fit("시각 차원과 날짜의 크기 비교", matching("purchase_date", ">=", "2018-05-01")),
+    Fit("날짜 차원이 날짜까지", matching("estimated_date", "<=", "2018-05-01")),
+    Fit("시각 차원이 날짜부터", matching("purchase_date", ">=", "2018-05-01")),
+    Fit("시각 차원이 날짜 앞", matching("purchase_date", "<", "2018-05-01")),
+    Fit("시각 차원이 시각까지", matching("purchase_date", "<=", "2018-05-01 09:00")),
+    Fit("하루로 묶은 시각 차원이 날짜까지", matching({"id": "purchase_date", "grain": "day"}, "<=", "2018-05-01")),
     Fit("하루로 묶은 시각 차원이 날짜와 같음", matching({"id": "purchase_date", "grain": "day"}, "=", "2018-05-01")),
     Fit("달 중간 날짜와 크기 비교", matching(PURCHASE_MONTH, ">=", "2018-05-15")),
     Fit("있는 결제 수단", matching("payment_type", "!=", "boleto")),

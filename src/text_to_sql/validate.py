@@ -19,7 +19,6 @@ from text_to_sql.ir import (
     MetricRef,
     Minus,
     MovingAverage,
-    Op,
     ResultMetric,
     RunningTotal,
     SegmentFilter,
@@ -46,12 +45,11 @@ from text_to_sql.ontology import (
     TimeDimension,
     params_problems,
 )
-from text_to_sql.values import Scalar, is_number
+from text_to_sql.values import Op, Scalar, is_number
 
 type Reference = tuple[str, str]
 
 _BLANK_IN_TOTALS = (RunningTotal, MovingAverage, Change)
-_MATCHING_OPS = (Op.EQ, Op.NE, Op.IN, Op.NOT_IN)
 
 
 @dataclass(frozen=True)
@@ -212,18 +210,18 @@ def _condition_problems(
     if isinstance(ref, EntityDimension) or ref.id is None:
         is_flag = isinstance(ref, EntityDimension) and ref.top_percent is not None
         name = ref.name if isinstance(ref, EntityDimension) else "elapsed"
-        if is_flag and op not in _MATCHING_OPS:
+        if is_flag and not op.is_matching:
             yield f"{name}: 순서가 없는 값이라 {op}로 견주지 못한다"
         if wrong := [item for item in values if not (isinstance(item, bool) if is_flag else is_number(item))]:
             yield f"{name}: 조건에 쓸 수 없는 값이다: {wrong}. 값의 꼴: {'true나 false' if is_flag else '수'}"
         return
     dimension = ontology.dimensions[ref.id]
-    if op not in _MATCHING_OPS and not dimension.is_ordered:
+    if not op.is_matching and not dimension.is_ordered:
         yield f"{ref.id}: 순서가 없는 값이라 {op}로 견주지 못한다"
         return
-    if op in _MATCHING_OPS:
+    if op.is_matching:
         values = [item for item in values if item not in ontology.null_labels(ref.id)]
-    if wrong := [item for item in values if not dimension.accepts(item, ref.grain, op in _MATCHING_OPS)]:
+    if wrong := [item for item in values if not dimension.accepts(item, ref.grain, op)]:
         yield f"{ref.id}: 조건에 쓸 수 없는 값이다: {wrong}. 값의 꼴: {dimension.expected_value(ref.grain)}"
     elif (known := ontology.listed_values(ref.id)) and (unknown := [item for item in values if item not in known]):
         yield f"{ref.id}: 없는 값이다: {unknown}. 있는 값은 {', '.join(known)}이다"

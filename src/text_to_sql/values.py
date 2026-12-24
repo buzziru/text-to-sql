@@ -15,6 +15,25 @@ def is_number(value: object) -> TypeGuard[int | float]:
     return isinstance(value, (int, float)) and not isinstance(value, bool)
 
 
+class Op(StrEnum):
+    EQ = "="
+    NE = "!="
+    GT = ">"
+    GTE = ">="
+    LT = "<"
+    LTE = "<="
+    BETWEEN = "between"
+    IN = "in"
+    NOT_IN = "not_in"
+    IS_NULL = "is_null"
+    IS_NOT_NULL = "is_not_null"
+
+    @property
+    def is_matching(self) -> bool:
+        """값이 같은지 보는 연산인지 본다. 나머지는 크기를 견주거나 비었는지 본다."""
+        return self in (Op.EQ, Op.NE, Op.IN, Op.NOT_IN)
+
+
 class Grain(StrEnum):
     """시간 차원을 묶는 단위.
 
@@ -48,7 +67,7 @@ class Grain(StrEnum):
         return starts.get(self, True)
 
     def has_number(self, number: float) -> bool:
-        """날짜에서 뽑은 번호로 나올 수 있는 수인지 본다. 요일의 시작 번호는 정하지 않아 0~7을 모두 받는다."""
+        """날짜에서 뽑은 번호로 나올 수 있는 수인지 본다. 요일은 0~7을 받는다."""
         low, high = {Grain.MONTH_OF_YEAR: (1, 12), Grain.HOUR: (0, 23)}.get(self, (0, 7))
         return low <= number <= high and number == int(number)
 

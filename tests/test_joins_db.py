@@ -14,7 +14,6 @@ from text_to_sql.ir import (
     Elapsed,
     Filter,
     MetricFilter,
-    Op,
     OrderScope,
     Per,
     PeriodUnit,
@@ -25,6 +24,7 @@ from text_to_sql.ir import (
 )
 from text_to_sql.joins import VALID_ORDER, ExistsFilter, JoinPlan, Node, Rejection, plan_joins, releases_orders
 from text_to_sql.ontology import AttributeRef, BaseMetric, DirectMapping, Ontology, RatioMetric, RuleRef, load_ontology
+from text_to_sql.values import Op
 
 type RowCount = Callable[[str], int]
 
