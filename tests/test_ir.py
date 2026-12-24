@@ -210,6 +210,15 @@ class Invalid(NamedTuple):
 
 
 INVALID = {
+    "나눌 지표와 뺄 지표의 split_by를 합치면 같은 차원이 두 번 든다": Invalid(
+        "내용이 같은 차원이 두 번 있다",
+        {
+            "metrics": [{"id": "payment_amount", "calc": [
+                {"type": "divide", "metric": "order_count", "split_by": {"customer_state": "product_category"}},
+                {"type": "minus", "metric": "product_amount", "split_by": {"seller_state": "product_category"}},
+            ]}],
+            "dimensions": [{"id": "customer_state"}, {"id": "seller_state"}],
+        }),
     "개체별 지표 조건의 값이 문자열이다": Invalid(
         "Input should be a valid integer", {"metrics": METRIC, "filters": [HAS_ITEM | {"value": "2"}]}),
     "개체별 지표 조건의 값이 참이다": Invalid(

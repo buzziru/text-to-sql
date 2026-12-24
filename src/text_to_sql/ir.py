@@ -926,7 +926,13 @@ class IR(_Model):
         """결과 행을 만들 지표가 있는지, `each`를 쓸 수 있는지, 조건이 서로 어긋나지 않는지 본다."""
         if self.dimensions and all(None in metric.split_by.values() for metric in self.metrics):
             raise ValueError("결과의 모든 차원으로 나누는 지표가 하나는 있어야 한다")
-        for measure in (*self.metrics, *self.operands()):
+        divisors = [
+            divisor
+            for metric in self.metrics
+            for calc in metric.calc
+            if isinstance(calc, Minus) and (divisor := self._divisor_of(calc, metric)) is not None
+        ]
+        for measure in (*self.metrics, *self.operands(), *divisors):
             _check_distinct(measure.split(self.dimensions))
             _check_conflict([*self.filters, *measure.filters])
             if measure.each is not None:
