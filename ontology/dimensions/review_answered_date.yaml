@@ -1,0 +1,20 @@
+id: review_answered_date
+
+name: Review Answered Date
+
+aliases:
+  - 리뷰 답변 시점
+  - {text: 리뷰 답변일, grain: day}
+  - {text: 리뷰 답변 월, grain: month}
+
+source:
+  concept: review
+  attribute: review_answer_timestamp
+
+data_type: timestamp
+
+time_grains:
+  - day
+  - month
+  - quarter
+  - year

@@ -107,11 +107,11 @@ def test_only_optional_keys_can_be_removed() -> None:
 
 FREE_TEXT = {
     "id", "name", "description", "aliases", "data_type", "text", "null_label", "labels", "unknown_when",
-    "category", "related_terms", "term", "question", "label",
+    "category", "related_terms", "term", "question", "label", "reason",
 }
 CHECKED_ELSEWHERE = {
     "table", "column", "condition", "value", "operator", "type", "aggregation", "operation", "time_grains", "grain",
-    "null_policy", "severity", "value_domain",
+    "null_policy", "severity", "value_domain", "columns",
 }
 OPTIONAL: dict[str, set[str]] = {
     "concepts": {"attributes.aliases", "attributes.value_domain"},
@@ -127,6 +127,7 @@ OPTIONAL: dict[str, set[str]] = {
     "ambiguous_terms": {"options.metric"},
     "reference_dates": set(),
     "parameters": {"max_days_between"},
+    "excluded_columns": set(),
 }
 REFERENCED = [name for name in SECTIONS if name != "reference_dates"]
 

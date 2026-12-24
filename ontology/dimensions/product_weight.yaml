@@ -1,0 +1,15 @@
+id: product_weight
+
+name: Product Weight
+
+aliases:
+  - 상품 무게
+  - 상품 중량
+
+source:
+  concept: product
+  attribute: product_weight_g
+
+data_type: number
+
+null_label: 무게 기록 없음

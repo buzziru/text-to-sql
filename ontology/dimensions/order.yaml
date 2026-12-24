@@ -1,0 +1,12 @@
+id: order
+
+name: Order
+
+aliases:
+  - 주문
+
+source:
+  concept: order
+  attribute: order_id
+
+data_type: string

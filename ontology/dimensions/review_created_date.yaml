@@ -1,0 +1,20 @@
+id: review_created_date
+
+name: Review Created Date
+
+aliases:
+  - 리뷰 작성 시점
+  - {text: 리뷰 작성일, grain: day}
+  - {text: 리뷰 작성 월, grain: month}
+
+source:
+  concept: review
+  attribute: review_creation_date
+
+data_type: date
+
+time_grains:
+  - day
+  - month
+  - quarter
+  - year

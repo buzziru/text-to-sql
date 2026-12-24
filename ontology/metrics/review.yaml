@@ -21,3 +21,54 @@ metrics:
 
     default_filters:
       - rule: valid_order
+
+  - id: review_count
+    name: Review Count
+    aliases:
+      - 리뷰 수
+      - 리뷰 건수
+
+    description: >
+      리뷰의 수. 여러 주문에 붙은 같은 리뷰는 하나로 센다.
+
+    aggregation: COUNT_DISTINCT
+
+    grain:
+      concept: review
+      attribute:
+        - review_id
+        - order_id
+
+    source:
+      table: silver.order_reviews
+      column: review_id
+
+    default_filters:
+      - rule: valid_order
+
+  - id: average_answer_hours
+    name: Average Answer Hours
+    aliases:
+      - 평균 리뷰 답변 시간
+      - 리뷰 답변까지 걸린 평균 시간
+
+    description: >
+      리뷰 작성일의 0시부터 답변 시각까지 걸린 시간의 평균. 작성 시각은 기록되지 않아 날짜로 센다. 여러 주문에 붙은 리뷰는 주문마다 한 번씩 반영한다.
+
+    aggregation: AVG
+
+    grain:
+      concept: review
+      attribute:
+        - review_id
+        - order_id
+
+    source:
+      table: silver.order_reviews
+      column:
+        - review_created_date
+        - review_answered_at
+      operation: hours_between
+
+    default_filters:
+      - rule: valid_order

@@ -212,7 +212,7 @@ IR로 적지 못하는 질문과 그 까닭은 `docs/ideas.md`의 "IR에 넣지 
 ### Q10 결제 수단별 결제 금액은?
 
 ```json
-{"id": "Q10", "needs": ["dimension:payment_type"], "ir": {
+{"id": "Q10", "needs": [], "ir": {
   "metrics": [{"id": "payment_amount"}],
   "dimensions": [{"id": "payment_type"}]
 }}
@@ -353,13 +353,11 @@ IR로 적지 못하는 질문과 그 까닭은 `docs/ideas.md`의 "IR에 넣지 
 
 ### Q23 구매 횟수별 고객 수는?
 
-`customer_purchase_count`는 `gold.dim_customers.purchase_date_count`(주문한 날짜 수)를 원천으로 둔 고객 차원이다.
-
 ```json
-{"id": "Q23", "needs": ["dimension:customer_purchase_count"], "ir": {
+{"id": "Q23", "needs": [], "ir": {
   "metrics": [{"id": "customer_count"}],
-  "dimensions": [{"id": "customer_purchase_count"}],
-  "order_by": [{"by": "customer_purchase_count"}]
+  "dimensions": [{"id": "purchase_date_count"}],
+  "order_by": [{"by": "purchase_date_count"}]
 }}
 ```
 
@@ -368,10 +366,10 @@ IR로 적지 못하는 질문과 그 까닭은 `docs/ideas.md`의 "IR에 넣지 
 구매 횟수는 1 이상이므로 경계 2, 3, 5가 네 구간을 만든다.
 
 ```json
-{"id": "Q24", "needs": ["dimension:customer_purchase_count"], "ir": {
+{"id": "Q24", "needs": [], "ir": {
   "metrics": [{"id": "customer_count"}, {"id": "product_revenue", "calc": [{"type": "divide", "metric": "customer_count"}], "name": "revenue_per_customer"}],
-  "dimensions": [{"id": "customer_purchase_count", "bins": [2, 3, 5]}],
-  "order_by": [{"by": "customer_purchase_count"}]
+  "dimensions": [{"id": "purchase_date_count", "bins": [2, 3, 5]}],
+  "order_by": [{"by": "purchase_date_count"}]
 }}
 ```
 
@@ -881,7 +879,7 @@ Q29는 관측 기간과 관계없이 재구매한 고객 수를 세므로 Q29의
 ### Q65 1\~2점 리뷰 비율이 높은 카테고리 10개는? 리뷰가 100건 이상인 카테고리만 보고 리뷰 수도 함께
 
 ```json
-{"id": "Q65", "needs": ["dimension:review_record_score", "metric:review_count"], "ir": {
+{"id": "Q65", "needs": [], "ir": {
   "metrics": [
     {"id": "review_count"},
     {"id": "review_count", "name": "low_rate", "filters": [{"kind": "dimension", "dimension": {"id": "review_record_score"}, "op": "<=", "value": 2}], "calc": [{"type": "divide", "metric": "review_count"}]}
@@ -995,7 +993,7 @@ Q29는 관측 기간과 관계없이 재구매한 고객 수를 세므로 Q29의
 ### Q71 결제 금액이 주문 금액보다 0.01헤알 넘게 큰 주문 가운데 신용카드를 쓴 주문의 비율은?
 
 ```json
-{"id": "Q71", "needs": ["dimension:payment_type"], "ir": {
+{"id": "Q71", "needs": [], "ir": {
   "metrics": [
     {"id": "order_count"},
     {"id": "order_count", "name": "share", "calc": [{"type": "share"}]}
@@ -1058,7 +1056,7 @@ Q29는 관측 기간과 관계없이 재구매한 고객 수를 세므로 Q29의
 "받은 기록이 없다"는 그날까지 받은 건수가 0이라는 개체별 지표 조건으로 적는다. 받은 날이 없는 주문과 그 뒤에 받은 주문이 모두 든다. 30일이 지났다는 조건은 넘긴 날의 범위로 바꿔 적는다. 받지 못한 주문을 찾으므로 두 지표 모두 모든 상태의 주문을 센다.
 
 ```json
-{"id": "Q75", "needs": ["dimension:order"], "ir": {
+{"id": "Q75", "needs": [], "ir": {
   "metrics": [{"id": "order_count", "orders": "all"}],
   "dimensions": [{"id": "order"}, {"id": "carrier_date", "grain": "day"}],
   "filters": [

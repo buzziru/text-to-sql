@@ -1,0 +1,20 @@
+id: shipping_limit_date
+
+name: Shipping Limit Date
+
+aliases:
+  - 발송 기한
+  - {text: 발송 기한일, grain: day}
+  - {text: 발송 기한 월, grain: month}
+
+source:
+  concept: order_item
+  attribute: shipping_limit_date
+
+data_type: timestamp
+
+time_grains:
+  - day
+  - month
+  - quarter
+  - year

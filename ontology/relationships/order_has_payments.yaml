@@ -7,6 +7,8 @@ target: payment
 
 type: one_to_many
 
+null_label: 결제 기록 없음
+
 description: >
   하나의 Order는 여러 결제 수단으로 나누어 결제할 수 있어 복수의 Payment와 연결될 수 있다.
 

@@ -1,0 +1,13 @@
+id: purchase_date_count
+
+name: Purchase Date Count
+
+aliases:
+  - 구매 날짜 수
+  - 구매한 날 수
+
+source:
+  concept: customer
+  attribute: purchase_date_count
+
+data_type: number

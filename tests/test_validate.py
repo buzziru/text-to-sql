@@ -312,13 +312,13 @@ def released_entity_dimension(metric: str, orders: OrderScope) -> IR:
     released_result, released_minus, released_divide, released_having, released_metric_filter,
     released_metric_filter_minus, released_entity_dimension,
 ])
-def test_only_order_and_payment_metrics_release_delivered_in_every_place(
+def test_only_metrics_within_one_order_release_delivered_in_every_place(
     build: Callable[[str, OrderScope], IR], metric: str
 ) -> None:
     problems = list(ir_order_problems(build(metric, "all"), ONTOLOGY))
     assert len(problems) == 1, problems
     assert list(ir_order_problems(build(metric, "delivered"), ONTOLOGY)) == []
-    for releasable in ("customer_count", "average_order_value", "payment_amount", "payment_count"):
+    for releasable in ("customer_count", "average_order_value", "payment_amount", "payment_count", "review_count"):
         assert list(ir_order_problems(build(releasable, "all"), ONTOLOGY)) == []
 
 
@@ -467,7 +467,7 @@ def test_customer_values_do_not_release_delivered(of: DimensionRef) -> None:
     assert list(ir_order_problems(average("customer", of), ONTOLOGY)) == []
 
 
-@pytest.mark.parametrize("per", ["order", "order_item", "payment"])
+@pytest.mark.parametrize("per", ["order", "order_item", "payment", "review"])
 @pytest.mark.parametrize("of", [SCORE, APPROVAL_TO_CARRIER], ids=["수치", "두 시점"])
 def test_order_values_release_delivered(of: DimensionRef, per: str) -> None:
     assert list(ir_order_problems(average(per, of, "all"), ONTOLOGY)) == []

@@ -2,7 +2,7 @@ import re
 import statistics
 from collections import defaultdict
 from collections.abc import Callable, Iterator
-from datetime import date, datetime
+from datetime import date, datetime, time
 from decimal import Decimal
 from pathlib import Path
 from typing import Any, NamedTuple
@@ -134,7 +134,11 @@ AGGREGATES = {
     "SUM": "SUM({})", "COUNT": "COUNT({})", "COUNT_DISTINCT": "COUNT(DISTINCT {})",
     "AVG": "AVG({})", "MEDIAN": "MEDIAN({})",
 }
-OPERATIONS = {"add": "{} + {}", "days_between": "DATE_DIFF('day', CAST({} AS DATE), CAST({} AS DATE))"}
+OPERATIONS = {
+    "add": "{} + {}",
+    "days_between": "DATE_DIFF('day', CAST({} AS DATE), CAST({} AS DATE))",
+    "hours_between": "DATE_DIFF('second', {}, {}) / 3600",
+}
 
 
 def metric_sql(item: Item, params: Params = SAMPLE_PARAMS) -> str:
@@ -234,7 +238,7 @@ def test_gold_date_check_finds_violations_per_file() -> None:
         "03_fact_orders.sql: 날짜 리터럴은 기준일 별칭으로만 쓴다"]
 
 
-def test_metrics_on_all_orders_count_valid_orders_by_default() -> None:
+def test_metrics_on_all_orders_count_valid_orders_by_default(columns: Columns) -> None:
     missing = [
         id_ for id_, item in METRICS.items()
         if item["aggregation"] != "RATIO"
@@ -242,6 +246,7 @@ def test_metrics_on_all_orders_count_valid_orders_by_default() -> None:
             item["default_filters"]
             if item["source"]["table"] == "gold.dim_customers"
             else {"rule": "valid_order"} in item["default_filters"]
+            or (item["source"]["table"], "order_id") not in columns
         )
     ]
     assert missing == []
@@ -523,6 +528,32 @@ def test_average_delivery_days_matches_silver_order_dates(con: duckdb.DuckDBPyCo
         if status == "delivered" and delivered is not None
     ]
     assert metric_value(con, "average_delivery_days") == pytest.approx(statistics.mean(days))
+
+
+class ReviewRecord(NamedTuple):
+    review: str
+    created: date
+    answered: datetime
+    status: str
+
+
+def answer_hours(record: ReviewRecord) -> float:
+    return (record.answered - datetime.combine(record.created, time.min)).total_seconds() / 3600
+
+
+def test_review_and_product_metrics_match_silver_rows(con: duckdb.DuckDBPyConnection) -> None:
+    records = [ReviewRecord(*row) for row in con.execute(
+        "SELECT r.review_id, r.review_created_date, r.review_answered_at, o.order_status"
+        " FROM silver.order_reviews r JOIN silver.orders o USING (order_id)"
+    ).fetchall()]
+    delivered = [record for record in records if record.status == "delivered"]
+    products = [product for product, in con.execute("SELECT product_id FROM silver.products").fetchall()]
+    expected = {
+        "review_count": len({record.review for record in delivered}),
+        "average_answer_hours": statistics.mean(map(answer_hours, delivered)),
+        "product_count": len(set(products)),
+    }
+    assert {metric: metric_value(con, metric) for metric in expected} == pytest.approx(expected)
 
 
 class SoldItem(NamedTuple):
