@@ -39,7 +39,7 @@ def test_question_reviewer_reads_only_its_inputs(case: ToolCall, tmp_path: Path)
 
 
 @pytest.mark.parametrize("case", [
-    ToolCall("Read", {"file_path": "sql/gold/03_fact_orders.sql"}, False),
+    ToolCall("Read", {"file_path": "sql/gold/02_fact_orders.sql"}, False),
     ToolCall("Grep", {"pattern": "x", "path": "ontology"}, False),
     ToolCall("Read", {"file_path": "docs/question_checks/a/judgements.jsonl"}, True),
     ToolCall("Read", {"file_path": "src/text_to_sql/ir.py"}, True),

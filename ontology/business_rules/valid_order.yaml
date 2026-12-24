@@ -10,4 +10,4 @@ condition: >
 
 scope:
   concept: order
-  table: silver.orders
+  table: gold.fact_orders

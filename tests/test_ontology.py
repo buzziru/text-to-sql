@@ -203,8 +203,8 @@ def test_gold_date_check_finds_violations_per_file() -> None:
         "06_dim_sellers.sql: 기준일 별칭이 기대와 다르다"]
     assert gold_date_problems({"06_dim_sellers.sql": "DATE '2000-01-01' AS start_date"}) == [
         "06_dim_sellers.sql: start_date=2000-01-01"]
-    assert gold_date_problems({"03_fact_orders.sql": "WHERE d > '2017-01-01'"}) == [
-        "03_fact_orders.sql: 날짜 리터럴은 기준일 별칭으로만 쓴다"]
+    assert gold_date_problems({"02_fact_orders.sql": "WHERE d > '2017-01-01'"}) == [
+        "02_fact_orders.sql: 날짜 리터럴은 기준일 별칭으로만 쓴다"]
 
 
 def test_metrics_on_all_orders_count_valid_orders_by_default(columns: Columns) -> None:

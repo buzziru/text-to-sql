@@ -220,8 +220,10 @@ NULL은 비교할 값이 없다는 뜻이다. 시각 비교는 한쪽 시각이 
 | `purchased_at` | TIMESTAMP | | 주문한 시각 |
 | `customer_id` | VARCHAR | | 주문마다 새로 만든 고객 식별자 |
 | `customer_unique_id` | VARCHAR | | 실제 고객 식별자 |
+| `customer_state` | VARCHAR | | 배송지 주 |
 | `product_id` | VARCHAR | | 상품 식별자 |
 | `seller_id` | VARCHAR | | 판매자 식별자 |
+| `shipping_limit_at` | TIMESTAMP | | 판매자가 배송업체에 넘겨야 하는 기한 |
 | `price` | DECIMAL(12,2) | | 상품 가격 |
 | `freight_value` | DECIMAL(12,2) | | 배송비 |
 | `distance_km` | DOUBLE | 있음 | 고객과 판매자의 우편번호 대표 좌표 사이 지표면 최단 거리(km). 좌표가 없으면 NULL |

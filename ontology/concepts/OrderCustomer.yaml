@@ -20,7 +20,7 @@ attributes:
     name: Customer ID
     description: 주문 단위의 고객 레코드 식별자
     source:
-      table: silver.customers
+      table: gold.fact_orders
       column: customer_id
     data_type: string
 
@@ -38,7 +38,7 @@ attributes:
     description: >
       고객 레코드에 연결된 배송지 도시.
     source:
-      table: silver.customers
+      table: gold.fact_orders
       column: customer_city
     data_type: string
 
@@ -47,6 +47,6 @@ attributes:
     description: >
       고객 레코드에 연결된 배송지의 브라질 주(State).
     source:
-      table: silver.customers
+      table: gold.fact_orders
       column: customer_state
     data_type: string

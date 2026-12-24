@@ -260,8 +260,8 @@ def test_interrupt_rolls_back(con: duckdb.DuckDBPyConnection, monkeypatch: pytes
 
 def test_sql_error_names_file_and_rolls_back(con: duckdb.DuckDBPyConnection, sql_dir: Path) -> None:
     con.execute("CREATE TABLE silver.orders AS SELECT 1 AS previous")
-    replace(sql_dir / "gold" / "03_fact_orders.sql", "silver.orders", "silver.missing")
+    replace(sql_dir / "gold" / "02_fact_orders.sql", "silver.orders", "silver.missing")
     with pytest.raises(duckdb.CatalogException) as error:
         build(con, sql_dir)
-    assert "03_fact_orders.sql" in error.value.__notes__[0]
+    assert "02_fact_orders.sql" in error.value.__notes__[0]
     assert con.execute("FROM silver.orders").fetchall() == [(1,)]

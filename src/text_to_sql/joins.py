@@ -51,6 +51,11 @@ class Join:
     matches_one: bool
     relationship: str | None = None
 
+    @property
+    def same_row(self) -> bool:
+        """같은 테이블을 한 행만 가리키는 같은 컬럼으로 이으면 양쪽이 같은 행이다."""
+        return self.matches_one and self.left.table == self.right.table and self.left_columns == self.right_columns
+
 
 @dataclass(frozen=True)
 class ExistsFilter:
@@ -89,7 +94,7 @@ def nearest_column(node: Node, column: str, joins: list[Join], copies: Copies) -
         node = join.left
         found = [copies.get((node.table, (other.table, name))) for other, name in same.items()]
         if join.right in same:
-            found.append(keys.get(same[join.right]))
+            found.append(same[join.right] if join.same_row else keys.get(same[join.right]))
         if name := next((name for name in found if name is not None), None):
             same[node] = name
     return list(same.items())[-1]

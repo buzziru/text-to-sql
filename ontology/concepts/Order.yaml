@@ -22,7 +22,7 @@ attributes:
       - 주문 ID
     description: 개별 주문 식별자
     source:
-      table: silver.orders
+      table: gold.fact_orders
       column: order_id
     data_type: string
 
@@ -32,7 +32,7 @@ attributes:
       - 주문 상태
     description: 고객의 결제 승인 여부, 배송 진행 상태, 취소 등 주문의 현재 처리 상태를 나타내는 값
     source:
-      table: silver.orders
+      table: gold.fact_orders
       column: order_status
     data_type: string
 
@@ -43,7 +43,7 @@ attributes:
       - 주문 시점
     description: 고객이 주문을 생성한 날짜와 시각
     source:
-      table: silver.orders
+      table: gold.fact_orders
       column: purchased_at
     data_type: timestamp
 
@@ -54,7 +54,7 @@ attributes:
       - 결제 승인 시점
     description: 결제가 승인된 날짜와 시각
     source:
-      table: silver.orders
+      table: gold.fact_orders
       column: approved_at
     data_type: timestamp
 
@@ -64,7 +64,7 @@ attributes:
       - 배송업체 전달 시점
     description: 상품이 배송업체에 인계된 날짜와 시각
     source:
-      table: silver.orders
+      table: gold.fact_orders
       column: handed_to_carrier_at
     data_type: timestamp
 
@@ -74,7 +74,7 @@ attributes:
       - 고객 배송 시점
     description: 상품이 고객에게 전달되어 배송 완료된 날짜와 시각. 판매자가 여럿인 주문은 먼저 도착한 상품의 시각일 수 있다.
     source:
-      table: silver.orders
+      table: gold.fact_orders
       column: delivered_at
     data_type: timestamp
 
@@ -84,7 +84,7 @@ attributes:
       - 배송 예정일
     description: 주문 시 고객에게 안내된 배송 예정 날짜
     source:
-      table: silver.orders
+      table: gold.fact_orders
       column: estimated_delivery_date
     data_type: date
 
