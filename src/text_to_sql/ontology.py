@@ -205,8 +205,10 @@ class TimeDimension(_Dimension):
 
     def expected_value(self, grain: Grain | None) -> str:
         """조건에 적을 값의 꼴."""
+        if grain is None and self.data_type == "date":
+            return "날짜(YYYY-MM-DD)"
         if grain is None:
-            return "날짜(YYYY-MM-DD)나 시각(YYYY-MM-DD HH:MM)"
+            return "시각(YYYY-MM-DD HH:MM). 크기 비교에는 날짜(YYYY-MM-DD)도 쓰고, 하루와 같은지는 grain을 day로 적는다"
         return f"{grain}에 나오는 번호" if grain.is_extracted else f"{grain}의 시작일(YYYY-MM-DD)"
 
     def accepts(self, value: Scalar, grain: Grain | None, is_exact: bool) -> bool:
@@ -220,7 +222,12 @@ class TimeDimension(_Dimension):
             moment = datetime.fromisoformat(value)
         except ValueError:
             return False
-        return grain is None or not is_exact or grain.has_start(moment.date())
+        if not is_exact:
+            return True
+        if grain is None:
+            has_time = len(value) > len("YYYY-MM-DD")
+            return has_time == (self.data_type == "timestamp")
+        return grain.has_start(moment.date())
 
     @model_validator(mode="after")
     def _alias_grains_are_time_grains(self) -> Self:
