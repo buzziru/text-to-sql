@@ -163,14 +163,25 @@ def monthly(stat: str, skip_empty: bool = False) -> dict[str, Any]:
 
 
 EACH_CASES = [
-    Case(
-        "a_day_that_starts_before_the_hour_still_counts",
-        {"metrics": [{"id": "order_count", "each": {"id": "purchase_date", "grain": "day", "stat": "avg"}}],
-         "filters": [during("2018-03-01", "2018-04-01"), {
-             "kind": "dimension", "dimension": {"id": "purchase_date"}, "op": ">=", "value": "2018-03-10 12:00",
-         }]},
-        "SELECT COUNT(*) / {} FROM d WHERE purchased_at >= '2018-03-10 12:00' AND purchased_at < '2018-04-01'",
-        "22", "21",
+    *(
+        Case(
+            f"days_with_a_matching_moment_count_{name}",
+            {"metrics": [{"id": "order_count", "each": {"id": "purchase_date", "grain": "day", "stat": "avg"}}],
+             "filters": [during("2018-03-01", "2018-04-01"), {
+                 "kind": "dimension", "dimension": {"id": "purchase_date"}, "op": op, "value": value,
+             }]},
+            f"""SELECT COUNT(*) / {{}} FROM d WHERE {where}
+            AND purchased_at >= '2018-03-01' AND purchased_at < '2018-04-01'""",
+            days, wrong,
+        )
+        for name, op, value, where, days, wrong in [
+            ("from", ">=", "2018-03-10 12:00", "purchased_at >= '2018-03-10 12:00'", "22", "21"),
+            ("after", ">", "2018-03-10 12:00", "purchased_at > '2018-03-10 12:00'", "22", "21"),
+            ("before", "<", "2018-03-10 12:00", "purchased_at < '2018-03-10 12:00'", "10", "9"),
+            ("between", "between", ["2018-03-10 12:00", "2018-03-12 12:00"],
+             "purchased_at BETWEEN '2018-03-10 12:00' AND '2018-03-12 12:00'", "3", "2"),
+            ("except", "!=", "2018-03-10 00:00", "purchased_at <> '2018-03-10'", "31", "30"),
+        ]
     ),
     Case(
         "months_without_orders_count_as_zero",
@@ -600,6 +611,9 @@ class OrderCase(NamedTuple):
 ORDER_CASES = [
     OrderCase("order_count", elapsed("approved_date", "carrier_date"), "승인 시점, 인계 시점"),
     OrderCase("order_count", elapsed("carrier_date", "delivered_date"), "인계 시점, 수령 시점"),
+    OrderCase("order_count", elapsed("purchase_date", "carrier_date"), "구매 시점, 인계 시점"),
+    OrderCase("order_count", elapsed("approved_date", "delivered_date"), "승인 시점, 수령 시점"),
+    OrderCase("order_count", elapsed("purchase_date", "delivered_date"), None),
     OrderCase("review_count", elapsed("purchase_date", "review_created_date"), "구매 시점, 리뷰 작성 시점"),
     OrderCase("order_item_count", elapsed("approved_date", "shipping_limit_date"), "승인 시점, 발송 기한"),
     OrderCase("order_item_count", elapsed("shipping_limit_date", "estimated_date"), "발송 기한, 예정일"),
