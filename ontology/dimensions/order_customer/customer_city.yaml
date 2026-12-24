@@ -14,15 +14,5 @@ source:
 
 data_type: string
 
-result_notes:
-  - metric: repeat_customer_count
-    text: 여러 도시에 걸쳐 주문한 재구매 고객은 도시마다 세므로, 도시별 재구매 고객 수의 합이 전체 재구매 고객 수보다 클 수 있다.
-  - metric: seller_count
-    text: 여러 도시의 주문에 상품을 판 판매자는 도시마다 세므로, 도시별 판매자 수의 합이 전체 판매자 수보다 클 수 있다.
-  - metric: sold_product_count
-    text: 여러 도시에서 팔린 상품은 도시마다 세므로, 도시별 상품 종류 수의 합이 전체 상품 종류 수보다 클 수 있다.
-  - metric: customer_count
-    text: 일부 고객은 주문마다 배송지 도시가 달라, 도시별 고객 수의 합이 전체 고객 수보다 클 수 있다.
-
 group_with:
   - customer_state

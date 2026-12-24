@@ -46,6 +46,7 @@ from text_to_sql.ir import (
     ValueAggregate,
     divisor_of,
 )
+from text_to_sql.joins import dimension_nodes
 from text_to_sql.ontology import CategoryDimension, Ontology, RatioMetric
 from text_to_sql.values import Op, Scalar
 
@@ -60,6 +61,7 @@ class Compiled:
     """`columns`는 결과 열의 이름이고 앞의 `dimensions`개가 차원이다.
 
     `null_labels`는 빈 값이 NULL로 남는 차원 열과, 그 값을 보일 때 쓸 이름이다. `has_total`이면 마지막 행이 합계다.
+    `notes`는 결과와 함께 보여 줄 안내다.
     """
 
     query: exp.Select
@@ -67,6 +69,7 @@ class Compiled:
     dimensions: int
     null_labels: dict[str, str]
     has_total: bool
+    notes: list[str]
 
     def sql(self, dialect: str = DIALECT) -> str:
         return self.query.sql(dialect=dialect, pretty=True)
@@ -104,7 +107,14 @@ def compile_ir(ir: IR, ontology: Ontology) -> Compiled:
         ordered = [exp.Ordered(this=_output(_IS_TOTAL)), *ordered]
     if ordered:
         query = query.order_by(*ordered, append=False)
-    return Compiled(query, [*table.names, *metrics], len(table.names), table.null_labels(), ir.totals is not None)
+    return Compiled(
+        query=query,
+        columns=[*table.names, *metrics],
+        dimensions=len(table.names),
+        null_labels=table.null_labels(),
+        has_total=ir.totals is not None,
+        notes=_overlap_notes(ir, ontology),
+    )
 
 
 @dataclass(frozen=True)
@@ -343,6 +353,21 @@ class _Table:
         dimension = self._ontology.dimensions[ref.id] if isinstance(ref, DimensionRef) and ref.id else None
         labels = (dimension.labels or {}) if isinstance(dimension, CategoryDimension) else {}
         return [labels[item] if isinstance(item, bool) else item for item in wanted]
+
+
+def _overlap_notes(ir: IR, ontology: Ontology) -> list[str]:
+    """행마다 센 값을 더하면 전체보다 클 수 있는 지표의 안내."""
+    names: dict[str, None] = {}
+    for metric in ir.metrics:
+        if isinstance(metric, ValueAggregate) or metric.each:
+            continue
+        item = ontology.metrics[metric.id]
+        if isinstance(item, RatioMetric) or not all(isinstance(calc, (Share, RunningTotal)) for calc in metric.calc):
+            continue
+        nodes = [node for ref in metric.split(ir.dimensions) for node in dimension_nodes(ref, ontology)]
+        if any(ontology.counts_again(item, node.concept) for node in nodes):
+            names[next((alias for alias in item.aliases if isinstance(alias, str)), item.name)] = None
+    return [f"{name}: 한 대상을 여러 행에서 셀 수 있어, 행의 합이 전체보다 클 수 있다." for name in names]
 
 
 def _output(name: str, table: str | None = None) -> exp.Column:

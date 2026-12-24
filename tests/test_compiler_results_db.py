@@ -407,6 +407,54 @@ def test_empty_group_of_entities_is_named() -> None:
     assert compiled(raw).null_labels == {"group": "값 없음"}
 
 
+@pytest.mark.parametrize("dimension", [
+    "customer_state", "first_purchase_date", "late_delivery_status", "payment_type", "product_category",
+    "purchase_date", "review_record_score", "seller_state",
+])
+@pytest.mark.parametrize("metric", ["customer_count", "order_count", "seller_count"])
+def test_overlap_is_noted_when_rows_add_up_to_more_than_the_whole(
+    metric: str, dimension: str, con: duckdb.DuckDBPyConnection
+) -> None:
+    by_year = {"grain": "year"} if dimension.endswith("_date") else {}
+    whole = {"metrics": [{"id": metric}]}
+    rows = {**whole, "dimensions": [{"id": dimension, **by_year}]}
+    ((total,),) = con.sql(compiled(whole).sql()).fetchall()
+    result = compiled(rows)
+    added = sum(count for _, count in con.sql(result.sql()).fetchall())
+    assert not compiled(whole).notes
+    assert bool(result.notes) == (added > total)
+
+
+class NoteCase(NamedTuple):
+    metric: dict[str, Any]
+    dimension: dict[str, Any]
+    noted: bool
+
+
+BY_ORDERS = {"metric": "order_count", "per": "customer", "name": "group"}
+NOTE_CASES = {
+    "share": NoteCase({"id": "order_count", "calc": [SHARE]}, {"id": "product_category"}, True),
+    "divide": NoteCase(
+        {"id": "order_count", "calc": [{"type": "divide", "metric": "seller_count"}]}, {"id": "product_category"}, False
+    ),
+    "amount": NoteCase({"id": "product_amount"}, {"id": "product_category"}, False),
+    "own_entity": NoteCase({"id": "customer_count"}, BY_ORDERS, False),
+    "other_entity": NoteCase({"id": "seller_count"}, BY_ORDERS, True),
+    "review_of_two_orders": NoteCase({"id": "review_count"}, {"id": "late_delivery_status"}, True),
+    "review_of_one_score": NoteCase({"id": "review_count"}, {"id": "review_record_score"}, False),
+    "split": NoteCase(
+        {"id": "order_count", "split_by": {"customer_state": "seller_state"}, "name": "sold"}, STATE, True
+    ),
+}
+
+
+@pytest.mark.parametrize("case", NOTE_CASES.values(), ids=NOTE_CASES)
+def test_only_columns_that_count_are_noted(case: NoteCase) -> None:
+    plain = {"id": "average_review_score", "name": "plain"}
+    result = compiled({"metrics": [plain, case.metric], "dimensions": [case.dimension]})
+    assert bool(result.notes) == case.noted
+
+
 def test_split_city_needs_a_city_with_its_own_state() -> None:
     ir = IR.model_validate({
         "metrics": [{"id": "order_count"}, {**SOLD, "split_by": {"customer_city": "product_category"}}],
