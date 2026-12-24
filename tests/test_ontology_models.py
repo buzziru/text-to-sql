@@ -10,6 +10,7 @@ from pydantic import BaseModel, TypeAdapter
 
 from text_to_sql.config import ONTOLOGY_DIR, PROJECT_ROOT
 from text_to_sql.ontology import SECTIONS, Ontology, RuleRef, chained_type, load_ontology, reference_problems
+from text_to_sql.values import Grain, Scalar
 
 type Item = dict[str, Any]
 type KeyPath = tuple[str | int | bool, ...]
@@ -263,6 +264,24 @@ def test_constraint_with_same_id_does_not_hide_dimension_problem() -> None:
 def test_invalid_combination_is_rejected(case: Violation) -> None:
     with pytest.raises(ValueError, match=case.message):
         TypeAdapter(SECTIONS[case.section].model).validate_python(with_item(case))
+
+
+class Accepted(NamedTuple):
+    value: Scalar
+    grain: Grain | None
+    accepted: bool
+
+
+@pytest.mark.parametrize("case", [
+    Accepted(9, Grain.HOUR, True),
+    Accepted("9", Grain.HOUR, False),
+    Accepted("2018-05-01", Grain.MONTH, True),
+    Accepted(5, Grain.MONTH, False),
+    Accepted("2018-05-01T09:00", None, True),
+])
+def test_time_dimension_accepts_values_of_its_grain(case: Accepted) -> None:
+    item = ONTOLOGY.dimensions["purchase_date"]
+    assert item.accepts(case.value, case.grain) == case.accepted
 
 
 class Chain(NamedTuple):

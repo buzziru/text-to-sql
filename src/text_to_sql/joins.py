@@ -1,7 +1,7 @@
 """지표 하나를 차원으로 나누고 필터를 걸 때의 조인 계획을 만든다.
 
-fan-out은 지표의 한 행이 조인 상대의 여러 행과 짝지어져 복제되는 일이다. 검증기는 `Rejection`을
-거절 사유로 쓰고, 컴파일러는 `JoinPlan`을 SQL로 옮긴다. 처리 규칙은 `ontology/CLAUDE.md`에 있다.
+fan-out은 지표의 한 행이 조인 상대의 여러 행과 짝지어져 복제되는 일이다. 검증기는 `Rejection`과
+`SplitCondition`을 거절 사유로 쓰고, 컴파일러는 `JoinPlan`을 SQL로 옮긴다. 처리 규칙은 `ontology/CLAUDE.md`에 있다.
 """
 
 from collections.abc import Iterable
@@ -86,6 +86,22 @@ class Rejection:
 
 
 @dataclass(frozen=True)
+class SplitCondition:
+    """`condition` 하나가 서로 다른 fan-out 관계 둘 이상에 걸려, 한 행에서 판정하지 못한다."""
+
+    metric: str
+    condition: Filter
+    relationships: tuple[str, ...]
+
+
+class _SplitConditionError(Exception):
+    def __init__(self, condition: Filter, relationships: tuple[str, ...]) -> None:
+        super().__init__(condition, relationships)
+        self.condition = condition
+        self.relationships = relationships
+
+
+@dataclass(frozen=True)
 class _Aggregate:
     """지표나 차원값의 집계에서 조인을 정하는 데 쓰는 것."""
 
@@ -162,7 +178,7 @@ def plan_joins(
     per: Per | None = None,
     params: Params | None = None,
     orders: OrderScope = "delivered",
-) -> JoinPlan | Rejection:
+) -> JoinPlan | Rejection | SplitCondition:
     """비율이 아닌 지표나 차원값의 집계 하나의 조인 계획을 만든다. 지표의 `default_filters`도 필터로 넣는다.
 
     `dimensions`와 `filters`는 그 지표에 걸리는 것이다(`Measure.split`으로 바꾼 차원, IR과 지표의 조건).
@@ -202,7 +218,10 @@ def plan_joins(
         if orders == "delivered" or rule != VALID_ORDER.rule
     ]
     to_orders = frozenset(ontology.graph.fan_outs(item.base.concept, _order_concept(ontology)))
-    row_filters, exists_filters = _place_filters([*defaults, *filters], outer, to_orders, ontology)
+    try:
+        row_filters, exists_filters = _place_filters([*defaults, *filters], outer, to_orders, ontology)
+    except _SplitConditionError as split:
+        return SplitCondition(item.name, split.condition, split.relationships)
 
     return JoinPlan(
         base=outer.base,
@@ -230,6 +249,8 @@ def _place_filters(
         if not steps:
             row_filters.append(condition)
             continue
+        if len(steps) > 1:
+            raise _SplitConditionError(condition, tuple(steps))
         ((relationship, step),) = steps.items()
         groups.setdefault(relationship, (step, []))[1].append(condition)
 

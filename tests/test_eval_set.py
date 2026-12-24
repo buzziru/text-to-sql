@@ -17,12 +17,7 @@ from text_to_sql.ir import IR, DimensionRef, MetricRef, Op, Share
 from text_to_sql.ir_forms import ir_forms
 from text_to_sql.ontology import BaseMetric, load_ontology
 from text_to_sql.validate import (
-    ir_calc_problems,
-    ir_order_problems,
-    ir_params_problems,
-    ir_per_problems,
-    ir_value_problems,
-    missing_ids,
+    validate,
 )
 
 type Item = dict[str, Any]
@@ -411,7 +406,7 @@ def test_gold_ranges_end_on_next_day(pair: Pair) -> None:
 @pytest.mark.parametrize("pair", PAIRS, ids=[f"{p.id}-{p.position}" for p in PAIRS])
 def test_gold_ir_fits_ontology(pair: Pair) -> None:
     ir = IR.model_validate(pair.ir)
-    if missing_ids([ir], ONTOLOGY):
+    problems = validate(ir, ONTOLOGY)
+    if problems.missing:
         pytest.skip("온톨로지에 없는 id를 쓴다")
-    checks = [ir_params_problems, ir_calc_problems, ir_order_problems, ir_per_problems, ir_value_problems]
-    assert [problem for check in checks for problem in check(ir, ONTOLOGY)] == []
+    assert problems.rejected == []

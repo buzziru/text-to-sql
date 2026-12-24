@@ -1,11 +1,17 @@
 """IR과 온톨로지가 함께 쓰는 값의 타입."""
 
 from enum import StrEnum
-from typing import Annotated
+from typing import Annotated, TypeGuard
 
 from pydantic import Field
 
 Params = dict[str, Annotated[int, Field(strict=True)]]
+Scalar = str | int | float | bool
+
+
+def is_number(value: object) -> TypeGuard[int | float]:
+    """참·거짓은 수로 보지 않는다."""
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
 
 
 class Grain(StrEnum):
@@ -24,6 +30,11 @@ class Grain(StrEnum):
     DAY_OF_WEEK = "day_of_week"
     MONTH_OF_YEAR = "month_of_year"
     HOUR = "hour"
+
+    @property
+    def is_extracted(self) -> bool:
+        """날짜에서 뽑은 번호인지 본다."""
+        return self in (Grain.DAY_OF_WEEK, Grain.MONTH_OF_YEAR, Grain.HOUR)
 
 
 class Aggregation(StrEnum):

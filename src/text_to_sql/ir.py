@@ -17,14 +17,26 @@
 from __future__ import annotations
 
 import math
+from collections.abc import Iterable, Iterator, Sequence
+from dataclasses import dataclass
 from datetime import date
 from enum import StrEnum
 from itertools import pairwise
 from typing import Annotated, Literal, Self
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, Discriminator, Field, Tag, model_validator
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    ConfigDict,
+    Discriminator,
+    Field,
+    StrictFloat,
+    StrictInt,
+    Tag,
+    model_validator,
+)
 
-from text_to_sql.values import Grain, Params
+from text_to_sql.values import Grain, Params, Scalar, is_number
 
 
 class _Model(BaseModel):
@@ -79,11 +91,11 @@ class Op(StrEnum):
 
 _COMPARISON_OPS = frozenset({Op.EQ, Op.NE, Op.GT, Op.GTE, Op.LT, Op.LTE, Op.BETWEEN})
 
-Scalar = str | int | float | bool
+Number = StrictInt | StrictFloat
 OrderScope = Literal["delivered", "all"]
 
 
-def _check_value(op: Op, value: Scalar | list[Scalar] | None) -> None:
+def _check_value(op: Op, value: Scalar | Sequence[Scalar] | None) -> None:
     """연산자마다 값의 개수를 맞춘다. `between`은 양 끝을 포함하고, 두 값은 모두 수이거나 모두 문자열이다."""
     if op in (Op.IS_NULL, Op.IS_NOT_NULL):
         if value is not None:
@@ -91,7 +103,7 @@ def _check_value(op: Op, value: Scalar | list[Scalar] | None) -> None:
     elif op == Op.BETWEEN:
         if not isinstance(value, list) or len(value) != 2:
             raise ValueError("between의 value는 [하한, 상한] 두 값이다")
-        numbers = [v for v in value if isinstance(v, (int, float)) and not isinstance(v, bool)]
+        numbers = [v for v in value if is_number(v)]
         if len(numbers) != 2 and not all(isinstance(v, str) for v in value):
             raise ValueError("between의 두 값은 모두 수이거나 모두 문자열이다")
         if numbers and numbers[0] > numbers[1]:
@@ -289,7 +301,7 @@ class MetricFilter(Counted):
     minus: Subtrahend | None = None
     per: Per
     op: Op
-    value: Scalar | list[Scalar]
+    value: Number | list[Number]
     filters: list[Filter] = []
 
     @model_validator(mode="after")
@@ -308,6 +320,13 @@ Filter = Annotated[
 MetricFilter.model_rebuild()
 
 
+def _flat_filters(filters: Iterable[Filter]) -> Iterator[Filter]:
+    for item in filters:
+        yield item
+        if isinstance(item, MetricFilter):
+            yield from _flat_filters(item.filters)
+
+
 type Bound = tuple[float, int]
 
 _UNBOUNDED: tuple[Bound, Bound] = ((-math.inf, 0), (math.inf, 0))
@@ -315,7 +334,7 @@ _UNBOUNDED: tuple[Bound, Bound] = ((-math.inf, 0), (math.inf, 0))
 
 def _number_range(op: Op, value: Scalar | list[Scalar]) -> tuple[Bound, Bound]:
     """크기 비교를 만족하는 수의 하한과 상한. 둘째 값은 경계를 뺀 하한이면 1, 뺀 상한이면 -1이다."""
-    numbers = [v for v in (value if isinstance(value, list) else [value]) if isinstance(v, (int, float))]
+    numbers = [v for v in (value if isinstance(value, list) else [value]) if is_number(v)]
     low, high = _UNBOUNDED
     if not numbers:
         return low, high
@@ -699,7 +718,7 @@ class Having(Counted):
     metric: str
     params: Params = {}
     op: Op
-    value: Scalar | list[Scalar]
+    value: Number | list[Number]
 
     @model_validator(mode="after")
     def _check(self) -> Self:
@@ -718,7 +737,7 @@ class ColumnHaving(_Model):
 
     column: str
     op: Op
-    value: Scalar | list[Scalar]
+    value: Number | list[Number]
 
     @model_validator(mode="after")
     def _check(self) -> Self:
@@ -760,6 +779,19 @@ class Limit(_Model):
 
     n: int = Field(ge=1)
     per: list[str] = []
+
+
+@dataclass(frozen=True)
+class MetricUse:
+    """지표나 차원값의 집계를 한 번 집계하는 자리와, 그 집계에 걸리는 것."""
+
+    name: str
+    metric: str | ValueAggregate
+    params: Params
+    orders: OrderScope
+    dimensions: list[Dimension]
+    filters: list[Filter]
+    per: Per | None = None
 
 
 class IR(_Model):
@@ -828,6 +860,42 @@ class IR(_Model):
             raise ValueError("having과 totals는 결과를 차원으로 나눌 때만 쓴다")
         return self
 
+    def operands(self) -> list[Minus | Divide]:
+        """지표 열에서 빼거나 나눌 지표들."""
+        return [calc for metric in self.metrics for calc in metric.calc if isinstance(calc, (Minus, Divide))]
+
+    def all_filters(self) -> Iterator[Filter]:
+        """IR, 지표와 피연산자, 개체별 집계 차원에 걸린 조건을 안쪽 조건까지 모두 낸다."""
+        entities = [d for d in self.dimensions if isinstance(d, EntityDimension)]
+        for owner in (self, *self.metrics, *self.operands(), *entities):
+            yield from _flat_filters(owner.filters)
+
+    def metric_uses(self) -> Iterator[MetricUse]:
+        """지표를 집계하는 자리를 모두 낸다. `each`가 있으면 그 기간도 나누는 차원에 넣는다."""
+        for metric in self.metrics:
+            yield self._measure_use(metric.ref, metric if isinstance(metric, ValueAggregate) else metric.id, metric)
+        for operand in self.operands():
+            yield self._measure_use(operand.metric, operand.metric, operand)
+        for having in self.having:
+            if isinstance(having, Having):
+                yield MetricUse(
+                    having.metric, having.metric, having.params, having.orders, self.dimensions, self.filters
+                )
+        for entity in (*self.dimensions, *self.all_filters()):
+            if not isinstance(entity, (EntityDimension, MetricFilter)):
+                continue
+            parts: list[EntityDimension | MetricFilter | Subtrahend] = [entity]
+            if isinstance(entity, MetricFilter) and entity.minus is not None:
+                parts.append(entity.minus)
+            for part in parts:
+                yield MetricUse(part.metric, part.metric, part.params, entity.orders, [], entity.filters, entity.per)
+
+    def _measure_use(self, name: str, metric: str | ValueAggregate, measure: Measure) -> MetricUse:
+        dimensions = measure.split(self.dimensions)
+        if measure.each is not None:
+            dimensions.append(DimensionRef(id=measure.each.id, grain=measure.each.grain))
+        return MetricUse(name, metric, measure.params, measure.orders, dimensions, [*self.filters, *measure.filters])
+
     @staticmethod
     def _check_split(measure: Measure, dimensions: dict[str, Dimension]) -> None:
         for ref, target in measure.split_by.items():
@@ -861,8 +929,7 @@ class IR(_Model):
         """결과 행을 만들 지표가 있는지, `each`를 쓸 수 있는지, 조건이 서로 어긋나지 않는지 본다."""
         if self.dimensions and all(None in metric.split_by.values() for metric in self.metrics):
             raise ValueError("결과의 모든 차원으로 나누는 지표가 하나는 있어야 한다")
-        operands = [calc for metric in self.metrics for calc in metric.calc if isinstance(calc, (Minus, Divide))]
-        for measure in (*self.metrics, *operands):
+        for measure in (*self.metrics, *self.operands()):
             _check_distinct(measure.split(self.dimensions))
             _check_conflict([*self.filters, *measure.filters])
             if measure.each is not None:
@@ -931,6 +998,8 @@ class IR(_Model):
         ):
             raise ValueError(f"split_by로 나누지 않은 차원이 있는 지표에는 {calc.type}을 쓰지 않는다")
         if isinstance(calc, Share):
+            if not dimensions:
+                raise ValueError("share는 결과를 차원으로 나눌 때만 쓴다")
             self._check_partition(calc.within, dimensions, "share.within")
         elif isinstance(calc, Change):
             self._check_change(calc, metric)

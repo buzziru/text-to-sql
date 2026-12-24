@@ -8,7 +8,7 @@ import re
 from collections import Counter
 from collections.abc import Container, Iterable, Iterator
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime
 from functools import cached_property
 from pathlib import Path
 from typing import Annotated, Any, Literal, Self
@@ -17,7 +17,7 @@ import yaml
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, TypeAdapter, model_validator
 
 from text_to_sql.config import ONTOLOGY_DIR
-from text_to_sql.values import Aggregation, Grain, Params
+from text_to_sql.values import Aggregation, Grain, Params, Scalar, is_number
 
 Text = Annotated[str, Field(min_length=1)]
 Id = Annotated[str, Field(pattern=r"^[a-z][a-z0-9]*(_[a-z0-9]+)*$")]
@@ -184,19 +184,38 @@ class ResultNote(_Model):
     text: Text
 
 
-class Dimension(_Model):
+class _Dimension(_Model):
     id: Id
     name: Text
     description: Text | None = None
-    aliases: list[Text | GrainAlias]
-    source: AttributeRef | RuleRef
-    data_type: DataType
-    aggregatable: bool = True
-    time_grains: list[Annotated[Grain, Field(strict=False)]] = []
-    labels: Annotated[dict[bool, Text], Field(min_length=2)] | None = None
     null_label: Text | None = None
     result_notes: list[ResultNote] = []
     group_with: list[Text] = []
+
+
+class TimeDimension(_Dimension):
+    aliases: list[Text | GrainAlias]
+    source: AttributeRef
+    data_type: Literal["timestamp", "date"]
+    time_grains: Annotated[list[Annotated[Grain, Field(strict=False)]], Field(min_length=1)]
+
+    @property
+    def is_ordered(self) -> bool:
+        return True
+
+    def expected_value(self, grain: Grain | None) -> str:
+        """조건에 적을 값의 꼴."""
+        return "번호" if grain is not None and grain.is_extracted else "날짜(YYYY-MM-DD)"
+
+    def accepts(self, value: Scalar, grain: Grain | None) -> bool:
+        """`grain`으로 묶은 값과 견줄 수 있는 값인지 본다."""
+        if grain is not None and grain.is_extracted:
+            return is_number(value)
+        try:
+            datetime.fromisoformat(str(value))
+        except ValueError:
+            return False
+        return isinstance(value, str)
 
     @model_validator(mode="after")
     def _alias_grains_are_time_grains(self) -> Self:
@@ -204,6 +223,45 @@ class Dimension(_Model):
             if isinstance(alias, GrainAlias) and alias.grain not in self.time_grains:
                 raise ValueError(f"별칭 {alias.text}의 grain {alias.grain}이 time_grains에 없다")
         return self
+
+
+class NumberDimension(_Dimension):
+    aliases: list[Text]
+    source: AttributeRef
+    data_type: Literal["number"]
+    aggregatable: bool = True
+
+    @property
+    def is_ordered(self) -> bool:
+        return True
+
+    def expected_value(self, grain: Grain | None) -> str:
+        """조건에 적을 값의 꼴."""
+        return "수"
+
+    def accepts(self, value: Scalar, grain: Grain | None) -> bool:
+        return is_number(value)
+
+
+class CategoryDimension(_Dimension):
+    aliases: list[Text]
+    source: AttributeRef | RuleRef
+    data_type: Literal["string"]
+    labels: Annotated[dict[bool, Text], Field(min_length=2)] | None = None
+
+    @property
+    def is_ordered(self) -> bool:
+        return False
+
+    def expected_value(self, grain: Grain | None) -> str:
+        """조건에 적을 값의 꼴."""
+        return "문자열" if self.labels is None else "true나 false"
+
+    def accepts(self, value: Scalar, grain: Grain | None) -> bool:
+        return isinstance(value, str if self.labels is None else bool)
+
+
+Dimension = Annotated[TimeDimension | NumberDimension | CategoryDimension, Field(discriminator="data_type")]
 
 
 class Scope(_Model):
@@ -404,6 +462,18 @@ class Ontology:
         rules = {ref.rule for base in self.base_metrics(metric) for ref in base.default_filters}
         return {name for rule in rules for name in self.rule_parameters(rule)}
 
+    def null_labels(self, dimension: str) -> set[str]:
+        """차원값이 NULL일 때 값으로 보는 이름들. 이어진 행이 없어 빈 값은 관계의 이름으로 부른다."""
+        labels = [self.dimensions[dimension].null_label, *(item.null_label for item in self.relationships.values())]
+        return {label for label in labels if label is not None}
+
+    def listed_values(self, dimension: str) -> list[str]:
+        """원천 속성의 `value_domain`에 적힌 값. 적혀 있지 않으면 빈다."""
+        source = self.dimensions[dimension].source
+        if isinstance(source, RuleRef):
+            return []
+        return [item.value for item in self.concepts[source.concept].attribute(source.attribute).value_domain]
+
     def dimension_concept(self, dimension: str) -> str:
         """차원이 속한 개념. 규칙을 원천으로 쓰면 규칙의 개념이다."""
         source = self.dimensions[dimension].source
@@ -601,7 +671,8 @@ def _missing_in_dimensions(ontology: Ontology) -> Iterator[str]:
             yield from _missing_attributes(id_, item.source.concept, [item.source.attribute], ontology)
             attribute = _attributes(item.source.concept, ontology).get(item.source.attribute)
             boolean = attribute is not None and attribute.data_type == "boolean"
-        if (item.labels or {}).keys() != ({True, False} if boolean else set()):
+        labels = item.labels if isinstance(item, CategoryDimension) else None
+        if (labels or {}).keys() != ({True, False} if boolean else set()):
             yield f"{id_}: labels는 참·거짓 차원에만, true와 false를 모두 적는다"
         yield from _missing(id_, [note.metric for note in item.result_notes], ontology.metrics)
         yield from _missing(id_, item.group_with, ontology.dimensions)

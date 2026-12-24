@@ -19,7 +19,7 @@ from text_to_sql.ir import (
     SegmentFilter,
     TimeRangeFilter,
 )
-from text_to_sql.joins import VALID_ORDER, Join, JoinPlan, Rejection, plan_joins
+from text_to_sql.joins import VALID_ORDER, Join, JoinPlan, Rejection, SplitCondition, plan_joins
 from text_to_sql.ontology import BaseMetric, DirectMapping, load_ontology
 from text_to_sql.values import Aggregation, Params
 
@@ -304,6 +304,16 @@ def test_time_range_filter_reaches_dimension_source() -> None:
     result = plan("product_amount", filters=[condition])
     assert condition in result.row_filters
     assert "gold.dim_customers" in {join.right.table for join in result.joins}
+
+
+@pytest.mark.parametrize("metric", ["order_count", "observable_customer_count"])
+def test_condition_across_two_fan_outs_is_rejected(metric: str) -> None:
+    review_to_shipping = Elapsed(start="review_created_date", end="shipping_limit_date", unit=PeriodUnit.DAY)
+    condition = DimensionFilter(
+        kind="dimension", dimension=DimensionRef(elapsed=review_to_shipping), op=Op.GT, value=3
+    )
+    result = plan_joins(metric, [], [condition], ONTOLOGY, params=PARAMS)
+    assert result == SplitCondition(metric, condition, ("order_has_reviews", ITEM))
 
 
 class SameName(NamedTuple):
