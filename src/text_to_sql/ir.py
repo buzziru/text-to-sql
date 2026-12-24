@@ -859,12 +859,12 @@ class IR(_Model):
     def metric_uses(self) -> Iterator[MetricUse]:
         """지표를 집계하는 자리를 모두 낸다. `each`가 있으면 그 기간도 나누는 차원에 넣는다."""
         for metric in self.metrics:
-            yield self._measure_use(metric.ref, metric if isinstance(metric, ValueAggregate) else metric.id, metric)
+            yield self.measure_use(metric.ref, metric if isinstance(metric, ValueAggregate) else metric.id, metric)
             for calc in metric.calc:
                 if isinstance(calc, Minus) and (divisor := self._divisor_of(calc, metric)) is not None:
-                    yield self._measure_use(divisor.metric, divisor.metric, divisor)
+                    yield self.measure_use(divisor.metric, divisor.metric, divisor)
         for operand in self.operands():
-            yield self._measure_use(operand.metric, operand.metric, operand)
+            yield self.measure_use(operand.metric, operand.metric, operand)
         for having in self.having:
             if isinstance(having, Having):
                 yield MetricUse(
@@ -887,7 +887,7 @@ class IR(_Model):
             return None
         return first.model_copy(update={"split_by": first.split_by | minus.split_by})
 
-    def _measure_use(self, name: str, metric: str | ValueAggregate, measure: Measure) -> MetricUse:
+    def measure_use(self, name: str, metric: str | ValueAggregate, measure: Measure) -> MetricUse:
         dimensions = measure.split(self.dimensions)
         if measure.each is not None:
             dimensions.append(DimensionRef(id=measure.each.id, grain=measure.each.grain))

@@ -1,6 +1,7 @@
 """`validate`를 통과한 IR을 SQL로 옮긴다. 옮기는 규칙은 `ontology/CLAUDE.md`에 있다."""
 
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from datetime import date
 
@@ -9,14 +10,19 @@ from sqlglot import exp
 
 from text_to_sql.ir import (
     IR,
+    ColumnHaving,
     Dimension,
     DimensionFilter,
     DimensionRef,
+    Divide,
     Filter,
+    Having,
+    MetricFilter,
     MetricUse,
     SegmentFilter,
     TimeRangeFilter,
     ValueAggregate,
+    per_concepts,
 )
 from text_to_sql.joins import ExistsFilter, Join, JoinPlan, Node, plan_joins
 from text_to_sql.ontology import AttributeRef, CategoryDimension, MetricSource, Ontology, RatioMetric
@@ -24,6 +30,7 @@ from text_to_sql.values import Aggregation, Op, Params, Scalar
 
 _DIALECT = "duckdb"
 _AS_OF_DATE = "as_of_date"
+_VALUE = "value"
 
 
 class NotCompiledYet(Exception):
@@ -43,30 +50,44 @@ class Compiled:
 
 
 def compile_ir(ir: IR, ontology: Ontology) -> Compiled:
-    if ir.having or ir.totals:
-        raise NotCompiledYet("having, totals")
-    if any(metric.calc or metric.split_by or metric.each for metric in ir.metrics):
-        raise NotCompiledYet("calc, split_by, each")
+    if ir.totals:
+        raise NotCompiledYet("totals")
     names = [ref.ref for ref in with_grouped(ir.dimensions, ontology)]
     aggregates: list[MetricUse] = []
-    formulas: list[tuple[str, list[str]]] = []
-    for metric, use in zip(ir.metrics, ir.metric_uses(), strict=False):
-        use = replace(use, dimensions=with_grouped(use.dimensions, ontology))
+
+    def value(use: MetricUse) -> exp.Expr:
         item = ontology.metrics[use.metric] if isinstance(use.metric, str) else None
         if isinstance(item, RatioMetric):
-            parts = [
-                replace(use, metric=id_, name=f"{use.name}_{role}")
-                for id_, role in ((item.numerator, "numerator"), (item.denominator, "denominator"))
-            ]
-        else:
-            parts = [use]
-        aggregates += parts
-        formulas.append((metric.ref, [part.name for part in parts]))
+            return _ratio(value(replace(use, metric=item.numerator)), value(replace(use, metric=item.denominator)))
+        column = _output(_VALUE, f"a{len(aggregates)}")
+        aggregates.append(replace(use, name=_VALUE, dimensions=with_grouped(use.dimensions, ontology)))
+        fills = _aggregation(use, ontology).adds_up
+        return exp.Coalesce(this=column, expressions=[exp.Literal.number(0)]) if fills else column
 
-    if len(aggregates) == 1:
-        query = _aggregate(aggregates[0], ontology)
+    metrics: dict[str, exp.Expr] = {}
+    for metric in ir.metrics:
+        if metric.split_by or metric.each:
+            raise NotCompiledYet("split_by, each")
+        result = value(ir.measure_use(metric.ref, metric if isinstance(metric, ValueAggregate) else metric.id, metric))
+        for calc in metric.calc:
+            if not isinstance(calc, Divide) or calc.split_by or calc.each:
+                raise NotCompiledYet("calc")
+            result = _ratio(result, value(ir.measure_use(calc.metric, calc.metric, calc)))
+        metrics[metric.ref] = result
+    tests: list[exp.Expr] = []
+    for having in ir.having:
+        if isinstance(having, Having):
+            use = MetricUse(having.metric, having.metric, having.params, having.orders, ir.dimensions, ir.filters)
+            tests.append(_compare(value(use), having.op, _listed(having.value)))
+        elif isinstance(having, ColumnHaving):
+            tests.append(_compare(metrics[having.column], having.op, _listed(having.value)))
+        else:
+            raise NotCompiledYet("결과 행의 차원 조건")
+
+    if len(aggregates) == 1 and not tests and not ir.metrics[0].calc:
+        query = _aggregate(replace(aggregates[0], name=ir.metrics[0].ref), ontology)
     else:
-        query = _combined(aggregates, formulas, names, ontology)
+        query = _combined(aggregates, metrics, tests, names, ontology)
     ordered = [exp.Ordered(this=_output(order.by), desc=order.direction == "desc") for order in ir.order_by]
     if ir.limit and ir.limit.per:
         rank = exp.Window(
@@ -80,46 +101,56 @@ def compile_ir(ir: IR, ontology: Ontology) -> Compiled:
         query = query.limit(ir.limit.n)
     if ordered:
         query = query.order_by(*ordered)
-    return Compiled(query, [*names, *(metric.ref for metric in ir.metrics)], len(names))
+    return Compiled(query, [*names, *metrics], len(names))
 
 
 def _output(name: str, table: str | None = None) -> exp.Column:
     return exp.column(name, table=table, quoted=True)
 
 
+def _ratio(numerator: exp.Expr, denominator: exp.Expr) -> exp.Expr:
+    """나눌 값이 0이면 비운다."""
+    return numerator / exp.Nullif(this=denominator, expression=exp.Literal.number(0))
+
+
+def _listed[T](value: T | list[T] | None) -> list[T]:
+    if isinstance(value, list):
+        return value
+    return [] if value is None else [value]
+
+
+def _compare(value: exp.Expr, op: Op, operands: Sequence[Scalar]) -> exp.Expr:
+    if op is Op.BETWEEN:
+        return exp.Between(this=value, low=exp.convert(operands[0]), high=exp.convert(operands[1]))
+    compare = {Op.EQ: exp.EQ, Op.NE: exp.NEQ, Op.GT: exp.GT, Op.GTE: exp.GTE, Op.LT: exp.LT, Op.LTE: exp.LTE}[op]
+    return compare(this=value, expression=exp.convert(operands[0]))
+
+
 def _combined(
-    aggregates: list[MetricUse], formulas: list[tuple[str, list[str]]], names: list[str], ontology: Ontology
+    aggregates: list[MetricUse], metrics: dict[str, exp.Expr], tests: list[exp.Expr], names: list[str],
+    ontology: Ontology,
 ) -> exp.Select:
-    """집계마다 CTE를 만들고 차원값으로 결합한다. 한쪽에만 있는 차원값도 남기고, 값이 없는 개수와 합은 0으로 채운다."""
-    aliases = {use.name: f"a{i}" for i, use in enumerate(aggregates)}
-    values: dict[str, exp.Expr] = {}
-    for use in aggregates:
-        value: exp.Expr = _output(use.name, aliases[use.name])
-        fills = _aggregation(use, ontology).adds_up
-        values[use.name] = exp.Coalesce(this=value, expressions=[exp.Literal.number(0)]) if fills else value
-    metrics = [
-        (values[parts[0]] if len(parts) == 1 else values[parts[0]] / exp.Nullif(
-            this=values[parts[1]], expression=exp.Literal.number(0)
-        )).as_(name, quoted=True)
-        for name, parts in formulas
-    ]
+    """집계마다 CTE `a0`, `a1`, …을 만들고 차원값으로 결합한다. 한쪽에만 있는 차원값도 남긴다."""
+    aliases = [f"a{i}" for i in range(len(aggregates))]
+    columns = [value.as_(name, quoted=True) for name, value in metrics.items()]
     if names:
-        keys = [exp.select(*(_output(name) for name in names)).from_(alias) for alias in aliases.values()]
+        keys = [exp.select(*(_output(name) for name in names)).from_(alias) for alias in aliases]
         every = keys[0]
         for other in keys[1:]:
             every = exp.union(every, other, distinct=True)
-        query = exp.select(*(_output(name, "keys") for name in names), *metrics).from_("keys")
-        for alias in aliases.values():
+        query = exp.select(*(_output(name, "keys") for name in names), *columns).from_("keys")
+        for alias in aliases:
             same = exp.and_(*(exp.NullSafeEQ(this=_output(n, "keys"), expression=_output(n, alias)) for n in names))
             query = query.join(alias, on=same, join_type="left")
     else:
         every = None
-        first, *rest = aliases.values()
-        query = exp.select(*metrics).from_(first)
-        for alias in rest:
+        query = exp.select(*columns).from_(aliases[0])
+        for alias in aliases[1:]:
             query = query.join(alias, join_type="cross")
-    for use in aggregates:
-        query = query.with_(aliases[use.name], as_=_aggregate(use, ontology))
+    for test in tests:
+        query = query.where(test)
+    for alias, use in zip(aliases, aggregates, strict=True):
+        query = query.with_(alias, as_=_aggregate(use, ontology))
     return query if every is None else query.with_("keys", as_=every)
 
 
@@ -165,6 +196,10 @@ class _Scope:
     def column(self, node: Node, column: str) -> exp.Column:
         return exp.column(column, table=self._owner(node)._aliases[node])
 
+    def own_column(self, node: Node, column: str) -> exp.Column:
+        """바깥 질의에 같은 테이블이 있어도 이 질의의 것을 준다."""
+        return exp.column(column, table=self._aliases[node])
+
     def condition(self, node: Node, sql: str) -> exp.Expr:
         """테이블 이름 없이 적은 조건의 컬럼을 `node`의 테이블 것으로 읽는다."""
         tree = sqlglot.parse_one(sql, dialect=_DIALECT)
@@ -193,13 +228,16 @@ class _Scope:
         return exp.to_table(node.table).as_(self._aliases[node])
 
 
-def _aggregate(use: MetricUse, ontology: Ontology) -> exp.Select:
-    """비율이 아닌 지표나 차원값의 집계 하나를 차원으로 나눠 집계한다. 결과 열은 차원, 값 순서다."""
+def _aggregate(use: MetricUse, ontology: Ontology, entity_of: "_Scope | None" = None) -> exp.Select:
+    """비율이 아닌 지표나 차원값의 집계 하나를 차원으로 나눠 집계한다. 결과 열은 차원, 값 순서다.
+
+    `entity_of`가 있으면 그 질의의 행이 가리키는 `use.per` 개체 하나의 값을 낸다.
+    """
     plan = plan_joins(use.metric, use.dimensions, use.filters, ontology, use.per, use.params, use.orders)
     if not isinstance(plan, JoinPlan):
         raise ValueError(f"조인 계획을 세우지 못했다: {plan}")
 
-    scope = _Scope(plan.base, plan.joins)
+    scope = _Scope(plan.base, plan.joins, entity_of)
     names = [ref.ref for ref in use.dimensions]
     dimensions = [_shown(ref, scope, ontology).as_(ref.ref, quoted=True) for ref in use.dimensions]
     aggregation = _aggregation(use, ontology)
@@ -213,15 +251,20 @@ def _aggregate(use: MetricUse, ontology: Ontology) -> exp.Select:
         rows = rows.where(_condition(condition, scope, ontology))
     for item in plan.exists_filters:
         rows = rows.where(_exists(item, scope, ontology))
+    if entity_of is not None and use.per is not None:
+        for concept in per_concepts(use.per):
+            entity = Node(concept, ontology.concepts[concept].identity_table)
+            for column in ontology.concepts[concept].identity_columns:
+                rows = rows.where(scope.own_column(entity, column).eq(entity_of.column(entity, column)))
 
     if plan.distinct_key is None or aggregation is Aggregation.COUNT_DISTINCT:
         query = rows.select(*dimensions, aggregate(value).as_(use.name, quoted=True))
     else:
         keys = [scope.column(plan.base, column) for column in plan.distinct_key]
-        once = rows.select(*keys, *dimensions, value.as_("value")).distinct()
+        once = rows.select(*keys, *dimensions, value.as_(_VALUE)).distinct()
         query = exp.select(
             *(exp.column(name, quoted=True) for name in names),
-            aggregate(exp.column("value")).as_(use.name, quoted=True),
+            aggregate(exp.column(_VALUE)).as_(use.name, quoted=True),
         ).from_(once.subquery("once"))
     return query.group_by(*(exp.Literal.number(i + 1) for i in range(len(names))))
 
@@ -344,7 +387,7 @@ def _condition(condition: Filter, scope: _Scope, ontology: Ontology, lenient: bo
     elif isinstance(condition, DimensionFilter):
         test = _dimension_condition(condition, scope, ontology)
     else:
-        raise NotCompiledYet("개체별 지표 조건")
+        test = _compare(_entity_value(condition, scope, ontology), condition.op, _listed(condition.value))
     return exp.not_(exp.paren(test).is_(exp.false())) if lenient else test
 
 
@@ -368,19 +411,14 @@ def _date(day: date) -> exp.Expr:
 
 def _dimension_condition(condition: DimensionFilter, scope: _Scope, ontology: Ontology) -> exp.Expr:
     ref, op = condition.dimension, condition.op
-    values: list[Scalar] = condition.value if isinstance(condition.value, list) else [
-        value for value in [condition.value] if value is not None
-    ]
+    values = _listed(condition.value)
     if not op.is_matching:
         value = _value(ref, scope, ontology)
         if op is Op.IS_NULL:
             return value.is_(exp.null())
         if op is Op.IS_NOT_NULL:
             return exp.not_(value.is_(exp.null()))
-        if op is Op.BETWEEN:
-            return exp.Between(this=value, low=exp.convert(values[0]), high=exp.convert(values[1]))
-        compare = {Op.GT: exp.GT, Op.GTE: exp.GTE, Op.LT: exp.LT, Op.LTE: exp.LTE}[op]
-        return compare(this=value, expression=exp.convert(values[0]))
+        return _compare(value, op, values)
 
     negative = op in (Op.NE, Op.NOT_IN)
     dimension = ontology.dimensions[ref.id] if ref.id is not None else None
@@ -410,3 +448,17 @@ def _exists(item: ExistsFilter, outer: _Scope, ontology: Ontology, lenient: bool
         query = query.where(_exists(nested, scope, ontology, lenient))
     test = exp.Exists(this=query)
     return exp.not_(test) if item.negated else test
+
+
+def _entity_value(condition: MetricFilter, scope: _Scope, ontology: Ontology) -> exp.Expr:
+    """`scope`의 행이 가리키는 개체에서 집계한 지표값. 집계할 행이 없으면 개수는 0이고 그 밖에는 빈다."""
+
+    def value(metric: str, params: Params) -> exp.Expr:
+        use = MetricUse(_VALUE, metric, params, condition.orders, [], condition.filters, condition.per)
+        return _aggregate(use, ontology, scope).subquery()
+
+    result = value(condition.metric, condition.params)
+    if condition.minus is None:
+        return result
+    difference = result - value(condition.minus.metric, condition.minus.params)
+    return exp.Abs(this=difference) if condition.minus.absolute else difference
