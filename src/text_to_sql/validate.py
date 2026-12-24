@@ -37,14 +37,21 @@ from text_to_sql.joins import (
     releases_orders,
     value_fan_outs,
 )
-from text_to_sql.ontology import BaseMetric, NumberDimension, Ontology, TimeDimension, params_problems
+from text_to_sql.ontology import (
+    DELIVERED,
+    ORDER_STATUS,
+    BaseMetric,
+    NumberDimension,
+    Ontology,
+    TimeDimension,
+    params_problems,
+)
 from text_to_sql.values import Scalar, is_number
 
 type Reference = tuple[str, str]
 
 _BLANK_IN_TOTALS = (RunningTotal, MovingAverage, Change)
 _MATCHING_OPS = (Op.EQ, Op.NE, Op.IN, Op.NOT_IN)
-_ORDER_STATUS, _DELIVERED = "order_status", "delivered"
 
 
 @dataclass(frozen=True)
@@ -235,7 +242,7 @@ def ir_order_problems(ir: IR, ontology: Ontology) -> Iterator[str]:
                 releasable = releases_orders(use.metric, ontology)
             if not releasable:
                 yield f"{use.name}: 배송 완료 주문으로만 정의된 지표라 orders에 all을 쓰지 못한다"
-        elif any(isinstance(ref, DimensionRef) and ref.id == _ORDER_STATUS for ref in use.dimensions) or any(
+        elif any(isinstance(ref, DimensionRef) and ref.id == ORDER_STATUS for ref in use.dimensions) or any(
             map(_looks_beyond_delivered, use.filters)
         ):
             yield f"{use.name}: 배송 완료 주문만 세므로 다른 주문 상태를 보려면 orders를 all로 둔다"
@@ -285,9 +292,9 @@ def ir_per_problems(ir: IR, ontology: Ontology) -> Iterator[str]:
 def _looks_beyond_delivered(item: Filter) -> bool:
     if isinstance(item, SegmentFilter):
         return item.rule == VALID_ORDER.rule and item.negate
-    if not isinstance(item, DimensionFilter) or item.dimension.id != _ORDER_STATUS:
+    if not isinstance(item, DimensionFilter) or item.dimension.id != ORDER_STATUS:
         return False
-    return not (item.op in (Op.EQ, Op.IN) and item.value in (_DELIVERED, [_DELIVERED]))
+    return not (item.op in (Op.EQ, Op.IN) and item.value in (DELIVERED, [DELIVERED]))
 
 
 def ir_calc_problems(ir: IR, ontology: Ontology) -> Iterator[str]:

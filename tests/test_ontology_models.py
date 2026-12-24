@@ -212,6 +212,7 @@ PRODUCT_TO_SELLER = {
         {"id": "analysis_start_date", "name": "가", "description": "가", "min": 1}, "기준일과 id가 겹친다",
     ),
     Violation("concepts", "seller", {"attributes": SELLER["attributes"] * 2}, "속성 id가 겹친다"),
+    Violation("rules", "valid_order", {"condition": "order_status = 'shipped'"}, "조건에 없는 이름 delivered"),
     Violation("rules", "observable", {"applies_when": {"rule": "observable"}}, "자기 자신으로 돌아온다"),
     Violation("concepts", "coupon", {**SELLER, "id": "coupon"}, "닿지 않는 개념: ['coupon']"),
     Violation("relationships", "product_to_seller", PRODUCT_TO_SELLER, "고리가 있어"),
@@ -219,6 +220,13 @@ PRODUCT_TO_SELLER = {
 def test_inconsistent_definition_is_reported(case: Violation) -> None:
     problems = list(reference_problems(with_definition(case.section, case.id, with_item(case)), CHECKS))
     assert any(case.message in problem for problem in problems)
+
+
+def test_names_used_in_code_must_exist() -> None:
+    rules = {id_: item for id_, item in ONTOLOGY.rules.items() if id_ != "valid_order"}
+    dimensions = {id_: item for id_, item in ONTOLOGY.dimensions.items() if id_ != "order_status"}
+    problems = list(reference_problems(replace(ONTOLOGY, rules=rules, dimensions=dimensions), CHECKS))
+    assert {"코드: 없는 이름 valid_order", "코드: 없는 이름 order_status"} <= set(problems)
 
 
 def test_boolean_dimension_without_labels_is_reported() -> None:

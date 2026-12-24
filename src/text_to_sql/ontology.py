@@ -494,6 +494,10 @@ class _Section:
     named_by_id: bool = False
 
 
+DELIVERED_RULE = "valid_order"
+ORDER_STATUS = "order_status"
+DELIVERED = "delivered"
+
 SECTIONS = {
     "concepts": _Section("concepts/*.yaml", Concept),
     "relationships": _Section("relationships/*.yaml", Relationship),
@@ -620,6 +624,7 @@ def _missing_references(ontology: Ontology, checks: Path) -> Iterator[str]:
     yield from _missing_in_rules(ontology)
     yield from _missing_in_constraints(ontology, checks)
     yield from _missing_in_terms(ontology)
+    yield from _missing_in_code(ontology)
 
 
 def _missing(owner: str, names: Iterable[str], known: Container[str]) -> Iterator[str]:
@@ -718,6 +723,15 @@ def _missing_in_terms(ontology: Ontology) -> Iterator[str]:
     for name, count in Counter([*aliases, *ontology.ambiguous_terms]).items():
         if count > 1:
             yield f"별칭 {name}이 {count}곳에 있다"
+
+
+def _missing_in_code(ontology: Ontology) -> Iterator[str]:
+    """코드가 이름으로 가리키는 배송 완료 규칙과 주문 상태 차원이 있고, 규칙의 조건이 그 상태를 고르는지 본다."""
+    yield from _missing("코드", [DELIVERED_RULE], ontology.rules)
+    yield from _missing("코드", [ORDER_STATUS], ontology.dimensions)
+    rule = ontology.rules.get(DELIVERED_RULE)
+    if rule is not None and f"'{DELIVERED}'" not in rule.condition:
+        yield f"코드: {DELIVERED_RULE}의 조건에 없는 이름 {DELIVERED}"
 
 
 def _placeholders(rule: BusinessRule) -> list[str]:
