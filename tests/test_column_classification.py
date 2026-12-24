@@ -73,10 +73,10 @@ def classification_problems(ontology: Ontology, columns: set[Column]) -> Iterato
             if not found:
                 yield f"없는 컬럼: {entry}"
             excluded |= found
-    used = answering_columns(ontology, columns) | key_columns(ontology)
+    used = moved_with(answering_columns(ontology, columns) | key_columns(ontology))
     for table, column in sorted(excluded & used):
         yield f"뺐는데 쓰는 컬럼: {table}.{column}"
-    for table, column in sorted(columns - moved_with(used) - excluded):
+    for table, column in sorted(columns - used - excluded):
         yield f"분류하지 않은 컬럼: {table}.{column}"
 
 
@@ -96,10 +96,10 @@ def test_unclassified_column_is_reported(columns: set[Column]) -> None:
 
 def test_wrong_exclusion_is_reported(columns: set[Column]) -> None:
     ontology = with_excluded(
-        "silver.products.no_such_column", "silver.order_payments.payment_type", "gold.fact_order_items.product_id"
+        "silver.products.no_such_column", "silver.order_payments.payment_type", "silver.order_items.price"
     )
     assert list(classification_problems(ontology, columns)) == [
         "없는 컬럼: silver.products.no_such_column",
-        "뺐는데 쓰는 컬럼: gold.fact_order_items.product_id",
+        "뺐는데 쓰는 컬럼: silver.order_items.price",
         "뺐는데 쓰는 컬럼: silver.order_payments.payment_type",
     ]

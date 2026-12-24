@@ -37,7 +37,8 @@ excluded_columns:
       - silver.city_corrections
       - silver.product_category_name_translation
       - silver.product_category_name_translation_corrections
-      - silver.product_category_name_translation_all
+      - silver.product_category_name_translation_all.product_category_name
+      - silver.product_category_name_translation_all.source
 
   - id: quality_flags
     reason: 데이터 품질을 점검하는 표시다. 금액이 다른 주문은 두 지표의 차이로 묻는다.
