@@ -33,6 +33,11 @@ class Op(StrEnum):
         """값이 같은지 보는 연산인지 본다. 나머지는 크기를 견주거나 비었는지 본다."""
         return self in (Op.EQ, Op.NE, Op.IN, Op.NOT_IN)
 
+    @property
+    def is_negative(self) -> bool:
+        """값이 같지 않은지 보는 연산인지 본다."""
+        return self in (Op.NE, Op.NOT_IN)
+
 
 class Grain(StrEnum):
     """시간 차원을 묶는 단위.
@@ -87,6 +92,11 @@ class Aggregation(StrEnum):
     def counts_every_row(self) -> bool:
         """복제된 행을 그대로 더하므로 fan-out 되는 차원으로 나누지 못한다."""
         return self in (Aggregation.SUM, Aggregation.COUNT)
+
+    @property
+    def counts_items(self) -> bool:
+        """행이나 서로 다른 값의 개수다."""
+        return self in (Aggregation.COUNT, Aggregation.COUNT_DISTINCT)
 
     @property
     def adds_up(self) -> bool:

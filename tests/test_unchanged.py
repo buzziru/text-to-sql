@@ -13,6 +13,15 @@ FILES = {
     "scripts/tool.py": "",
     "tests/test_mixed.py": "import check\n",
     "tests/test_free.py": "",
+    "tests/test_db.py": "from text_to_sql.config import DB_PATH\nimport helper\n",
+    "tests/test_answers.py": "from text_to_sql.config import DB_PATH\nimport eval_set\nimport ir_checks\n",
+    "tests/eval_set.py": "",
+    "tests/ir_checks.py": "",
+    "src/text_to_sql/config.py": "",
+    "ontology/metrics/a.yaml": "id: a",
+    "eval/dev.jsonl": "{}",
+    "docs/ir_questions.md": "",
+    "docs/plan.md": "",
     "src/text_to_sql/build.py": "from text_to_sql.database import x\n",
     "src/text_to_sql/database.py": "x = 1\n",
     "src/text_to_sql/ir.py": "",
@@ -43,8 +52,13 @@ class Change(NamedTuple):
 
 
 @pytest.mark.parametrize("change", [
-    Change("sql/gold/a.sql", {"test_sql"}),
-    Change("data/database.duckdb", {"test_sql"}),
+    Change("sql/gold/a.sql", {"test_sql", "test_db", "test_answers"}),
+    Change("data/database.duckdb", {"test_sql", "test_db", "test_answers"}),
+    Change("ontology/metrics/a.yaml", {"test_db", "test_answers"}),
+    Change("eval/dev.jsonl", {"test_answers"}),
+    Change("docs/ir_questions.md", {"test_answers"}),
+    Change("docs/plan.md", set()),
+    Change("src/text_to_sql/config.py", {"test_db", "test_answers"}),
     Change("src/text_to_sql/build.py", {"test_sql"}),
     Change("src/text_to_sql/database.py", {"test_sql"}),
     Change("src/text_to_sql/ir.py", set()),
@@ -52,12 +66,12 @@ class Change(NamedTuple):
     Change(".claude/settings.json", {"test_hook"}),
     Change(".claude/rules/a.md", set()),
     Change("tests/test_hook.py", {"test_hook"}),
-    Change("tests/helper.py", {"test_hook"}),
-    Change("tests/conftest.py", {"test_sql", "test_hook"}),
+    Change("tests/helper.py", {"test_hook", "test_db"}),
+    Change("tests/conftest.py", {"test_sql", "test_hook", "test_db", "test_answers"}),
 ])
 def test_only_tests_that_use_the_changed_file_run_again(project: Path, change: Change) -> None:
     before = unchanged.fingerprints(project)
-    assert before.keys() == {"test_sql", "test_hook"}
+    assert before.keys() == {"test_sql", "test_hook", "test_db", "test_answers"}
     write(project / change.path, FILES[change.path] + "\n# changed\n")
     after = unchanged.fingerprints(project)
     assert {test for test in before if before[test] != after[test]} == change.run_again
@@ -74,8 +88,23 @@ def test_only_passed_tests_are_skipped_until_their_files_change() -> None:
     current = {"test_sql": "sql-1", "test_hook": "hook-1"}
     after = unchanged.updated(before, {passed: True, failed: False, free: True}, current)
 
-    def skipped(current: dict[str, str]) -> set[str]:
-        return {test for test in (passed, failed, free, not_run) if unchanged.skippable(test, after, current)}
+    def skipped(current: dict[str, str], failed_before: frozenset[str] = frozenset()) -> set[str]:
+        tests = (passed, failed, free, not_run)
+        return {test for test in tests if unchanged.skippable(test, after, current, failed_before)}
 
     assert skipped(current) == {passed, not_run}
     assert skipped(current | {"test_sql": "sql-2"}) == {not_run}
+    assert skipped(current, frozenset({passed})) == {not_run}
+    assert skipped(current, frozenset({"tests/test_hook.py"})) == {passed}
+
+
+def test_skipped_tests_and_collected_files_leave_the_failure_record() -> None:
+    failed = {
+        "tests/test_sql.py": True,
+        "tests/test_sql.py::test_a": True,
+        "tests/test_sql.py::test_b": True,
+        "tests/test_hook.py": True,
+    }
+    ran, skipped = {"tests/test_sql.py::test_a"}, {"tests/test_sql.py::test_b"}
+    kept = {"tests/test_sql.py::test_a": True, "tests/test_hook.py": True}
+    assert unchanged.still_failed(failed, ran, skipped) == kept

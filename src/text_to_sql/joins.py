@@ -113,7 +113,7 @@ class _Aggregate:
 
 def value_fan_outs(value: DimensionRef, per: str, ontology: Ontology) -> list[str]:
     """개체 하나에 값이 여럿 짝지어지는 관계의 id를 모은다. 비어 있으면 개체마다 값이 하나로 정해진다."""
-    nodes = _dimension_nodes(value, ontology)
+    nodes = dimension_nodes(value, ontology)
     return list(dict.fromkeys(id_ for node in nodes for id_ in ontology.graph.fan_outs(per, node.concept)))
 
 
@@ -187,7 +187,7 @@ def plan_joins(
     차원값의 집계에 적힌 `filters`와 `orders`는 읽지 않으므로 지표처럼 인자로 넘긴다.
     """
     item = _aggregate(metric, ontology)
-    grouped = [(ref.ref, _dimension_nodes(ref, ontology)) for ref in dimensions]
+    grouped = [(ref.ref, dimension_nodes(ref, ontology)) for ref in dimensions]
     if per is not None:
         grouped += [(concept, [_identity_node(concept, ontology)]) for concept in per_concepts(per)]
 
@@ -205,7 +205,7 @@ def plan_joins(
             outer.reach(node)
 
     if isinstance(metric, ValueAggregate):
-        for node in _dimension_nodes(metric.of, ontology):
+        for node in dimension_nodes(metric.of, ontology):
             outer.reach(node)
 
     values = params or {}
@@ -332,7 +332,7 @@ def _source_nodes(dimension: str, ontology: Ontology) -> list[Node]:
     return [Node(source.concept, ontology.concepts[source.concept].attribute(source.attribute).source.table)]
 
 
-def _dimension_nodes(ref: Dimension, ontology: Ontology) -> list[Node]:
+def dimension_nodes(ref: Dimension, ontology: Ontology) -> list[Node]:
     if isinstance(ref, EntityDimension):
         return [_identity_node(concept, ontology) for concept in per_concepts(ref.per)]
     ids = [ref.id] if ref.elapsed is None else [ref.elapsed.start, ref.elapsed.end]
@@ -351,7 +351,7 @@ def _without_negation(condition: Filter) -> Filter | None:
 def _filter_nodes(condition: Filter, ontology: Ontology) -> list[Node]:
     match condition:
         case DimensionFilter():
-            return _dimension_nodes(condition.dimension, ontology)
+            return dimension_nodes(condition.dimension, ontology)
         case TimeRangeFilter():
             return _source_nodes(condition.dimension, ontology)
         case SegmentFilter():

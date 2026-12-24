@@ -474,6 +474,17 @@ class Ontology:
         rules = {ref.rule for base in self.base_metrics(metric) for ref in base.default_filters}
         return {name for rule in rules for name in self.rule_parameters(rule)}
 
+    def counts_again(self, metric: BaseMetric, concept: str) -> bool:
+        """중복 없이 세는 대상 하나가 `concept`의 여러 행에 이어질 수 있어, 그 값으로 나누면 여러 번 세는지 본다."""
+        if metric.aggregation is not Aggregation.COUNT_DISTINCT:
+            return False
+        keys = {item.id: item.identity_columns for item in self.concepts.values()}
+        (column,) = metric.source.columns
+        for counted, key in keys.items():
+            if key == (column,):
+                return bool(self.graph.fan_outs(counted, concept))
+        return not any(column in key and counted == concept for counted, key in keys.items())
+
     def null_labels(self, dimension: str) -> set[str]:
         """차원값이 NULL일 때 값으로 보는 이름들. 이어진 행이 없어 빈 값은 관계의 이름으로 부른다."""
         concept = self.dimension_concept(dimension)

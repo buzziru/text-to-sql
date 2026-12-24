@@ -570,7 +570,15 @@ class Change(_Model):
     판매자의 7월 대비 매출). 지표마다 기간을 `filters`로 나눠 적지 않고 이 계산을 쓴다.
 
     비교 기간의 값은 IR의 시간 범위 밖에 있어도 가져온다. 시간 차원으로 나눴으면 `unit`은 앞당긴 시점이 그 grain의
-    시작 시점이 되는 단위만 쓴다(월별 결과에 day나 week는 쓰지 않는다).
+    시작 시점이 되는 단위만 쓴다(월별 결과에 day나 week는 쓰지 않는다). 앞당긴 달에 같은 날이 없으면 그 달의 말일과
+    비교한다(3월 29~31일의 한 달 전은 모두 2월 28일).
+
+    개체별 지표 조건(MetricFilter) 안의 기간은 앞당기지 않는다. 같은 개체가 비교 기간에 낸 값과 비교한다.
+    개체를 묶는 차원(`EntityDimension`)의 `filters`에 있는 기간도 앞당기지 않는다.
+
+    앞당길 시간 차원의 기간은 `DimensionFilter`로 고르지 않고 `TimeRangeFilter`로 적는다. 결과에서 보일 행은
+    `DimensionHaving`으로 고른다. 요일이나 시간대를 고르는 조건과, 결과 행보다 짧은 기간을 빼는 조건(월별
+    결과에서 하루를 빼는 `!=`)은 쓸 수 있고, 앞당기지 않고 두 기간에 그대로 건다.
     """
 
     type: Literal["change"]
@@ -616,6 +624,33 @@ class Divide(Measure):
 
     type: Literal["divide"]
     metric: str
+
+
+def _picks_period(condition: DimensionFilter, row_grain: Grain | None) -> bool:
+    """시간 차원의 조건이 비교 기간의 행을 통째로 거를 수 있는지.
+
+    `row_grain`은 결과 행의 단위이고, 그 시간으로 나누지 않았으면 None이다.
+    """
+    grain = condition.dimension.grain
+    if condition.value is None or (grain is not None and grain not in _TRUNCATING_GRAINS):
+        return False
+    is_within_row = grain is None or row_grain is None or list(Grain).index(grain) < list(Grain).index(row_grain)
+    return not (condition.op.is_negative and is_within_row)
+
+
+def compared_time(change: Change, column: str | None, dimensions: list[Dimension]) -> str | None:
+    """`dimensions`로 나눈 집계를 비교 기간에서 잴 때 앞당길 시간 차원. 앞당기지 않는 집계면 None이다.
+
+    `column`은 `change`를 하는 지표가 비교할 시간 차원을 놓은 결과 열이고, 그 시간으로 나누지 않았으면 None이다.
+    """
+    if column is None:
+        return change.time_dimension
+    return next((ref.id for ref in dimensions if isinstance(ref, DimensionRef) and ref.ref == column), None)
+
+
+def divisor_of(minus: Minus, divide: Divide) -> Divide:
+    """`divide` 뒤에 뺄 지표를 나눌 지표. 뺄 지표의 `split_by`에 적힌 차원은 그것을 따른다."""
+    return divide.model_copy(update={"split_by": divide.split_by | minus.split_by})
 
 
 Calc = Annotated[
@@ -865,8 +900,8 @@ class IR(_Model):
         for metric in self.metrics:
             yield self.measure_use(metric.ref, metric if isinstance(metric, ValueAggregate) else metric.id, metric)
             for calc in metric.calc:
-                if isinstance(calc, Minus) and (divisor := self._divisor_of(calc, metric)) is not None:
-                    yield self.measure_use(divisor.metric, divisor.metric, divisor)
+                if isinstance(calc, Minus) and isinstance(first := metric.calc[0], Divide):
+                    yield self.measure_use(first.metric, first.metric, divisor_of(calc, first))
         for operand in self.operands():
             yield self.measure_use(operand.metric, operand.metric, operand)
         for having in self.having:
@@ -882,14 +917,6 @@ class IR(_Model):
                 parts.append(entity.minus)
             for part in parts:
                 yield MetricUse(part.metric, part.metric, part.params, entity.orders, [], entity.filters, entity.per)
-
-    @staticmethod
-    def _divisor_of(minus: Minus, metric: ResultMetric) -> Divide | None:
-        """`divide` 뒤에 뺄 지표를 나눌 지표. 뺄 지표의 `split_by`에 적힌 차원은 그것을 따른다."""
-        first = metric.calc[0]
-        if not isinstance(first, Divide):
-            return None
-        return first.model_copy(update={"split_by": first.split_by | minus.split_by})
 
     def measure_use(self, name: str, metric: str | ValueAggregate, measure: Measure) -> MetricUse:
         dimensions = measure.split(self.dimensions)
@@ -931,10 +958,10 @@ class IR(_Model):
         if self.dimensions and all(None in metric.split_by.values() for metric in self.metrics):
             raise ValueError("결과의 모든 차원으로 나누는 지표가 하나는 있어야 한다")
         divisors = [
-            divisor
+            divisor_of(calc, first)
             for metric in self.metrics
             for calc in metric.calc
-            if isinstance(calc, Minus) and (divisor := self._divisor_of(calc, metric)) is not None
+            if isinstance(calc, Minus) and isinstance(first := metric.calc[0], Divide)
         ]
         for measure in (*self.metrics, *self.operands(), *divisors):
             _check_distinct(measure.split(self.dimensions))
@@ -992,11 +1019,26 @@ class IR(_Model):
                 raise ValueError(
                     f"{grain} grain으로 나눈 결과는 {change.unit} 단위로 앞당겨 비교하지 못한다"
                 )
-            return
-        if not self._has_closed_range(change.time_dimension, metric):
+        elif not self._has_closed_range(change.time_dimension, metric):
             raise ValueError(
                 "change.time_dimension이 dimensions에도, 시작과 끝이 있는 시간 범위에도 없어 앞당길 기간이 없다"
             )
+        column = grouped[0].ref if grouped else None
+        for measure in (metric, *(calc for calc in metric.calc if isinstance(calc, (Minus, Divide)))):
+            dimensions = measure.split(self.dimensions)
+            if column is None and any(
+                isinstance(d, DimensionRef) and d.id == change.time_dimension for d in dimensions
+            ):
+                raise ValueError(
+                    "change를 하는 지표를 시간 차원으로 나누지 않았으면 나눌 지표도 그 차원으로 나누지 않는다"
+                )
+            time = compared_time(change, column, dimensions)
+            row_grain = grouped[0].grain if grouped else None
+            if time is not None and any(
+                isinstance(item, DimensionFilter) and item.dimension.id == time and _picks_period(item, row_grain)
+                for item in (*self.filters, *measure.filters)
+            ):
+                raise ValueError("change로 비교할 시간 차원의 기간은 time_range로, 보일 행은 having으로 적는다")
 
     def _check_calc(self, calc: Calc, metric: ResultMetric, dimensions: dict[str, Dimension]) -> None:
         undivided = {ref for ref, target in metric.split_by.items() if target is None}
@@ -1016,11 +1058,10 @@ class IR(_Model):
             if follows and None in calc.split_by.values():
                 raise ValueError("다른 계산 뒤에 뺄 지표는 결과의 모든 차원으로 나눈다")
             same_rows = _placed_contents(calc.split(self.dimensions)) == _placed_contents(metric.split(self.dimensions))
-            if isinstance(calc, Minus) and (divisor := self._divisor_of(calc, metric)) is not None:
-                divide = metric.calc[0]
-                assert isinstance(divide, Divide)
+            if isinstance(calc, Minus) and isinstance(first := metric.calc[0], Divide):
+                divisor = divisor_of(calc, first)
                 same_rows = same_rows and _placed_contents(divisor.split(self.dimensions)) == _placed_contents(
-                    divide.split(self.dimensions)
+                    first.split(self.dimensions)
                 )
             if (
                 same_rows
