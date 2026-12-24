@@ -11,7 +11,7 @@ condition: >
     WHEN DATE_DIFF('day', CAST(first_purchase_at AS DATE), {observation_end_date}) >= {days} THEN FALSE
   END
 
-unknown_when: 첫 구매 후 N일을 다 관측하지 못했고 그때까지 재구매가 없음
+unknown_when: 배송 완료 주문이 없거나, 첫 구매 후 N일을 다 관측하지 못했고 그때까지 재구매가 없음
 
 scope:
   concept: customer

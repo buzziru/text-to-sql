@@ -6,7 +6,9 @@ description: >
   서로 다른 날짜에 두 번 이상 주문한 고객. 같은 날에만 여러 번 주문한 고객은 1회 구매 고객이다.
 
 condition: >
-  purchase_date_count >= 2
+  CASE WHEN purchase_date_count > 0 THEN purchase_date_count >= 2 END
+
+unknown_when: 배송 완료 주문이 없음
 
 scope:
   concept: customer

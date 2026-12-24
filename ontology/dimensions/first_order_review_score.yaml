@@ -12,4 +12,4 @@ source:
 
 data_type: number
 
-null_label: 리뷰 없음
+null_label: 배송 완료 주문 또는 리뷰 없음

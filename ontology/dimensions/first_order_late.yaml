@@ -16,4 +16,4 @@ labels:
   true: 지연
   false: 정시 도착
 
-null_label: 배송일 미기록
+null_label: 배송 완료 주문 또는 배송일 없음

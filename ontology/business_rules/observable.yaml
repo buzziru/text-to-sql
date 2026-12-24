@@ -9,6 +9,8 @@ condition: >
   CAST(first_purchase_at AS DATE) >= {analysis_start_date}
   AND DATE_DIFF('day', CAST(first_purchase_at AS DATE), {observation_end_date}) >= {days}
 
+unknown_when: 배송 완료 주문이 없음
+
 scope:
   concept: customer
   table: gold.dim_customers
