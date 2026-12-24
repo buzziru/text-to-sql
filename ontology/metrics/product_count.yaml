@@ -15,7 +15,7 @@ metrics:
       attribute: product_id
 
     source:
-      table: silver.products
+      table: gold.dim_products
       column: product_id
 
     default_filters: []

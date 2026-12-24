@@ -20,7 +20,7 @@ attributes:
     name: Product ID
     description: 개별 상품 식별자
     source:
-      table: silver.products
+      table: gold.dim_products
       column: product_id
     data_type: string
 

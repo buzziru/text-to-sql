@@ -91,10 +91,17 @@ class Tables(NamedTuple):
         "metrics": [{"id": "order_count"}], "dimensions": [{"id": "customer_state"}],
         "filters": [{"kind": "time_range", "dimension": "purchase_date", "start": "2018-01-01", "end": "2018-07-01"}],
     }, ["gold.fact_orders"]),
+    Tables("상품 항목을 구매 시각과 고객으로 거를 때 조인하지 않음", {
+        "metrics": [{"id": "product_amount"}],
+        "filters": [
+            {"kind": "time_range", "dimension": "purchase_date", "start": "2018-01-01", "end": "2018-07-01"},
+            {"kind": "dimension", "dimension": {"id": "customer"}, "op": "=", "value": "x"},
+        ],
+    }, ["gold.fact_order_items"]),
     Tables("거쳐 가는 테이블을 빼고 바로 이음", {
         "metrics": [{"id": "product_amount"}], "dimensions": [{"id": "product_category"}],
     }, ["gold.dim_products", "gold.fact_order_items"]),
-    Tables("이름이 같아도 계산한 값이면 조인함", {
+    Tables("이어진 행이 여럿일 수 있으면 조인함", {
         "metrics": [{"id": "order_count"}], "dimensions": [{"id": "review_record_score"}],
     }, ["gold.fact_orders", "silver.order_reviews"]),
 ], ids=lambda case: case.name)

@@ -35,10 +35,19 @@ streaks AS (
 )
 
 SELECT
-    seller_id,
-    MAX(month_count) AS longest_streak_month_count
-FROM streaks
-GROUP BY seller_id;
+    s.seller_id,
+    s.seller_city,
+    s.seller_state,
+    MAX(k.month_count) AS longest_streak_month_count
+FROM silver.sellers s
+
+LEFT JOIN streaks k
+    ON s.seller_id = k.seller_id
+
+GROUP BY
+    s.seller_id,
+    s.seller_city,
+    s.seller_state;
 
 ALTER TABLE gold.dim_sellers
 ADD PRIMARY KEY (seller_id);

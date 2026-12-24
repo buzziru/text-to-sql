@@ -18,10 +18,10 @@
 | [`silver.city_corrections`](#silvercity_corrections) | 도시명 교정 규칙 | `state`, `zip_code_prefix`, `original_city` | |
 | [`silver.v_order_quality`](#silverv_order_quality) | 주문(뷰) | `order_id` | `order_id` → orders |
 | [`gold.fact_orders`](#goldfact_orders) | 모든 상태의 주문 | `order_id` | `order_id` → orders |
-| [`gold.fact_order_items`](#goldfact_order_items) | 모든 상태의 주문에 든 상품 | `order_id`, `order_item_id` | `order_id` → fact_orders, `product_id` → dim_products, `seller_id` → sellers |
+| [`gold.fact_order_items`](#goldfact_order_items) | 모든 상태의 주문에 든 상품 | `order_id`, `order_item_id` | `order_id` → fact_orders, `product_id` → dim_products, `seller_id` → dim_sellers |
 | [`gold.dim_customers`](#golddim_customers) | 모든 고객 | `customer_unique_id` | `customer_unique_id` → fact_orders |
 | [`gold.customer_rfm`](#goldcustomer_rfm) | 2017년 이후 첫 구매한 고객의 RFM 점수와 세그먼트 | `customer_unique_id` | `customer_unique_id` → dim_customers |
-| [`gold.dim_sellers`](#golddim_sellers) | 2017년 이후 배송 완료 주문에서 판 판매자 | `seller_id` | `seller_id` → sellers |
+| [`gold.dim_sellers`](#golddim_sellers) | 판매자 | `seller_id` | `seller_id` → fact_order_items |
 | [`gold.dim_products`](#golddim_products) | 상품 | `product_id` | `product_id` → fact_order_items |
 | [`gold.dim_locations`](#golddim_locations) | 우편번호 앞자리 | `zip_code_prefix` | `zip_code_prefix` → customers의 `customer_zip_code_prefix`, sellers의 `seller_zip_code_prefix` |
 
@@ -217,6 +217,9 @@ NULL은 비교할 값이 없다는 뜻이다. 시각 비교는 한쪽 시각이 
 | `order_id` | VARCHAR | | 주문 식별자 |
 | `order_item_id` | TINYINT | | 주문 안의 상품 순번 |
 | `order_status` | VARCHAR | | 주문 상태 |
+| `purchased_at` | TIMESTAMP | | 주문한 시각 |
+| `customer_id` | VARCHAR | | 주문마다 새로 만든 고객 식별자 |
+| `customer_unique_id` | VARCHAR | | 실제 고객 식별자 |
 | `product_id` | VARCHAR | | 상품 식별자 |
 | `seller_id` | VARCHAR | | 판매자 식별자 |
 | `price` | DECIMAL(12,2) | | 상품 가격 |
@@ -263,12 +266,14 @@ NULL은 비교할 값이 없다는 뜻이다. 시각 비교는 한쪽 시각이 
 
 ### gold.dim_sellers
 
-2017-01-01 이후 배송 완료 주문에서 상품을 판 판매자만 있다.
+배송 완료 주문에서 판 적이 없는 판매자도 있다.
 
 | 컬럼 | 타입 | NULL | 의미 |
 | --- | --- | --- | --- |
 | `seller_id` | VARCHAR | | 판매자 식별자 |
-| `longest_streak_month_count` | BIGINT | | 판매 실적이 끊기지 않고 이어진 가장 긴 개월 수 |
+| `seller_city` | VARCHAR | | 판매자 사업장의 도시 |
+| `seller_state` | VARCHAR | | 판매자 사업장의 주 |
+| `longest_streak_month_count` | BIGINT | 있음 | 2017-01-01 이후 판매 실적이 끊기지 않고 이어진 가장 긴 개월 수. 그 뒤로 배송 완료 주문이 없으면 NULL |
 
 ### gold.dim_products
 
