@@ -1,5 +1,6 @@
 import ast
 import hashlib
+from collections.abc import Container
 from pathlib import Path
 
 MODULE_ROOTS = ("src", ".claude/hooks", ".claude/harness", "scripts", "tests")
@@ -12,6 +13,9 @@ HARNESS = (
     ".claude/agents/*.md",
 )
 BUILD = ("sql/**/*.sql",)
+DATA = ("ontology/**/*.yaml", "sql/**/*.sql")
+READ_BY = {"tests/eval_set.py": ("eval/*.jsonl",), "tests/ir_checks.py": ("docs/ir_questions.md",)}
+DATABASE_MODULES = ("src/text_to_sql/build.py", "src/text_to_sql/config.py", "src/text_to_sql/database.py")
 DATABASE = "data/database.duckdb"
 
 
@@ -45,6 +49,9 @@ def inputs(root: Path, test: Path, known: dict[Path, set[Path]]) -> set[Path] | 
         patterns = BUILD
     elif ".claude" in used and not used & {"src", "scripts"}:
         patterns = HARNESS
+    elif direct_imports(root, test) & {root / module for module in DATABASE_MODULES}:
+        read = [found for reader, found in READ_BY.items() if root / reader in modules]
+        patterns = (*DATA, *(pattern for found in read for pattern in found))
     else:
         return None
     return {test, *modules, *(path for pattern in (*COMMON, *patterns) for path in root.glob(pattern))}
@@ -60,7 +67,7 @@ def fingerprints(root: Path) -> dict[str, str]:
         for path in sorted(paths):
             digest.update(path.relative_to(root).as_posix().encode() + b"\0" + path.read_bytes() + b"\0")
         database = root / DATABASE
-        if root / "src/text_to_sql/build.py" in paths and database.is_file():
+        if paths & {root / module for module in DATABASE_MODULES} and database.is_file():
             stat = database.stat()
             digest.update(f"{stat.st_size} {stat.st_mtime_ns}".encode())
         found[test.stem] = digest.hexdigest()
@@ -71,7 +78,10 @@ def module_of(nodeid: str) -> str:
     return nodeid.split("::")[0].rsplit("/", 1)[-1].removesuffix(".py")
 
 
-def skippable(nodeid: str, passed_with: dict[str, str], current: dict[str, str]) -> bool:
+def skippable(nodeid: str, passed_with: dict[str, str], current: dict[str, str], failed: Container[str]) -> bool:
+    """`failed`는 지난번에 실패한 테스트와, 모으다 실패한 테스트 파일이다. 이것들은 다시 돌려야 실패 기록이 지워진다."""
+    if nodeid in failed or nodeid.split("::")[0] in failed:
+        return False
     return module_of(nodeid) in current and passed_with.get(nodeid) == current[module_of(nodeid)]
 
 
