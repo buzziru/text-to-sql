@@ -750,8 +750,12 @@ WEEK_CASES = {
     "whole_weeks": WeekCase(BY_WEEK, [during("2018-03-05", "2018-04-02")], []),
     "month": WeekCase({"metrics": [ORDERS]}, [MARCH], []),
     "weeks_of_another_time": WeekCase(
-        BY_WEEK, [during("2018-03-01", "2018-04-01", "delivered_date")], [CUT_LAST_WEEK],
+        BY_WEEK, [during("2018-03-01", "2018-04-01", "delivered_date")], [],
     ),
+    "weeks_of_a_month": WeekCase(
+        BY_WEEK, [{"kind": "dimension", "dimension": MONTH, "op": "=", "value": "2018-03-01"}], [],
+    ),
+    "period_after_the_data": WeekCase(BY_WEEK, [during("2018-09-01", "2018-10-01")], []),
     "no_period": WeekCase(BY_WEEK, [], [CUT_LAST_WEEK]),
     "period_beyond_the_data": WeekCase(BY_WEEK, [during("2018-01-01", "2019-01-01")], [CUT_LAST_WEEK]),
     "orders_that_go_beyond_the_data": WeekCase({**BY_WEEK, "metrics": [{**ORDERS, "orders": "all"}]}, [], []),

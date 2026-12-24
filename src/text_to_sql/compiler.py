@@ -32,6 +32,7 @@ from text_to_sql.ir import (
     Change,
     ColumnHaving,
     Dimension,
+    DimensionFilter,
     DimensionHaving,
     DimensionRef,
     Divide,
@@ -452,7 +453,8 @@ def _month_end_notes(ir: IR, ontology: Ontology) -> list[str]:
 def _cut_week_notes(ir: IR, ontology: Ontology) -> list[str]:
     """주마다의 값이나 최근 몇 주의 값에, 기간이나 데이터의 끝에서 잘린 주가 들 때의 안내.
 
-    배송 완료 주문의 데이터는 기준일 전날에 끝난 것으로 본다.
+    배송 완료 주문의 데이터는 기준일 전날에 끝난 것으로 본다. 다른 시간 조건이 있으면 마지막 주가 결과에 있는지
+    알 수 없어 데이터의 끝은 알리지 않는다.
     """
     notes = []
     for use in ir.metric_uses():
@@ -462,16 +464,27 @@ def _cut_week_notes(ir: IR, ontology: Ontology) -> list[str]:
         for time in dict.fromkeys(weekly):
             bounds = [time_bounds(item, ontology) for item in ranges if item.dimension == time]
             ends = [end for _, end in bounds if end is not None]
-            if use.orders == "delivered":
+            others = [
+                item for item in use.filters
+                if (isinstance(item, TimeRangeFilter) and item.dimension != time)
+                or (isinstance(item, DimensionFilter) and _is_time(item.dimension, ontology))
+            ]
+            if use.orders == "delivered" and not others:
                 ends.append(ontology.reference_dates[AS_OF_DATE].value)
             start = max((start for start, _ in bounds if start is not None), default=None)
             end = min(ends, default=None)
+            if start is not None and end is not None and start >= end:
+                continue
             if start is not None and start != week_start(start):
                 notes.append(f"{week_start(start)}에 시작하는 주는 {start}부터의 값이라 한 주가 다 차지 않았다.")
             if end is not None and end != week_start(end):
                 last = end - timedelta(days=1)
                 notes.append(f"{week_start(last)}에 시작하는 주는 {last}까지의 값이라 한 주가 다 차지 않았다.")
     return list(dict.fromkeys(notes))
+
+
+def _is_time(ref: DimensionRef, ontology: Ontology) -> bool:
+    return ref.elapsed is not None or (ref.id is not None and isinstance(ontology.dimensions[ref.id], TimeDimension))
 
 
 def _has_day_to_clamp(bounds: list[tuple[date | None, date | None]], change: Change, is_daily: bool) -> bool:
