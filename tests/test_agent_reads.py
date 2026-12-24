@@ -44,6 +44,16 @@ def test_absolute_paths_are_compared_with_the_project(tmp_path: Path) -> None:
     assert agent_reads.refusal({**event, "tool_input": {"file_path": outside}}, tmp_path) is not None
 
 
+@pytest.mark.parametrize("case", [
+    ToolCall("Write", {"file_path": "_workspace/code_review/a.md"}, False),
+    ToolCall("Write", {"file_path": "_workspace/code_review/../findings/a.json"}, True),
+    ToolCall("Write", {"file_path": "src/text_to_sql/ir.py"}, True),
+])
+def test_code_reviewer_writes_only_its_document(case: ToolCall, tmp_path: Path) -> None:
+    event = {"agent_type": "code-reviewer", "tool_name": case.tool, "tool_input": case.tool_input}
+    assert (agent_reads.refusal(event, tmp_path) is not None) is case.refused
+
+
 def test_other_sessions_are_not_checked(tmp_path: Path) -> None:
     event = {"tool_name": "Read", "tool_input": {"file_path": "docs/plan.md"}}
     assert agent_reads.refusal(event, tmp_path) is None

@@ -4,7 +4,7 @@ import sys
 from typing import Any
 
 LOOK = "uv run --no-sync python .claude/harness/look.py"
-LOOK_ONLY = {"code-evaluator", "pr-reviewer", "question-reviewer"}
+LOOK_ONLY = {"code-evaluator", "code-reviewer", "pr-reviewer", "question-reviewer"}
 WORD = r"""(?:[\w./:,*=-]+|'[^'\n]*'|"[^"$`\\\n]*")"""
 LOOK_CALL = re.compile(rf"{re.escape(LOOK)}(?: +{WORD})+")
 
