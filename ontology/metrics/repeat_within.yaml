@@ -6,7 +6,7 @@ metrics:
       - N일 재구매율 분모
 
     description: >
-      첫 구매 후 N일을 관측할 수 있는 고객의 수.
+      관측할 수 있는(observable) 고객의 수.
 
     aggregation: COUNT_DISTINCT
 
@@ -24,10 +24,10 @@ metrics:
   - id: repeat_customer_count_within
     name: Repeat Customer Count Within
     aliases:
-      - N일 관측 고객 중 재구매 고객 수
+      - 관측 가능 고객 중 N일 내 재구매 고객 수
 
     description: >
-      N일 내 재구매 고객의 수.
+      관측할 수 있는(observable) 고객 가운데 N일 내 재구매(repeat_within)한 고객의 수.
 
     aggregation: COUNT_DISTINCT
 

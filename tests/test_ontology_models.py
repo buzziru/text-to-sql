@@ -168,8 +168,8 @@ def with_item(violation: Violation) -> Item:
     Violation("dimensions", "customer_state", {"labels": {True: "a", False: "b"}}, "labels는"),
     Violation("dimensions", "late_delivery_status", {"labels": {True: "a"}}, "labels는"),
     Violation("dimensions", "customer_state", {"aliases": ["매출", "매출"]}, "별칭 매출"),
-    Violation("metrics", "product_revenue", {"aliases": ["가", "가"]}, "별칭 가"),
-    Violation("metrics", "product_revenue", {"aliases": ["배송비 비중"]}, "별칭 배송비 비중"),
+    Violation("metrics", "product_amount", {"aliases": ["가", "가"]}, "별칭 가"),
+    Violation("metrics", "product_amount", {"aliases": ["배송비 비중"]}, "별칭 배송비 비중"),
     Violation("dimensions", "purchase_date", {"aliases": ["가", {"text": "가", "grain": "day"}]}, "별칭 가"),
     Violation("metrics", "late_delivery_rate", {"numerator": "late_delivery_rate"}, "없는 이름"),
     Violation("rules", "observable", {"condition": "a >= {missing_date}"}, "없는 이름 missing_date"),
@@ -197,9 +197,9 @@ def test_inconsistent_definition_is_reported(case: Violation) -> None:
         "하나만 적는다",
     ),
     Violation(
-        "metrics", "product_revenue", {"source": {"table": "t", "column": "a", "operation": "add"}}, "operation은",
+        "metrics", "product_amount", {"source": {"table": "t", "column": "a", "operation": "add"}}, "operation은",
     ),
-    Violation("metrics", "product_revenue", {"source": {"table": "t", "column": ["a", "b"]}}, "operation은"),
+    Violation("metrics", "product_amount", {"source": {"table": "t", "column": ["a", "b"]}}, "operation은"),
     Violation(
         "dimensions", "purchase_date", {"aliases": [{"text": "a", "grain": "hour"}], "time_grains": ["day"]}, "hour",
     ),

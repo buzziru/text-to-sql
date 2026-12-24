@@ -6,7 +6,7 @@ metrics:
       - 구매 고객 수
 
     description: >
-      고객 수. 한 고객이 여러 번 주문해도 한 명으로 센다.
+      한 고객이 여러 번 주문해도 한 명으로 센다.
 
     aggregation: COUNT_DISTINCT
 

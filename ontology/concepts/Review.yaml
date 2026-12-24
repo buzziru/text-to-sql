@@ -75,8 +75,8 @@ attributes:
       column: review_comment_message
     data_type: string
 
-  - id: review_creation_date
-    name: Review Creation Date
+  - id: review_created_date
+    name: Review Created Date
     aliases:
       - 후기 생성일
       - 리뷰 작성일
@@ -87,8 +87,8 @@ attributes:
       column: review_created_date
     data_type: date
 
-  - id: review_answer_timestamp
-    name: Review Answer Timestamp
+  - id: review_answered_at
+    name: Review Answered At
     aliases:
       - 답변 생성 일시
     description: >

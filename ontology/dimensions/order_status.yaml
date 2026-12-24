@@ -3,7 +3,7 @@ id: order_status
 name: Order Status
 
 aliases:
-  - 주문 상태별
+  - 주문 상태
 
 source:
   concept: order

@@ -9,7 +9,7 @@ aliases:
 
 source:
   concept: review
-  attribute: review_creation_date
+  attribute: review_created_date
 
 data_type: date
 

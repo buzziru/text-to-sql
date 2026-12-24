@@ -297,8 +297,8 @@ INVALID = {
         {
         "metrics": [{"id": "order_count", "name": "customer_state"}], "dimensions": [STATE]}),
     "order_by가 모르는 이름": Invalid(
-        "order_by.by 'product_revenue'가 지표나 차원의 참조 이름이 아니다",
-        {"metrics": METRIC, "order_by": [{"by": "product_revenue"}]}),
+        "order_by.by 'product_amount'가 지표나 차원의 참조 이름이 아니다",
+        {"metrics": METRIC, "order_by": [{"by": "product_amount"}]}),
     "limit에 order_by가 없다": Invalid(
         "limit에는 order_by가 있어야 결과가 정해진다",
         {"metrics": METRIC, "dimensions": [STATE], "limit": {"n": 3}}),
@@ -467,8 +467,8 @@ INVALID = {
         "metrics.0.metric.each.grain\n  Input should be",
         {"metrics": [{"id": "order_count", "each": each("day_of_week")}], "filters": [YEARS]}),
     "having.column이 모르는 이름": Invalid(
-        "having.column 'product_revenue'이 IR의 지표가 아니다",
-        {"metrics": METRIC, "dimensions": [STATE], "having": [{"column": "product_revenue", "op": ">", "value": 1}]}),
+        "having.column 'product_amount'이 IR의 지표가 아니다",
+        {"metrics": METRIC, "dimensions": [STATE], "having": [{"column": "product_amount", "op": ">", "value": 1}]}),
     "having.dimension이 bins로 묶은 개체별 집계 차원": Invalid(
         "having.dimension 'sellers'은 bins로 묶어 비교할 값이 없다",
         {
@@ -631,7 +631,7 @@ INVALID = {
             divide("customer_count"), minus("order_item_count", orders="all")]}]}),
     "나눌 지표에만 차원 조건을 건다": Invalid(
         f"{ONLY_DIVISOR}: ['customer_state']",
-        {"metrics": [{"id": "product_revenue", "calc": [divide("product_revenue", filters=[SP])]}]}),
+        {"metrics": [{"id": "product_amount", "calc": [divide("product_amount", filters=[SP])]}]}),
     "나눌 지표에만 시간 범위를 건다": Invalid(
         f"{ONLY_DIVISOR}: ['purchase_date']",
         {"metrics": [{"id": "order_count", "calc": [divide("customer_count", filters=[YEARS])]}]}),
@@ -640,7 +640,7 @@ INVALID = {
         {"metrics": [ALL_ORDERS | {"calc": [divide("order_count", orders="all", filters=[CANCELED])]}]}),
     "나눌 지표에만 조건을 건 차원과 다른 차원으로 나눈다": Invalid(
         f"{ONLY_DIVISOR}: ['customer_state']",
-        {"metrics": [{"id": "product_revenue", "calc": [divide("product_revenue", filters=[SP])]}],
+        {"metrics": [{"id": "product_amount", "calc": [divide("product_amount", filters=[SP])]}],
          "dimensions": [MONTH]}),
     "divide 뒤에 뺄 지표에는 나눌 지표의 차원 조건이 없다": Invalid(
         f"{ONLY_DIVISOR}: ['customer_state']",
@@ -760,7 +760,7 @@ VALID: dict[str, Item] = {
     "시간 차원으로 나누지 않은 월평균": {
         "metrics": [{"id": "order_count", "each": each("month")}], "dimensions": [STATE], "filters": [YEARS]},
     "다시 집계한 값에 calc": {
-        "metrics": [{"id": "product_revenue", "each": each("month"), "calc": [
+        "metrics": [{"id": "product_amount", "each": each("month"), "calc": [
             {"type": "minus", "metric": "freight_amount"}]}],
         "dimensions": [STATE], "filters": [YEARS]},
     "한 지표에만 조건": {
@@ -774,7 +774,7 @@ VALID: dict[str, Item] = {
             {"type": "minus", "metric": "late_delivery_rate", "split_by": {"customer_state": None}}]}],
         "dimensions": [STATE]},
     "running_total 뒤에 minus": {
-        "metrics": [{"id": "product_revenue", "calc": [
+        "metrics": [{"id": "product_amount", "calc": [
             {"type": "running_total", "along": "purchase_date"}, {"type": "minus", "metric": "freight_amount"}]}],
         "dimensions": [MONTH]},
     "top_percent 차원에 having": {
@@ -798,12 +798,12 @@ VALID: dict[str, Item] = {
             divide("order_count", orders="all"),
             minus("order_count", orders="all", filters=[dimension_filter({"id": "order_status"}, "=", "shipped")])]}]},
     "나누어질 지표와 나눌 지표가 같은 차원의 다른 값을 본다": {
-        "metrics": [{"id": "product_revenue", "filters": [RJ], "calc": [divide("product_revenue", filters=[SP])]}]},
+        "metrics": [{"id": "product_amount", "filters": [RJ], "calc": [divide("product_amount", filters=[SP])]}]},
     "나누어질 지표와 나눌 지표가 다른 기간을 본다": {
         "metrics": [{"id": "order_count", "filters": [NEXT_YEAR], "calc": [divide("order_count", filters=[YEARS])]}]},
     "주마다 SP 매출의 몇 배인지": {
-        "metrics": [{"id": "product_revenue", "calc": [
-            divide("product_revenue", filters=[SP], split_by={"customer_state": None})]}],
+        "metrics": [{"id": "product_amount", "calc": [
+            divide("product_amount", filters=[SP], split_by={"customer_state": None})]}],
         "dimensions": [STATE]},
     "divide 뒤에 뺄 지표에도 나눌 지표의 차원 조건을 건다": {
         "metrics": [{"id": "order_count", "filters": [SP], "calc": [
@@ -861,7 +861,7 @@ def test_between_leaves_string_order_to_the_database() -> None:
 
 def test_running_total_along_elapsed() -> None:
     IR.model_validate({
-        "metrics": [{"id": "product_revenue", "calc": [{"type": "running_total", "along": "months"}]}],
+        "metrics": [{"id": "product_amount", "calc": [{"type": "running_total", "along": "months"}]}],
         "dimensions": [{"elapsed": ELAPSED, "name": "months"}],
     })
 

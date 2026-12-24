@@ -139,13 +139,13 @@ IR로 적지 못하는 질문과 그 까닭은 `docs/ideas.md`의 "IR에 넣지 
 ### Q02 배송 완료된 주문 수와 총매출은?
 
 ```json
-{"id": "Q02", "needs": [], "ir": {"metrics": [{"id": "order_count"}, {"id": "product_revenue"}]}}
+{"id": "Q02", "needs": [], "ir": {"metrics": [{"id": "order_count"}, {"id": "product_amount"}]}}
 ```
 
 ### Q03 주문당 평균 매출과 고객당 평균 매출은?
 
 ```json
-{"id": "Q03", "needs": [], "ir": {"metrics": [{"id": "average_order_value"}, {"id": "product_revenue", "calc": [{"type": "divide", "metric": "customer_count"}], "name": "revenue_per_customer"}]}}
+{"id": "Q03", "needs": [], "ir": {"metrics": [{"id": "average_order_value"}, {"id": "product_amount", "calc": [{"type": "divide", "metric": "customer_count"}], "name": "revenue_per_customer"}]}}
 ```
 
 ### Q04 주(state)별 고객 수를 많은 순으로 보여 줘
@@ -173,7 +173,7 @@ IR로 적지 못하는 질문과 그 까닭은 `docs/ideas.md`의 "IR에 넣지 
 
 ```json
 {"id": "Q06", "needs": [], "ir": {
-  "metrics": [{"id": "product_revenue"}, {"id": "freight_amount"}, {"id": "order_total_amount"}],
+  "metrics": [{"id": "product_amount"}, {"id": "freight_amount"}, {"id": "order_total_amount"}],
   "dimensions": [{"id": "customer_state"}]
 }}
 ```
@@ -182,7 +182,7 @@ IR로 적지 못하는 질문과 그 까닭은 `docs/ideas.md`의 "IR에 넣지 
 
 ```json
 {"id": "Q07", "needs": [], "ir": {
-  "metrics": [{"id": "product_revenue", "calc": [{"type": "divide", "metric": "customer_count"}], "name": "revenue_per_customer"}, {"id": "order_count", "calc": [{"type": "divide", "metric": "customer_count"}], "name": "orders_per_customer"}, {"id": "freight_amount", "calc": [{"type": "divide", "metric": "order_count"}], "name": "freight_per_order"}],
+  "metrics": [{"id": "product_amount", "calc": [{"type": "divide", "metric": "customer_count"}], "name": "revenue_per_customer"}, {"id": "order_count", "calc": [{"type": "divide", "metric": "customer_count"}], "name": "orders_per_customer"}, {"id": "freight_amount", "calc": [{"type": "divide", "metric": "order_count"}], "name": "freight_per_order"}],
   "dimensions": [{"id": "customer_state"}]
 }}
 ```
@@ -191,7 +191,7 @@ IR로 적지 못하는 질문과 그 까닭은 `docs/ideas.md`의 "IR에 넣지 
 
 ```json
 {"id": "Q08", "needs": [], "ir": {
-  "metrics": [{"id": "freight_amount", "calc": [{"type": "divide", "metric": "product_revenue"}], "name": "freight_to_product_ratio"}],
+  "metrics": [{"id": "freight_amount", "calc": [{"type": "divide", "metric": "product_amount"}], "name": "freight_to_product_ratio"}],
   "dimensions": [{"id": "customer_state"}],
   "order_by": [{"by": "freight_to_product_ratio", "direction": "desc"}],
   "limit": {"n": 5}
@@ -202,9 +202,9 @@ IR로 적지 못하는 질문과 그 까닭은 `docs/ideas.md`의 "IR에 넣지 
 
 ```json
 {"id": "Q09", "needs": [], "ir": {
-  "metrics": [{"id": "product_revenue"}],
+  "metrics": [{"id": "product_amount"}],
   "dimensions": [{"id": "product_category"}],
-  "order_by": [{"by": "product_revenue", "direction": "desc"}],
+  "order_by": [{"by": "product_amount", "direction": "desc"}],
   "limit": {"n": 10}
 }}
 ```
@@ -222,7 +222,7 @@ IR로 적지 못하는 질문과 그 까닭은 `docs/ideas.md`의 "IR에 넣지 
 
 ```json
 {"id": "Q11", "needs": [], "ir": {
-  "metrics": [{"id": "product_revenue"}],
+  "metrics": [{"id": "product_amount"}],
   "dimensions": [{"id": "purchase_date", "grain": "month"}],
   "filters": [{"kind": "time_range", "dimension": "purchase_date", "start": "2018-01-01", "end": "2019-01-01"}],
   "order_by": [{"by": "purchase_date"}]
@@ -254,10 +254,10 @@ IR로 적지 못하는 질문과 그 까닭은 `docs/ideas.md`의 "IR에 넣지 
 
 ```json
 {"id": "Q14", "needs": [], "ir": {
-  "metrics": [{"id": "product_revenue"}],
+  "metrics": [{"id": "product_amount"}],
   "dimensions": [{"id": "customer_state"}],
   "filters": [{"kind": "time_range", "dimension": "purchase_date", "last": {"n": 3, "unit": "month"}}],
-  "order_by": [{"by": "product_revenue", "direction": "desc"}]
+  "order_by": [{"by": "product_amount", "direction": "desc"}]
 }}
 ```
 
@@ -267,7 +267,7 @@ IR로 적지 못하는 질문과 그 까닭은 `docs/ideas.md`의 "IR에 넣지 
 
 ```json
 {"id": "Q15", "needs": ["time_grain:purchase_date/month_of_year"], "ir": {
-  "metrics": [{"id": "product_revenue"}],
+  "metrics": [{"id": "product_amount"}],
   "dimensions": [{"id": "purchase_date", "grain": "year"}],
   "filters": [{"kind": "dimension", "dimension": {"id": "purchase_date", "grain": "month_of_year"}, "op": "<=", "value": 8}],
   "order_by": [{"by": "purchase_date"}]
@@ -293,7 +293,7 @@ IR로 적지 못하는 질문과 그 까닭은 `docs/ideas.md`의 "IR에 넣지 
 ```json
 {"id": "Q17", "needs": [], "ir": {
   "metrics": [
-    {"id": "product_revenue", "calc": [{"type": "share"}], "name": "revenue_share"},
+    {"id": "product_amount", "calc": [{"type": "share"}], "name": "revenue_share"},
     {"id": "freight_amount", "calc": [{"type": "share"}], "name": "freight_share"}
   ],
   "dimensions": [{"id": "customer_state"}],
@@ -306,8 +306,8 @@ IR로 적지 못하는 질문과 그 까닭은 `docs/ideas.md`의 "IR에 넣지 
 ```json
 {"id": "Q18", "needs": [], "ir": {
   "metrics": [
-    {"id": "product_revenue"},
-    {"id": "product_revenue", "calc": [{"type": "running_total", "along": "purchase_date"}], "name": "cumulative_revenue"}
+    {"id": "product_amount"},
+    {"id": "product_amount", "calc": [{"type": "running_total", "along": "purchase_date"}], "name": "cumulative_revenue"}
   ],
   "dimensions": [{"id": "purchase_date", "grain": "month"}],
   "filters": [{"kind": "time_range", "dimension": "purchase_date", "start": "2018-01-01", "end": "2019-01-01"}],
@@ -335,8 +335,8 @@ IR로 적지 못하는 질문과 그 까닭은 `docs/ideas.md`의 "IR에 넣지 
 ```json
 {"id": "Q21", "needs": [], "ir": {
   "metrics": [
-    {"id": "product_revenue"},
-    {"id": "product_revenue", "calc": [{"type": "share"}], "name": "revenue_share"}
+    {"id": "product_amount"},
+    {"id": "product_amount", "calc": [{"type": "share"}], "name": "revenue_share"}
   ],
   "dimensions": [{"id": "customer_purchase_type"}]
 }}
@@ -346,7 +346,7 @@ IR로 적지 못하는 질문과 그 까닭은 `docs/ideas.md`의 "IR에 넣지 
 
 ```json
 {"id": "Q22", "needs": [], "ir": {
-  "metrics": [{"id": "order_count", "calc": [{"type": "divide", "metric": "customer_count"}], "name": "orders_per_customer"}, {"id": "product_revenue", "calc": [{"type": "divide", "metric": "customer_count"}], "name": "revenue_per_customer"}, {"id": "average_order_value"}],
+  "metrics": [{"id": "order_count", "calc": [{"type": "divide", "metric": "customer_count"}], "name": "orders_per_customer"}, {"id": "product_amount", "calc": [{"type": "divide", "metric": "customer_count"}], "name": "revenue_per_customer"}, {"id": "average_order_value"}],
   "dimensions": [{"id": "customer_purchase_type"}]
 }}
 ```
@@ -367,7 +367,7 @@ IR로 적지 못하는 질문과 그 까닭은 `docs/ideas.md`의 "IR에 넣지 
 
 ```json
 {"id": "Q24", "needs": [], "ir": {
-  "metrics": [{"id": "customer_count"}, {"id": "product_revenue", "calc": [{"type": "divide", "metric": "customer_count"}], "name": "revenue_per_customer"}],
+  "metrics": [{"id": "customer_count"}, {"id": "product_amount", "calc": [{"type": "divide", "metric": "customer_count"}], "name": "revenue_per_customer"}],
   "dimensions": [{"id": "purchase_date_count", "bins": [2, 3, 5]}],
   "order_by": [{"by": "purchase_date_count"}]
 }}
@@ -444,7 +444,7 @@ N05의 `after_month`가 경과 기간 차원이다.
 
 ```json
 {"id": "Q30", "needs": [], "ir": {
-  "metrics": [{"id": "product_revenue"}],
+  "metrics": [{"id": "product_amount"}],
   "filters": [{"kind": "dimension", "dimension": {"elapsed": {"start": "first_purchase_date", "end": "purchase_date", "unit": "day"}}, "op": "<", "value": 30}]
 }}
 ```
@@ -455,7 +455,7 @@ N05의 `after_month`가 경과 기간 차원이다.
 
 ```json
 {"id": "Q31", "needs": [], "ir": {
-  "metrics": [{"id": "product_revenue", "calc": [{"type": "divide", "metric": "customer_count"}], "name": "revenue_per_customer"}],
+  "metrics": [{"id": "product_amount", "calc": [{"type": "divide", "metric": "customer_count"}], "name": "revenue_per_customer"}],
   "dimensions": [{"id": "first_purchase_date", "grain": "month"}],
   "filters": [
     {"kind": "time_range", "dimension": "first_purchase_date", "start": "2017-01-01"},
@@ -478,7 +478,7 @@ N05의 `after_month`가 경과 기간 차원이다.
 
 ```json
 {"id": "Q33", "needs": [], "ir": {
-  "metrics": [{"id": "product_revenue", "calc": [{"type": "divide", "metric": "customer_count"}], "name": "revenue_per_customer"}],
+  "metrics": [{"id": "product_amount", "calc": [{"type": "divide", "metric": "customer_count"}], "name": "revenue_per_customer"}],
   "dimensions": [{"id": "customer_state"}],
   "having": [{"metric": "customer_count", "op": ">=", "value": 1000}],
   "order_by": [{"by": "revenue_per_customer", "direction": "desc"}]
@@ -489,10 +489,10 @@ N05의 `after_month`가 경과 기간 차원이다.
 
 ```json
 {"id": "Q34", "needs": [], "ir": {
-  "metrics": [{"id": "product_revenue"}, {"id": "freight_amount", "calc": [{"type": "divide", "metric": "product_revenue"}], "name": "freight_to_product_ratio"}],
+  "metrics": [{"id": "product_amount"}, {"id": "freight_amount", "calc": [{"type": "divide", "metric": "product_amount"}], "name": "freight_to_product_ratio"}],
   "dimensions": [{"id": "product_category"}],
   "having": [{"metric": "order_item_count", "op": ">=", "value": 100}],
-  "order_by": [{"by": "product_revenue", "direction": "desc"}]
+  "order_by": [{"by": "product_amount", "direction": "desc"}]
 }}
 ```
 
@@ -515,7 +515,7 @@ N05의 `after_month`가 경과 기간 차원이다.
 ```json
 {"id": "Q36", "needs": [], "ir": {
   "metrics": [{"id": "seller_count"}],
-  "filters": [{"kind": "metric", "metric": "product_revenue", "per": "seller", "op": ">=", "value": 10000}]
+  "filters": [{"kind": "metric", "metric": "product_amount", "per": "seller", "op": ">=", "value": 10000}]
 }}
 ```
 
@@ -523,9 +523,9 @@ N05의 `after_month`가 경과 기간 차원이다.
 
 ```json
 {"id": "Q37", "needs": [], "ir": {
-  "metrics": [{"id": "product_revenue"}],
+  "metrics": [{"id": "product_amount"}],
   "dimensions": [{"id": "customer_state"}, {"id": "product_category"}],
-  "order_by": [{"by": "product_revenue", "direction": "desc"}],
+  "order_by": [{"by": "product_amount", "direction": "desc"}],
   "limit": {"n": 3, "per": ["customer_state"]}
 }}
 ```
@@ -554,8 +554,8 @@ N05의 `after_month`가 경과 기간 차원이다.
 ```json
 {"id": "Q39", "needs": [], "ir": {
   "metrics": [
-    {"id": "product_revenue"},
-    {"id": "product_revenue", "calc": [{"type": "change", "time_dimension": "purchase_date", "shift": 1, "unit": "month", "output": "pct_change"}], "name": "revenue_mom_pct"}
+    {"id": "product_amount"},
+    {"id": "product_amount", "calc": [{"type": "change", "time_dimension": "purchase_date", "shift": 1, "unit": "month", "output": "pct_change"}], "name": "revenue_mom_pct"}
   ],
   "dimensions": [{"id": "purchase_date", "grain": "month"}],
   "filters": [{"kind": "time_range", "dimension": "purchase_date", "start": "2018-01-01", "end": "2019-01-01"}],
@@ -582,9 +582,9 @@ N05의 `after_month`가 경과 기간 차원이다.
 ```json
 {"id": "Q41", "needs": [], "ir": {
   "metrics": [
-    {"id": "product_revenue"},
-    {"id": "product_revenue", "calc": [{"type": "change", "time_dimension": "purchase_date", "shift": 1, "unit": "year", "output": "previous"}], "name": "revenue_last_year"},
-    {"id": "product_revenue", "calc": [{"type": "change", "time_dimension": "purchase_date", "shift": 1, "unit": "year", "output": "pct_change"}], "name": "revenue_yoy_pct"}
+    {"id": "product_amount"},
+    {"id": "product_amount", "calc": [{"type": "change", "time_dimension": "purchase_date", "shift": 1, "unit": "year", "output": "previous"}], "name": "revenue_last_year"},
+    {"id": "product_amount", "calc": [{"type": "change", "time_dimension": "purchase_date", "shift": 1, "unit": "year", "output": "pct_change"}], "name": "revenue_yoy_pct"}
   ],
   "dimensions": [{"id": "purchase_date", "grain": "quarter"}],
   "filters": [{"kind": "time_range", "dimension": "purchase_date", "start": "2018-01-01", "end": "2018-04-01"}]
@@ -598,8 +598,8 @@ N05의 `after_month`가 경과 기간 차원이다.
 ```json
 {"id": "Q42", "needs": [], "ir": {
   "metrics": [
-    {"id": "product_revenue"},
-    {"id": "product_revenue", "calc": [{"type": "change", "time_dimension": "purchase_date", "shift": 1, "unit": "year", "output": "pct_change"}], "name": "revenue_yoy_pct"}
+    {"id": "product_amount"},
+    {"id": "product_amount", "calc": [{"type": "change", "time_dimension": "purchase_date", "shift": 1, "unit": "year", "output": "pct_change"}], "name": "revenue_yoy_pct"}
   ],
   "dimensions": [{"id": "customer_state"}],
   "filters": [{"kind": "time_range", "dimension": "purchase_date", "start": "2018-01-01", "end": "2018-09-01"}],
@@ -613,7 +613,7 @@ N05의 `after_month`가 경과 기간 차원이다.
 {"id": "Q43", "needs": [], "ir": {
   "metrics": [
     {"id": "customer_count"},
-    {"id": "product_revenue", "calc": [{"type": "share"}], "name": "revenue_share"}
+    {"id": "product_amount", "calc": [{"type": "share"}], "name": "revenue_share"}
   ],
   "dimensions": [{"id": "rfm_segment"}],
   "order_by": [{"by": "revenue_share", "direction": "desc"}]
@@ -636,7 +636,7 @@ N05의 `after_month`가 경과 기간 차원이다.
 
 ```json
 {"id": "Q45", "needs": [], "ir": {
-  "metrics": [{"id": "product_revenue", "calc": [{"type": "divide", "metric": "customer_count"}], "name": "revenue_per_customer"}],
+  "metrics": [{"id": "product_amount", "calc": [{"type": "divide", "metric": "customer_count"}], "name": "revenue_per_customer"}],
   "filters": [
     {"kind": "dimension", "dimension": {"id": "r_score"}, "op": "=", "value": 3},
     {"kind": "dimension", "dimension": {"id": "f_score"}, "op": "=", "value": 1}
@@ -649,8 +649,8 @@ N05의 `after_month`가 경과 기간 차원이다.
 ```json
 {"id": "Q46", "needs": [], "ir": {
   "metrics": [
-    {"id": "product_revenue"},
-    {"id": "product_revenue", "calc": [{"type": "moving_average", "along": "purchase_date", "n": 3}], "name": "revenue_moving_avg_3m"}
+    {"id": "product_amount"},
+    {"id": "product_amount", "calc": [{"type": "moving_average", "along": "purchase_date", "n": 3}], "name": "revenue_moving_avg_3m"}
   ],
   "dimensions": [{"id": "purchase_date", "grain": "month"}],
   "filters": [{"kind": "time_range", "dimension": "purchase_date", "start": "2017-01-01"}],
@@ -665,15 +665,15 @@ N05의 `after_month`가 경과 기간 차원이다.
 ```json
 {"id": "Q47", "needs": [], "ir": {
   "metrics": [
-    {"id": "product_revenue"},
-    {"id": "product_revenue", "calc": [{"type": "share", "within": ["purchase_month"]}], "name": "revenue_share"}
+    {"id": "product_amount"},
+    {"id": "product_amount", "calc": [{"type": "share", "within": ["purchase_month"]}], "name": "revenue_share"}
   ],
   "dimensions": [
     {"id": "purchase_date", "grain": "month", "name": "purchase_month"},
     {"id": "product_category"}
   ],
   "filters": [{"kind": "time_range", "dimension": "purchase_date", "start": "2017-01-01"}],
-  "order_by": [{"by": "product_revenue", "direction": "desc"}],
+  "order_by": [{"by": "product_amount", "direction": "desc"}],
   "limit": {"n": 1, "per": ["purchase_month"]}
 }}
 ```
@@ -733,10 +733,10 @@ Q29는 관측 기간과 관계없이 재구매한 고객 수를 세므로 Q29의
 ```json
 {"id": "Q56", "needs": [], "ir": {
   "metrics": [
-    {"id": "product_revenue"},
-    {"id": "product_revenue", "calc": [{"type": "share"}], "name": "revenue_share"}
+    {"id": "product_amount"},
+    {"id": "product_amount", "calc": [{"type": "share"}], "name": "revenue_share"}
   ],
-  "dimensions": [{"metric": "product_revenue", "per": "seller", "filters": [{"kind": "time_range", "dimension": "purchase_date", "start": "2017-01-01"}], "ntile": 10, "name": "seller_revenue_decile"}],
+  "dimensions": [{"metric": "product_amount", "per": "seller", "filters": [{"kind": "time_range", "dimension": "purchase_date", "start": "2017-01-01"}], "ntile": 10, "name": "seller_revenue_decile"}],
   "filters": [{"kind": "time_range", "dimension": "purchase_date", "start": "2017-01-01"}],
   "order_by": [{"by": "seller_revenue_decile"}],
   "limit": {"n": 1}
@@ -771,10 +771,10 @@ Q29는 관측 기간과 관계없이 재구매한 고객 수를 세므로 Q29의
 ```json
 {"id": "Q59", "needs": [], "ir": {
   "metrics": [
-    {"id": "product_revenue", "calc": [{"type": "share"}, {"type": "running_total", "along": "seller_revenue_decile"}], "name": "cumulative_share"}
+    {"id": "product_amount", "calc": [{"type": "share"}, {"type": "running_total", "along": "seller_revenue_decile"}], "name": "cumulative_share"}
   ],
   "dimensions": [
-    {"metric": "product_revenue", "per": "seller", "filters": [{"kind": "time_range", "dimension": "purchase_date", "start": "2017-01-01"}], "ntile": 10, "name": "seller_revenue_decile"}
+    {"metric": "product_amount", "per": "seller", "filters": [{"kind": "time_range", "dimension": "purchase_date", "start": "2017-01-01"}], "ntile": 10, "name": "seller_revenue_decile"}
   ],
   "filters": [
     {"kind": "time_range", "dimension": "purchase_date", "start": "2017-01-01"}
@@ -792,7 +792,7 @@ Q29는 관측 기간과 관계없이 재구매한 고객 수를 세므로 Q29의
 ```json
 {"id": "Q60", "needs": [], "ir": {
   "metrics": [
-    {"id": "product_revenue", "calc": [{"type": "share"}, {"type": "minus", "metric": "freight_amount"}], "name": "share_gap"}
+    {"id": "product_amount", "calc": [{"type": "share"}, {"type": "minus", "metric": "freight_amount"}], "name": "share_gap"}
   ],
   "dimensions": [
     {"id": "customer_state"}
@@ -847,13 +847,13 @@ Q29는 관측 기간과 관계없이 재구매한 고객 수를 세므로 Q29의
 ```json
 {"id": "Q63", "needs": [], "ir": {
   "metrics": [
-    {"id": "product_revenue"}
+    {"id": "product_amount"}
   ],
   "dimensions": [
     {"id": "product_category"}
   ],
   "order_by": [
-    {"by": "product_revenue", "direction": "desc"}
+    {"by": "product_amount", "direction": "desc"}
   ],
   "limit": {"n": 5},
   "totals": "shown"
@@ -867,8 +867,8 @@ Q29는 관측 기간과 관계없이 재구매한 고객 수를 세므로 Q29의
 ```json
 {"id": "Q64", "needs": [], "ir": {
   "metrics": [
-    {"id": "product_revenue", "calc": [{"type": "change", "time_dimension": "purchase_date", "shift": 6, "unit": "month", "output": "previous"}], "name": "first_half"},
-    {"id": "product_revenue"}
+    {"id": "product_amount", "calc": [{"type": "change", "time_dimension": "purchase_date", "shift": 6, "unit": "month", "output": "previous"}], "name": "first_half"},
+    {"id": "product_amount"}
   ],
   "filters": [
     {"kind": "time_range", "dimension": "purchase_date", "start": "2018-07-01", "end": "2019-01-01"}
@@ -906,9 +906,9 @@ Q29는 관측 기간과 관계없이 재구매한 고객 수를 세므로 Q29의
 ```json
 {"id": "Q66", "needs": [], "ir": {
   "metrics": [
-    {"id": "product_revenue", "name": "bought"},
-    {"id": "product_revenue", "name": "sold", "split_by": {"customer_state": "seller_state"}},
-    {"id": "product_revenue", "name": "gap", "calc": [{"type": "minus", "metric": "product_revenue", "split_by": {"customer_state": "seller_state"}}]}
+    {"id": "product_amount", "name": "bought"},
+    {"id": "product_amount", "name": "sold", "split_by": {"customer_state": "seller_state"}},
+    {"id": "product_amount", "name": "gap", "calc": [{"type": "minus", "metric": "product_amount", "split_by": {"customer_state": "seller_state"}}]}
   ],
   "dimensions": [
     {"id": "customer_state"}
@@ -924,7 +924,7 @@ Q29는 관측 기간과 관계없이 재구매한 고객 수를 세므로 Q29의
 ```json
 {"id": "Q67", "needs": [], "ir": {
   "metrics": [
-    {"id": "product_revenue", "each": {"id": "purchase_date", "grain": "month", "stat": "avg"}}
+    {"id": "product_amount", "each": {"id": "purchase_date", "grain": "month", "stat": "avg"}}
   ],
   "filters": [
     {"kind": "time_range", "dimension": "purchase_date", "start": "2018-01-01", "end": "2018-09-01"}
@@ -939,10 +939,10 @@ Q29는 관측 기간과 관계없이 재구매한 고객 수를 세므로 Q29의
 ```json
 {"id": "Q68", "needs": [], "ir": {
   "metrics": [
-    {"id": "product_revenue", "calc": [{"type": "share"}]}
+    {"id": "product_amount", "calc": [{"type": "share"}]}
   ],
   "dimensions": [
-    {"metric": "product_revenue", "per": "seller", "filters": [{"kind": "time_range", "dimension": "purchase_date", "start": "2017-01-01", "end": "2018-01-01"}], "top_percent": 10, "name": "top_seller"}
+    {"metric": "product_amount", "per": "seller", "filters": [{"kind": "time_range", "dimension": "purchase_date", "start": "2017-01-01", "end": "2018-01-01"}], "top_percent": 10, "name": "top_seller"}
   ],
   "filters": [
     {"kind": "time_range", "dimension": "purchase_date", "start": "2017-01-01", "end": "2018-01-01"}
@@ -972,8 +972,8 @@ Q29는 관측 기간과 관계없이 재구매한 고객 수를 세므로 Q29의
 ```json
 {"id": "Q70", "needs": [], "ir": {
   "metrics": [
-    {"id": "freight_amount", "calc": [{"type": "divide", "metric": "product_revenue"}], "name": "freight_to_product_ratio"},
-    {"id": "freight_amount", "calc": [{"type": "divide", "metric": "product_revenue"}, {"type": "minus", "metric": "freight_amount", "split_by": {"customer_state": null}}], "name": "above_all"}
+    {"id": "freight_amount", "calc": [{"type": "divide", "metric": "product_amount"}], "name": "freight_to_product_ratio"},
+    {"id": "freight_amount", "calc": [{"type": "divide", "metric": "product_amount"}, {"type": "minus", "metric": "freight_amount", "split_by": {"customer_state": null}}], "name": "above_all"}
   ],
   "dimensions": [
     {"id": "customer_state"}
@@ -1026,12 +1026,12 @@ Q29는 관측 기간과 관계없이 재구매한 고객 수를 세므로 Q29의
 ```json
 {"id": "Q73", "needs": [], "ir": {
   "metrics": [
-    {"id": "product_revenue"},
-    {"id": "product_revenue", "name": "share", "calc": [{"type": "share"}]},
-    {"id": "product_revenue", "name": "cumulative_share", "calc": [{"type": "share"}, {"type": "running_total", "along": "grade"}]}
+    {"id": "product_amount"},
+    {"id": "product_amount", "name": "share", "calc": [{"type": "share"}]},
+    {"id": "product_amount", "name": "cumulative_share", "calc": [{"type": "share"}, {"type": "running_total", "along": "grade"}]}
   ],
   "dimensions": [
-    {"metric": "product_revenue", "per": "customer", "ntile": 10, "name": "grade"}
+    {"metric": "product_amount", "per": "customer", "ntile": 10, "name": "grade"}
   ]
 }}
 ```
@@ -1041,12 +1041,12 @@ Q29는 관측 기간과 관계없이 재구매한 고객 수를 세므로 Q29의
 ```json
 {"id": "Q74", "needs": [], "ir": {
   "metrics": [
-    {"id": "product_revenue"},
-    {"id": "product_revenue", "name": "share", "calc": [{"type": "share"}]},
-    {"id": "product_revenue", "name": "cumulative_share", "calc": [{"type": "share"}, {"type": "running_total", "along": "grade"}]}
+    {"id": "product_amount"},
+    {"id": "product_amount", "name": "share", "calc": [{"type": "share"}]},
+    {"id": "product_amount", "name": "cumulative_share", "calc": [{"type": "share"}, {"type": "running_total", "along": "grade"}]}
   ],
   "dimensions": [
-    {"metric": "product_revenue", "per": "customer", "bins": [100, 300, 1000], "name": "grade"}
+    {"metric": "product_amount", "per": "customer", "bins": [100, 300, 1000], "name": "grade"}
   ]
 }}
 ```

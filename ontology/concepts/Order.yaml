@@ -36,8 +36,8 @@ attributes:
       column: order_status
     data_type: string
 
-  - id: purchase_timestamp
-    name: Purchase Timestamp
+  - id: purchased_at
+    name: Purchased At
     aliases:
       - 주문 생성 시점
       - 주문 시점
@@ -58,8 +58,8 @@ attributes:
       column: approved_at
     data_type: timestamp
 
-  - id: delivered_carrier_date
-    name: Delivered Carrier Date
+  - id: handed_to_carrier_at
+    name: Handed To Carrier At
     aliases:
       - 배송업체 전달 시점
     description: 상품이 배송업체에 인계된 날짜와 시각
@@ -68,8 +68,8 @@ attributes:
       column: handed_to_carrier_at
     data_type: timestamp
 
-  - id: delivered_customer_date
-    name: Delivered Customer Date
+  - id: delivered_at
+    name: Delivered At
     aliases:
       - 고객 배송 시점
     description: 상품이 고객에게 전달되어 배송 완료된 날짜와 시각. 판매자가 여럿인 주문은 먼저 도착한 상품의 시각일 수 있다.

@@ -189,7 +189,7 @@ ALONG = [
 @pytest.mark.parametrize("case", ALONG, ids=lambda case: case.label)
 def test_running_total_needs_ordered_dimension(case: Along) -> None:
     along = case.dimension.ref
-    metric = MetricRef(id="product_revenue", calc=[RunningTotal(type="running_total", along=along)])
+    metric = MetricRef(id="product_amount", calc=[RunningTotal(type="running_total", along=along)])
     problems = list(ir_calc_problems(IR(metrics=[metric], dimensions=[case.dimension]), ONTOLOGY))
     if case.accepted:
         assert problems == []
@@ -211,34 +211,34 @@ def minus(metric: str) -> list[Calc]:
 
 
 SHOWN = [
-    Shown("SUM", "product_revenue", [], None),
+    Shown("SUM", "product_amount", [], None),
     Shown("COUNT", "order_item_count", [], None),
     Shown("COUNT_DISTINCT", "customer_count", [], None),
     Shown("AVG", "average_review_score", [], "average_review_score"),
     Shown("RATIO", "average_order_value", [], "average_order_value"),
     Shown("MEDIAN", "median_days_to_second_purchase", [], "median_days_to_second_purchase"),
-    Shown("SUM에서 SUM을 뺌", "product_revenue", minus("freight_amount"), None),
-    Shown("SUM에서 AVG를 뺌", "product_revenue", minus("average_review_score"), "average_review_score"),
-    Shown("SUM에서 RATIO를 뺌", "product_revenue", minus("average_order_value"), "average_order_value"),
-    Shown("running_total", "product_revenue", [RunningTotal(type="running_total", along="purchase_date")], None),
+    Shown("SUM에서 SUM을 뺌", "product_amount", minus("freight_amount"), None),
+    Shown("SUM에서 AVG를 뺌", "product_amount", minus("average_review_score"), "average_review_score"),
+    Shown("SUM에서 RATIO를 뺌", "product_amount", minus("average_order_value"), "average_order_value"),
+    Shown("running_total", "product_amount", [RunningTotal(type="running_total", along="purchase_date")], None),
     Shown("비우는 AVG", "average_review_score", [
         RunningTotal(type="running_total", along="purchase_date"),
     ], None),
-    Shown("moving_average", "product_revenue", [
+    Shown("moving_average", "product_amount", [
         MovingAverage(type="moving_average", along="purchase_date", n=3),
     ], None),
-    Shown("change", "product_revenue", [
+    Shown("change", "product_amount", [
         Change(type="change", time_dimension="purchase_date", shift=1, unit=PeriodUnit.MONTH, output="pct_change"),
     ], None),
-    Shown("행마다 되풀이되는 값을 뺌", "product_revenue", [
+    Shown("행마다 되풀이되는 값을 뺌", "product_amount", [
         Minus(type="minus", metric="freight_amount", split_by={"purchase_date": None}),
-    ], "product_revenue"),
+    ], "product_amount"),
     Shown("COUNT를 나눔", "order_item_count", [Divide(type="divide", metric="customer_count")], "order_item_count"),
-    Shown("하루 평균", "product_revenue", [], "product_revenue",
+    Shown("하루 평균", "product_amount", [], "product_amount",
           Each(id="purchase_date", grain=Grain.DAY, stat="avg")),
-    Shown("하루 중앙값", "product_revenue", [], "product_revenue",
+    Shown("하루 중앙값", "product_amount", [], "product_amount",
           Each(id="purchase_date", grain=Grain.DAY, stat="median")),
-    Shown("비우는 running_total에서 AVG를 뺌", "product_revenue", [
+    Shown("비우는 running_total에서 AVG를 뺌", "product_amount", [
         RunningTotal(type="running_total", along="purchase_date"), *minus("average_review_score"),
     ], None),
 ]

@@ -183,7 +183,7 @@ def test_business_rule_check_finds_wrong_unknown_when(item: Item, con: duckdb.Du
 
 
 @pytest.mark.parametrize("metric, column", [
-    ("product_revenue", "product_amount"),
+    ("product_amount", "product_amount"),
     ("freight_amount", "freight_amount"),
     ("order_total_amount", "order_total_amount"),
 ])

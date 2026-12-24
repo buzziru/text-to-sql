@@ -81,7 +81,7 @@ class DistinctKey(NamedTuple):
 
 
 @pytest.mark.parametrize("case", [
-    DistinctKey("product_revenue", "product_category", None),
+    DistinctKey("product_amount", "product_category", None),
     DistinctKey("payment_amount", "customer_state", None),
     DistinctKey("customer_count", "rfm_segment", None),
     DistinctKey("order_count", "product_category", ("order_id",)),
@@ -286,13 +286,13 @@ def test_per_concept_is_treated_as_a_grouping() -> None:
 
 def test_time_range_filter_reaches_dimension_source() -> None:
     condition = TimeRangeFilter(kind="time_range", dimension="first_purchase_date", start=date(2018, 1, 1))
-    result = plan("product_revenue", filters=[condition])
+    result = plan("product_amount", filters=[condition])
     assert condition in result.row_filters
     assert "gold.dim_customers" in {join.right.table for join in result.joins}
 
 
 def test_base_metrics_splits_ratio() -> None:
-    assert base_metrics("average_order_value", ONTOLOGY) == ["product_revenue", "order_count"]
+    assert base_metrics("average_order_value", ONTOLOGY) == ["product_amount", "order_count"]
     assert base_metrics("order_count", ONTOLOGY) == ["order_count"]
 
 

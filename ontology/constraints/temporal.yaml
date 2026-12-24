@@ -8,11 +8,11 @@ constraints:
       주문의 승인 시각은 구매 시각보다 빠르지 않아야 한다.
 
     attributes:
-      - purchase_timestamp
+      - purchased_at
       - approved_at
 
     conditions:
-      - left: purchase_timestamp
+      - left: purchased_at
         operator: <=
         right: approved_at
 
@@ -30,17 +30,17 @@ constraints:
 
     attributes:
       - approved_at
-      - delivered_carrier_date
-      - delivered_customer_date
+      - handed_to_carrier_at
+      - delivered_at
 
     conditions:
       - left: approved_at
         operator: <=
-        right: delivered_carrier_date
+        right: handed_to_carrier_at
 
-      - left: delivered_carrier_date
+      - left: handed_to_carrier_at
         operator: <=
-        right: delivered_customer_date
+        right: delivered_at
 
     null_policy: compare_non_null_adjacent_values
     severity: warning
