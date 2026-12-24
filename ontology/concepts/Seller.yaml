@@ -19,7 +19,7 @@ attributes:
     name: Seller ID
     description: 판매자 식별자
     source:
-      table: silver.sellers
+      table: gold.dim_sellers
       column: seller_id
     data_type: string
 
@@ -35,7 +35,7 @@ attributes:
     name: Seller City
     description: 판매자 사업장이 위치한 도시
     source:
-      table: silver.sellers
+      table: gold.dim_sellers
       column: seller_city
     data_type: string
 
@@ -43,7 +43,7 @@ attributes:
     name: Seller State
     description: 판매자 사업장이 위치한 브라질의 주(State)
     source:
-      table: silver.sellers
+      table: gold.dim_sellers
       column: seller_state
     data_type: string
 

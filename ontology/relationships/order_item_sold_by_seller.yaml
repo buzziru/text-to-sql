@@ -17,5 +17,5 @@ mapping:
     table: silver.order_items
     column: seller_id
   target:
-    table: silver.sellers
+    table: gold.dim_sellers
     column: seller_id
