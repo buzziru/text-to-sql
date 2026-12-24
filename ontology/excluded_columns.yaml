@@ -18,6 +18,11 @@ excluded_columns:
       - silver.products.product_name_length
       - silver.products.product_description_length
 
+  - id: category_original_name
+    reason: 카테고리는 영문명으로 나눈다. 원문은 번역을 찾는 데만 쓴다.
+    columns:
+      - silver.products.product_category_name
+
   - id: zip_code
     reason: 지역은 주와 도시로 나눈다. 거리는 미리 계산해 두었다.
     columns:
@@ -32,7 +37,7 @@ excluded_columns:
       - silver.city_corrections
       - silver.product_category_name_translation
       - silver.product_category_name_translation_corrections
-      - silver.product_category_name_translation_all.source
+      - silver.product_category_name_translation_all
 
   - id: quality_flags
     reason: 데이터 품질을 점검하는 표시다. 금액이 다른 주문은 두 지표의 차이로 묻는다.

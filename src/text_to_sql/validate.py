@@ -28,13 +28,12 @@ from text_to_sql.ir import (
 )
 from text_to_sql.ir_forms import all_filters, operands
 from text_to_sql.joins import VALID_ORDER, in_one_order, meet_in_one_row, releases_orders, value_fan_outs
-from text_to_sql.ontology import Ontology, metric_parameters, params_problems, rule_parameters
+from text_to_sql.ontology import BaseMetric, Ontology, params_problems
 
 type Reference = tuple[str, str]
 
 _BLANK_IN_TOTALS = (RunningTotal, MovingAverage, Change)
 _ORDER_STATUS, _DELIVERED = "order_status", "delivered"
-_SUMMABLE = {"SUM", "COUNT", "COUNT_DISTINCT"}
 
 
 def referenced_ids(ir: IR) -> set[Reference]:
@@ -104,7 +103,7 @@ def missing_ids(irs: list[IR], ontology: Ontology) -> set[Reference]:
     """IR이 가리키지만 온톨로지에 없는 id를 모은다."""
     known = {
         "time_grain": {
-            f"{id_}/{grain}" for id_, item in ontology.dimensions.items() for grain in item.get("time_grains", [])
+            f"{id_}/{grain}" for id_, item in ontology.dimensions.items() for grain in item.time_grains
         },
         "metric": ontology.metrics.keys(),
         "dimension": ontology.dimensions.keys(),
@@ -118,7 +117,7 @@ def ir_params_problems(ir: IR, ontology: Ontology) -> Iterator[str]:
     """IR이 가리키는 지표와 규칙마다 파라미터 값이 빠지거나 남거나 범위를 벗어났는지 본다."""
     for metric in ir.metrics:
         if isinstance(metric, MetricRef):
-            yield from params_problems(metric.ref, metric.params, metric_parameters(metric.id, ontology), ontology)
+            yield from params_problems(metric.ref, metric.params, ontology.metric_parameters(metric.id), ontology)
     parts = [
         *operands(ir),
         *(item for item in ir.dimensions if isinstance(item, EntityDimension)),
@@ -126,11 +125,11 @@ def ir_params_problems(ir: IR, ontology: Ontology) -> Iterator[str]:
     ]
     for item in all_filters(ir):
         if isinstance(item, SegmentFilter):
-            yield from params_problems(item.rule, item.params, rule_parameters(item.rule, ontology), ontology)
+            yield from params_problems(item.rule, item.params, ontology.rule_parameters(item.rule), ontology)
         elif isinstance(item, MetricFilter):
             parts += [item, item.minus] if item.minus else [item]
     for part in parts:
-        yield from params_problems(part.metric, part.params, metric_parameters(part.metric, ontology), ontology)
+        yield from params_problems(part.metric, part.params, ontology.metric_parameters(part.metric), ontology)
 
 
 def ir_order_problems(ir: IR, ontology: Ontology) -> Iterator[str]:
@@ -174,7 +173,7 @@ def ir_value_problems(ir: IR, ontology: Ontology) -> Iterator[str]:
             continue
         if metric.of.id is not None:
             dimension = ontology.dimensions[metric.of.id]
-            if dimension["data_type"] != "number" or not dimension.get("aggregatable", True):
+            if dimension.data_type != "number" or not dimension.aggregatable:
                 yield f"{metric.ref}: {metric.of.id}은 크기를 더하거나 평균할 수 있는 값이 아니라 집계하지 못한다"
         if value_fan_outs(metric.of, metric.per, ontology):
             yield f"{metric.ref}: {metric.per} 하나에 값이 여럿이라 하나로 정해지지 않는다. per를 값이 속한 개체로 둔다"
@@ -207,7 +206,7 @@ def ir_calc_problems(ir: IR, ontology: Ontology) -> Iterator[str]:
                 if (
                     isinstance(along, DimensionRef)
                     and along.id is not None
-                    and ontology.dimensions[along.id]["data_type"] == "string"
+                    and ontology.dimensions[along.id].data_type == "string"
                 ):
                     yield f"{metric.ref}: {calc.along}은 순서가 있는 차원이 아니라 누적하지 못한다"
         if ir.totals == "shown" and not any(isinstance(calc, _BLANK_IN_TOTALS) for calc in metric.calc):
@@ -224,5 +223,6 @@ def _shown_total_problems(metric: ResultMetric, ontology: Ontology) -> Iterator[
         yield f"{metric.ref}: 차원값의 집계는 행의 값을 더할 수 없어 totals에 shown을 쓰지 못한다"
     ids = [metric.id] if isinstance(metric, MetricRef) else []
     for id_ in (*ids, *(calc.metric for calc in subtrahends)):
-        if ontology.metrics[id_]["aggregation"] not in _SUMMABLE:
+        item = ontology.metrics[id_]
+        if not isinstance(item, BaseMetric) or not item.aggregation.adds_up:
             yield f"{metric.ref}: {id_}은 행의 값을 더할 수 없어 totals에 shown을 쓰지 못한다"

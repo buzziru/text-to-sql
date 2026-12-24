@@ -1,14 +1,15 @@
 import copy
 import shutil
 from collections.abc import Callable, Iterator
+from dataclasses import replace
 from pathlib import Path
 from typing import Any, NamedTuple
 
 import pytest
-from pydantic import TypeAdapter
+from pydantic import BaseModel, TypeAdapter
 
 from text_to_sql.config import ONTOLOGY_DIR, PROJECT_ROOT
-from text_to_sql.ontology import SECTIONS, chained_type, load_ontology, reference_problems
+from text_to_sql.ontology import SECTIONS, Ontology, RuleRef, chained_type, load_ontology, reference_problems
 
 type Item = dict[str, Any]
 type KeyPath = tuple[str | int | bool, ...]
@@ -36,7 +37,27 @@ class Definition(NamedTuple):
 
 ONTOLOGY = load_ontology()
 CHECKS = PROJECT_ROOT / "sql" / "checks"
-DEFINITIONS = [Definition(name, id_, item) for name in SECTIONS for id_, item in vars(ONTOLOGY)[name].items()]
+
+
+def with_lists(value: object) -> object:
+    if isinstance(value, dict):
+        return {key: with_lists(item) for key, item in value.items()}
+    return [with_lists(item) for item in value] if isinstance(value, (list, tuple)) else value
+
+
+def as_written(item: BaseModel) -> Item:
+    """모델을 YAML에 적은 꼴의 dict로 되돌린다. 적지 않은 키는 넣지 않는다."""
+    return {key: with_lists(value) for key, value in item.model_dump(exclude_unset=True).items()}
+
+
+def with_definition(section: str, id_: str, item: Item) -> Ontology:
+    model = TypeAdapter(SECTIONS[section].model).validate_python(item)
+    return replace(ONTOLOGY, **{section: {**getattr(ONTOLOGY, section), id_: model}})
+
+
+DEFINITIONS = [
+    Definition(name, id_, as_written(item)) for name in SECTIONS for id_, item in getattr(ONTOLOGY, name).items()
+]
 each_definition = pytest.mark.parametrize("case", DEFINITIONS, ids=[f"{d.section}-{d.id}" for d in DEFINITIONS])
 
 
@@ -129,7 +150,6 @@ OPTIONAL: dict[str, set[str]] = {
     "parameters": {"max_days_between"},
     "excluded_columns": set(),
 }
-REFERENCED = [name for name in SECTIONS if name != "reference_dates"]
 
 
 def reference_paths(item: Item) -> Iterator[KeyPath]:
@@ -146,27 +166,35 @@ def reference_paths(item: Item) -> Iterator[KeyPath]:
 
 def test_every_broken_reference_is_reported() -> None:
     missed, total = [], 0
-    for name in REFERENCED:
-        for id_, item in vars(ONTOLOGY)[name].items():
-            for path in reference_paths(item):
-                total += 1
-                broken = copy.copy(vars(ONTOLOGY)[name])
-                broken[id_] = changed(item, path, lambda node, key: node.__setitem__(key, "missing"))
-                if not list(reference_problems(type(ONTOLOGY)(**{**vars(ONTOLOGY), name: broken}), CHECKS)):
-                    missed.append((name, id_, path))
+    for name, id_, item in DEFINITIONS:
+        if name == "reference_dates":
+            continue
+        for path in reference_paths(item):
+            total += 1
+            broken = changed(item, path, lambda node, key: node.__setitem__(key, "missing"))
+            if not list(reference_problems(with_definition(name, id_, broken), CHECKS)):
+                missed.append((name, id_, path))
     assert missed == []
     assert total > 100
 
 
 def with_item(violation: Violation) -> Item:
-    return {**vars(ONTOLOGY)[violation.section].get(violation.id, {}), **violation.change}
+    item = getattr(ONTOLOGY, violation.section).get(violation.id)
+    return {**(as_written(item) if item else {}), **violation.change}
+
+
+SELLER = as_written(ONTOLOGY.concepts["seller"])
+PRODUCT_TO_SELLER = {
+    "id": "product_to_seller", "name": "가", "description": "가", "source": "product", "target": "seller",
+    "type": "many_to_one",
+    "mapping": {"source": {"table": "a", "column": "b"}, "target": {"table": "c", "column": "d"}},
+}
 
 
 @pytest.mark.parametrize("case", [
     Violation("relationships", "customer_writes_reviews", {"type": "one_to_one"}, "type이 via의"),
     Violation("relationships", "customer_writes_reviews", {"target": "payment"}, "이어지지 않는다"),
     Violation("dimensions", "customer_state", {"labels": {True: "a", False: "b"}}, "labels는"),
-    Violation("dimensions", "late_delivery_status", {"labels": {True: "a"}}, "labels는"),
     Violation("dimensions", "customer_state", {"aliases": ["매출", "매출"]}, "별칭 매출"),
     Violation("metrics", "product_amount", {"aliases": ["가", "가"]}, "별칭 가"),
     Violation("metrics", "product_amount", {"aliases": ["배송비 비중"]}, "별칭 배송비 비중"),
@@ -178,13 +206,37 @@ def with_item(violation: Violation) -> Item:
     Violation("dimensions", "late_delivery_status", {"source": {"rule": "repeat_within"}}, "값을 줄 곳이 없다"),
     Violation("constraints", "order_basic", {"applies_when": {"rule": "observable"}}, "값을 줄 곳이 없다"),
     Violation("parameters", "days", {"max_days_between": ["analysis_start_date", "없음"]}, "없는 이름 없음"),
-    Violation("parameters", "analysis_start_date", {"min": 1}, "기준일과 id가 겹친다"),
-    Violation("concepts", "seller", {"attributes": ONTOLOGY.concepts["seller"]["attributes"] * 2}, "속성 id가 겹친다"),
+    Violation(
+        "parameters", "analysis_start_date",
+        {"id": "analysis_start_date", "name": "가", "description": "가", "min": 1}, "기준일과 id가 겹친다",
+    ),
+    Violation("concepts", "seller", {"attributes": SELLER["attributes"] * 2}, "속성 id가 겹친다"),
+    Violation("rules", "observable", {"applies_when": {"rule": "observable"}}, "자기 자신으로 돌아온다"),
+    Violation("concepts", "coupon", {**SELLER, "id": "coupon"}, "닿지 않는 개념: ['coupon']"),
+    Violation("relationships", "product_to_seller", PRODUCT_TO_SELLER, "고리가 있어"),
 ])
 def test_inconsistent_definition_is_reported(case: Violation) -> None:
-    items = {**vars(ONTOLOGY)[case.section], case.id: with_item(case)}
-    problems = list(reference_problems(type(ONTOLOGY)(**{**vars(ONTOLOGY), case.section: items}), CHECKS))
+    problems = list(reference_problems(with_definition(case.section, case.id, with_item(case)), CHECKS))
     assert any(case.message in problem for problem in problems)
+
+
+def test_boolean_dimension_without_labels_is_reported() -> None:
+    item = as_written(ONTOLOGY.dimensions["late_delivery_status"])
+    del item["labels"]
+    problems = list(reference_problems(with_definition("dimensions", "late_delivery_status", item), CHECKS))
+    assert any("labels는" in problem for problem in problems)
+
+
+def test_constraint_with_same_id_does_not_hide_dimension_problem() -> None:
+    shared = "late_delivery_status"
+    dimension = ONTOLOGY.dimensions[shared].model_copy(update={"source": RuleRef(rule="repeat_within")})
+    constraint = ONTOLOGY.constraints["order_basic"].model_copy(update={"id": shared})
+    ontology = replace(
+        ONTOLOGY,
+        dimensions={**ONTOLOGY.dimensions, shared: dimension},
+        constraints={**ONTOLOGY.constraints, shared: constraint},
+    )
+    assert any("값을 줄 곳이 없다" in problem for problem in reference_problems(ontology, CHECKS))
 
 
 @pytest.mark.parametrize("case", [
@@ -204,6 +256,7 @@ def test_inconsistent_definition_is_reported(case: Violation) -> None:
         "dimensions", "purchase_date", {"aliases": [{"text": "a", "grain": "hour"}], "time_grains": ["day"]}, "hour",
     ),
     Violation("dimensions", "customer_state", {"labels": {}}, "labels"),
+    Violation("dimensions", "late_delivery_status", {"labels": {True: "a"}}, "labels"),
     Violation("dimensions", "customer_state", {"id": "customerState"}, "id"),
     Violation("concepts", "order_item", {"name": "Order Item"}, "name"),
 ])

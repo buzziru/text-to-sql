@@ -8,7 +8,7 @@ aliases:
   - 상품 분류
 
 source:
-  concept: product_category
+  concept: product
   attribute: product_category_name_english
 
 data_type: string

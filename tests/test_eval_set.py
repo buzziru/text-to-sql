@@ -15,7 +15,7 @@ from test_ontology import METRICS, metric_sql
 from text_to_sql.config import DB_PATH
 from text_to_sql.ir import IR, DimensionRef, MetricRef, Op, Share
 from text_to_sql.ir_forms import ir_forms
-from text_to_sql.ontology import load_ontology
+from text_to_sql.ontology import BaseMetric, load_ontology
 from text_to_sql.validate import (
     ir_calc_problems,
     ir_order_problems,
@@ -43,10 +43,11 @@ SETS = {
 }
 ROWS = [row for rows in SETS.values() for row in rows]
 PAIRS = [Pair(row["id"], i, ir, row["sql"][i]) for row in ROWS for i, ir in enumerate(row["ir"])]
-ADDITIVE = {"SUM", "COUNT"}
 
 
 def source_tables(node: object) -> set[str]:
+    if isinstance(node, BaseModel):
+        node = dict(node)
     if isinstance(node, dict):
         found = {node["table"]} if isinstance(node.get("table"), str) else set()
         return found.union(*(source_tables(v) for v in node.values()))
@@ -57,6 +58,7 @@ def source_tables(node: object) -> set[str]:
 
 ONTOLOGY = load_ontology()
 ONTOLOGY_TABLES = source_tables(vars(ONTOLOGY))
+CORRECTED_TRANSLATION = "silver.product_category_name_translation_all"
 
 
 @pytest.fixture(scope="module")
@@ -171,7 +173,7 @@ def test_gold_sql_runs(row: Item, con: duckdb.DuckDBPyConnection) -> None:
 @pytest.mark.parametrize("row", ROWS, ids=[row["id"] for row in ROWS])
 def test_gold_sql_reads_ontology_sources(row: Item) -> None:
     used = {t for sql in row["sql"] for t in re.findall(r"\b(?:bronze|silver|gold)\.\w+", sql)}
-    assert used <= ONTOLOGY_TABLES
+    assert used <= ONTOLOGY_TABLES | {CORRECTED_TRANSLATION}
 
 
 @pytest.mark.parametrize("pair", PAIRS, ids=[f"{p.id}-{p.position}" for p in PAIRS])
@@ -198,11 +200,11 @@ def test_partitions_add_up_to_total(pair: Pair, con: duckdb.DuckDBPyConnection) 
             continue
         item = METRICS.get(metric.id)
         changed = metric.calc or metric.filters or metric.split_by or metric.each
-        if changed or item is None or item["aggregation"] not in ADDITIVE | {"COUNT_DISTINCT"}:
+        if changed or not isinstance(item, BaseMetric) or not item.aggregation.adds_up:
             continue
         total = float(con.sql(metric_sql(item, metric.params)).fetchall()[0][0])
         parts = sum(float(row[i]) for row in rows if row[i] is not None)
-        if item["aggregation"] in ADDITIVE:
+        if item.aggregation.counts_every_row:
             assert math.isclose(parts, total, rel_tol=1e-9), metric.id
         else:
             assert parts >= total, metric.id

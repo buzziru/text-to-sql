@@ -42,10 +42,10 @@ from text_to_sql.values import Grain, Params
 
 ONTOLOGY = load_ontology()
 
-START: date = ONTOLOGY.reference_dates["analysis_start_date"]["value"]
-END: date = ONTOLOGY.reference_dates["observation_end_date"]["value"]
+START: date = ONTOLOGY.reference_dates["analysis_start_date"].value
+END: date = ONTOLOGY.reference_dates["observation_end_date"].value
 MAX_DAYS = (END - START).days
-MIN_DAYS: int = ONTOLOGY.parameters["days"]["min"]
+MIN_DAYS: int = ONTOLOGY.parameters["days"].min
 
 
 def result_metric(metric: str, params: Params) -> IR:

@@ -1,4 +1,4 @@
-"""온톨로지 YAML을 형식 모델로 검사하고 id로 찾는 사전으로 읽는다.
+"""온톨로지 YAML을 형식 모델로 읽어 id로 찾게 한다.
 
 파일 하나의 형식은 모델이, 파일 사이의 참조는 `reference_problems`가 본다. 둘 중 하나라도
 어긋나면 `load_ontology`가 실패한다. 각 키의 뜻은 `ontology/CLAUDE.md`에 있다.
@@ -6,27 +6,36 @@
 
 import re
 from collections import Counter
-from collections.abc import Container, Iterator
+from collections.abc import Container, Iterable, Iterator
 from dataclasses import dataclass
 from datetime import date
+from functools import cached_property
 from pathlib import Path
 from typing import Annotated, Any, Literal, Self
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, model_validator
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, TypeAdapter, model_validator
 
 from text_to_sql.config import ONTOLOGY_DIR
-from text_to_sql.values import Grain, Params
+from text_to_sql.values import Aggregation, Grain, Params
 
 Text = Annotated[str, Field(min_length=1)]
 Id = Annotated[str, Field(pattern=r"^[a-z][a-z0-9]*(_[a-z0-9]+)*$")]
 ConceptName = Annotated[str, Field(pattern=r"^([A-Z][a-z0-9]*)+$")]
-Names = Annotated[list[Text], Field(min_length=1)]
 DataType = Literal["string", "number", "timestamp", "date", "boolean"]
 
 
+def _as_tuple(value: object) -> object:
+    if isinstance(value, str):
+        return (value,)
+    return tuple(value) if isinstance(value, list) else value
+
+
+Names = Annotated[tuple[Text, ...], BeforeValidator(_as_tuple), Field(min_length=1)]
+
+
 class _Model(BaseModel):
-    model_config = ConfigDict(extra="forbid", strict=True)
+    model_config = ConfigDict(extra="forbid", strict=True, frozen=True)
 
     @model_validator(mode="before")
     @classmethod
@@ -46,7 +55,7 @@ class RuleRef(_Model):
 
 
 class Identity(_Model):
-    attribute: Text | Names
+    attribute: Names
     description: Text
 
 
@@ -72,6 +81,17 @@ class Concept(_Model):
     aliases: list[Text]
     identity: Identity
     attributes: Annotated[list[Attribute], Field(min_length=1)]
+
+    def attribute(self, id_: str) -> Attribute:
+        return next(attribute for attribute in self.attributes if attribute.id == id_)
+
+    @property
+    def identity_columns(self) -> tuple[str, ...]:
+        return tuple(self.attribute(id_).source.column for id_ in self.identity.attribute)
+
+    @property
+    def identity_table(self) -> str:
+        return self.attribute(self.identity.attribute[0]).source.table
 
 
 class DirectMapping(_Model):
@@ -100,7 +120,7 @@ class Relationship(_Model):
 
 class MetricGrain(_Model):
     concept: Text
-    attribute: Text | Names
+    attribute: Names
 
 
 class MetricSource(_Model):
@@ -113,6 +133,10 @@ class MetricSource(_Model):
         if isinstance(self.column, list) != (self.operation is not None):
             raise ValueError("operation은 column이 둘일 때만, 둘이면 꼭 적는다")
         return self
+
+    @property
+    def columns(self) -> list[str]:
+        return self.column if isinstance(self.column, list) else [self.column]
 
 
 class ParameterAlias(_Model):
@@ -128,7 +152,9 @@ class _Metric(_Model):
 
 
 class BaseMetric(_Metric):
-    aggregation: Literal["SUM", "COUNT", "COUNT_DISTINCT", "AVG", "MEDIAN"]
+    aggregation: Literal[
+        Aggregation.SUM, Aggregation.COUNT, Aggregation.COUNT_DISTINCT, Aggregation.AVG, Aggregation.MEDIAN
+    ]
     grain: MetricGrain
     source: MetricSource
     default_filters: list[RuleRef]
@@ -138,6 +164,9 @@ class RatioMetric(_Metric):
     aggregation: Literal["RATIO"]
     numerator: Text
     denominator: Text
+
+
+Metric = Annotated[BaseMetric | RatioMetric, Field(discriminator="aggregation")]
 
 
 class AttributeRef(_Model):
@@ -284,18 +313,101 @@ class ReferenceDate(_Model):
 
 
 @dataclass(frozen=True)
+class Step:
+    """직접 관계 하나를 `source`에서 `target`으로 건너는 걸음. `fans_out`이면 한 행이 여러 행과 짝지어진다."""
+
+    relationship: str
+    source: str
+    source_end: Column
+    target: str
+    target_end: Column
+    fans_out: bool
+
+
+class ConceptGraph:
+    """직접 관계로 이은 개념들. 두 개념을 잇는 경로는 하나다(`reference_problems`가 확인한다)."""
+
+    def __init__(self, relationships: Iterable[Relationship]) -> None:
+        self._steps: dict[str, list[Step]] = {}
+        for item in relationships:
+            if isinstance(item.mapping, ViaMapping):
+                continue
+            near, far = item.mapping.source, item.mapping.target
+            self._steps.setdefault(item.source, []).append(
+                Step(item.id, item.source, near, item.target, far, item.type == "one_to_many")
+            )
+            self._steps.setdefault(item.target, []).append(
+                Step(item.id, item.target, far, item.source, near, item.type == "many_to_one")
+            )
+        self._paths: dict[str, dict[str, list[Step]]] = {}
+
+    def paths_from(self, start: str) -> dict[str, list[Step]]:
+        """`start`에서 닿는 개념마다 건너는 걸음."""
+        if start not in self._paths:
+            paths: dict[str, list[Step]] = {start: []}
+            queue = [start]
+            for concept in queue:
+                for step in self._steps.get(concept, []):
+                    if step.target not in paths:
+                        paths[step.target] = [*paths[concept], step]
+                        queue.append(step.target)
+            self._paths[start] = paths
+        return self._paths[start]
+
+    def path(self, start: str, end: str) -> list[Step]:
+        return self.paths_from(start)[end]
+
+    def fan_outs(self, start: str, end: str) -> list[str]:
+        """`start`의 한 행이 여러 행으로 늘어나는 관계의 id."""
+        return [step.relationship for step in self.path(start, end) if step.fans_out]
+
+
+@dataclass(frozen=True)
 class Ontology:
-    concepts: dict[str, dict]
-    relationships: dict[str, dict]
-    metrics: dict[str, dict]
-    dimensions: dict[str, dict]
-    rules: dict[str, dict]
-    constraints: dict[str, dict]
-    domain_knowledges: dict[str, dict]
-    ambiguous_terms: dict[str, dict]
-    reference_dates: dict[str, dict]
-    parameters: dict[str, dict]
-    excluded_columns: dict[str, dict]
+    concepts: dict[str, Concept]
+    relationships: dict[str, Relationship]
+    metrics: dict[str, Metric]
+    dimensions: dict[str, Dimension]
+    rules: dict[str, BusinessRule]
+    constraints: dict[str, Constraint]
+    domain_knowledges: dict[str, DomainKnowledge]
+    ambiguous_terms: dict[str, AmbiguousTerm]
+    reference_dates: dict[str, ReferenceDate]
+    parameters: dict[str, Parameter]
+    excluded_columns: dict[str, ExcludedColumns]
+
+    @cached_property
+    def graph(self) -> ConceptGraph:
+        return ConceptGraph(self.relationships.values())
+
+    def base_metrics(self, metric: str) -> list[BaseMetric]:
+        """비율 지표는 분자와 분모로 풀고, 나머지는 그대로 준다."""
+        item = self.metrics[metric]
+        ids = [item.numerator, item.denominator] if isinstance(item, RatioMetric) else [metric]
+        return [base for id_ in ids if isinstance(base := self.metrics[id_], BaseMetric)]
+
+    def rule_chain(self, rule: str) -> list[BusinessRule]:
+        """규칙과, 그 규칙을 적용하기 전에 걸러 둘 규칙들."""
+        item = self.rules[rule]
+        chain = [item]
+        while item.applies_when is not None:
+            item = self.rules[item.applies_when.rule]
+            chain.append(item)
+        return chain
+
+    def rule_parameters(self, rule: str) -> set[str]:
+        """규칙과 그 규칙을 적용하기 전에 걸러 둘 규칙의 조건이 받는 파라미터."""
+        return {name for item in self.rule_chain(rule) for name in _placeholders(item)} & self.parameters.keys()
+
+    def metric_parameters(self, metric: str) -> set[str]:
+        """지표의 `default_filters`가 받는 파라미터. 비율 지표는 분자와 분모의 것을 합친다."""
+        rules = {ref.rule for base in self.base_metrics(metric) for ref in base.default_filters}
+        return {name for rule in rules for name in self.rule_parameters(rule)}
+
+    def dimension_concept(self, dimension: str) -> str:
+        """차원이 속한 개념. 규칙을 원천으로 쓰면 규칙의 개념이다."""
+        source = self.dimensions[dimension].source
+        return self.rules[source.rule].scope.concept if isinstance(source, RuleRef) else source.concept
 
 
 @dataclass(frozen=True)
@@ -312,7 +424,6 @@ class _Section:
     named_by_id: bool = False
 
 
-Metric = Annotated[BaseMetric | RatioMetric, Field(discriminator="aggregation")]
 SECTIONS = {
     "concepts": _Section("concepts/*.yaml", Concept),
     "relationships": _Section("relationships/*.yaml", Relationship),
@@ -341,15 +452,13 @@ def load_ontology(root: Path = ONTOLOGY_DIR) -> Ontology:
 
 
 def _misplaced_dimensions(ontology: Ontology, root: Path) -> Iterator[str]:
-    for id_, dimension in ontology.dimensions.items():
-        source = dimension["source"]
-        concept = source["concept"] if "concept" in source else ontology.rules[source["rule"]]["scope"]["concept"]
-        path = Path("dimensions", concept, f"{id_}.yaml")
+    for id_ in ontology.dimensions:
+        path = Path("dimensions", ontology.dimension_concept(id_), f"{id_}.yaml")
         if not (root / path).exists():
             yield f"차원 {id_}의 파일은 {path.as_posix()}에 둔다"
 
 
-def _read(root: Path, section: _Section) -> dict[str, dict]:
+def _read(root: Path, section: _Section) -> dict[str, Any]:
     adapter = TypeAdapter(section.model)
     keys = {other.key for other in SECTIONS.values() if other.key and other.files == section.files}
     items = {}
@@ -357,34 +466,18 @@ def _read(root: Path, section: _Section) -> dict[str, dict]:
         doc = yaml.safe_load(path.read_text(encoding="utf-8"))
         if section.key and (not isinstance(doc, dict) or doc.keys() != keys):
             raise ValueError(f"{path.name}: 맨 위 키는 {sorted(keys)}다")
-        for item in doc[section.key] if section.key else [doc]:
+        for entry in doc[section.key] if section.key else [doc]:
             try:
-                adapter.validate_python(item)
+                item = adapter.validate_python(entry)
             except ValueError as error:
                 raise ValueError(f"{path.name}: {error}") from error
-            if section.named_by_id and path.stem != item[section.id_key]:
-                raise ValueError(f"{path.name}: 파일 이름이 id {item[section.id_key]}와 다르다")
-            if item[section.id_key] in items:
-                raise ValueError(f"{path.name}: 중복 id {item[section.id_key]}")
-            items[item[section.id_key]] = item
+            id_ = getattr(item, section.id_key)
+            if section.named_by_id and path.stem != id_:
+                raise ValueError(f"{path.name}: 파일 이름이 id {id_}와 다르다")
+            if id_ in items:
+                raise ValueError(f"{path.name}: 중복 id {id_}")
+            items[id_] = item
     return items
-
-
-def rule_parameters(rule: str, ontology: Ontology) -> set[str]:
-    """규칙과 그 규칙을 적용하기 전에 걸러 둘 규칙의 조건이 받는 파라미터."""
-    item = ontology.rules[rule]
-    names = set(re.findall(r"\{(\w+)\}", item["condition"])) & ontology.parameters.keys()
-    if "applies_when" in item:
-        names |= rule_parameters(item["applies_when"]["rule"], ontology)
-    return names
-
-
-def metric_parameters(metric: str, ontology: Ontology) -> set[str]:
-    """지표의 `default_filters`가 받는 파라미터. 비율 지표는 분자와 분모의 것을 합친다."""
-    item = ontology.metrics[metric]
-    if item["aggregation"] == "RATIO":
-        return metric_parameters(item["numerator"], ontology) | metric_parameters(item["denominator"], ontology)
-    return {name for entry in item["default_filters"] for name in rule_parameters(entry["rule"], ontology)}
 
 
 def params_problems(owner: str, params: Params, expected: set[str], ontology: Ontology) -> Iterator[str]:
@@ -395,136 +488,181 @@ def params_problems(owner: str, params: Params, expected: set[str], ontology: On
         yield f"{owner}: 받지 않는 파라미터 {name}"
     for name in sorted(expected & params.keys()):
         item = ontology.parameters[name]
-        if params[name] < item["min"]:
-            yield f"{owner}: {name}은 {item['min']} 이상이다"
-        if "max_days_between" in item:
-            start, end = (ontology.reference_dates[id_]["value"] for id_ in item["max_days_between"])
+        if params[name] < item.min:
+            yield f"{owner}: {name}은 {item.min} 이상이다"
+        if item.max_days_between is not None:
+            start, end = (ontology.reference_dates[id_].value for id_ in item.max_days_between)
             if params[name] > (end - start).days:
                 yield f"{owner}: {name}은 {(end - start).days} 이하다"
 
 
 def reference_problems(ontology: Ontology, checks: Path) -> Iterator[str]:
-    problems = list(_missing_references(ontology, checks))
-    yield from problems or _parameter_problems(ontology)
+    """가리킨 이름, 관계와 규칙의 연결, 파라미터 값을 차례로 본다. 앞에서 걸리면 뒤는 보지 않는다."""
+    yield from (
+        list(_missing_references(ontology, checks))
+        or list(_connection_problems(ontology))
+        or list(_parameter_problems(ontology))
+    )
+
+
+def _connection_problems(ontology: Ontology) -> Iterator[str]:
+    for id_ in ontology.rules:
+        if _in_rule_cycle(id_, ontology):
+            yield f"{id_}: applies_when이 자기 자신으로 돌아온다"
+    for item in ontology.relationships.values():
+        yield from _via_problems(item, ontology.relationships)
+    first = next(iter(ontology.concepts))
+    if apart := sorted(ontology.concepts.keys() - ontology.graph.paths_from(first).keys()):
+        yield f"{first}에서 직접 관계로 닿지 않는 개념: {apart}"
+    direct = [id_ for id_, item in ontology.relationships.items() if isinstance(item.mapping, DirectMapping)]
+    if not apart and len(direct) >= len(ontology.concepts):
+        yield f"직접 관계에 고리가 있어 두 개념을 잇는 경로가 여럿이다: {sorted(direct)}"
+
+
+def _in_rule_cycle(rule: str, ontology: Ontology) -> bool:
+    seen: set[str] = set()
+    ref = ontology.rules[rule].applies_when
+    while ref is not None and ref.rule not in seen:
+        seen.add(ref.rule)
+        ref = ontology.rules[ref.rule].applies_when
+    return rule in seen
 
 
 def _parameter_problems(ontology: Ontology) -> Iterator[str]:
     for id_, item in ontology.metrics.items():
-        for alias in item["aliases"]:
-            if isinstance(alias, dict):
-                owner = f"{id_} 별칭 {alias['text']}"
-                yield from params_problems(owner, alias["params"], metric_parameters(id_, ontology), ontology)
-    users = {**ontology.dimensions, **ontology.constraints}
-    for id_, item in users.items():
-        for ref in (item.get("source", {}), item.get("applies_when", {})):
-            if "rule" in ref and rule_parameters(ref["rule"], ontology):
-                yield f"{id_}: 파라미터를 받는 규칙 {ref['rule']}은 값을 줄 곳이 없다"
+        for alias in item.aliases:
+            if isinstance(alias, ParameterAlias):
+                owner = f"{id_} 별칭 {alias.text}"
+                yield from params_problems(owner, alias.params, ontology.metric_parameters(id_), ontology)
+    users = [
+        *((item.id, item.source) for item in ontology.dimensions.values()),
+        *((item.id, item.applies_when) for item in ontology.constraints.values()),
+    ]
+    for id_, ref in users:
+        if isinstance(ref, RuleRef) and ontology.rule_parameters(ref.rule):
+            yield f"{id_}: 파라미터를 받는 규칙 {ref.rule}은 값을 줄 곳이 없다"
 
 
 def _missing_references(ontology: Ontology, checks: Path) -> Iterator[str]:
-    attributes = {id_: {a["id"]: a for a in item["attributes"]} for id_, item in ontology.concepts.items()}
-    base_metrics = {id_ for id_, item in ontology.metrics.items() if item["aggregation"] != "RATIO"}
+    yield from _missing_in_concepts(ontology)
+    yield from _missing_in_metrics(ontology)
+    yield from _missing_in_dimensions(ontology)
+    yield from _missing_in_rules(ontology)
+    yield from _missing_in_constraints(ontology, checks)
+    yield from _missing_in_terms(ontology)
 
-    def missing(owner: str, names: str | list[str], known: Container[str]) -> Iterator[str]:
-        for name in _as_list(names):
-            if name not in known:
-                yield f"{owner}: 없는 이름 {name}"
 
-    def missing_attributes(owner: str, concept: str, names: str | list[str]) -> Iterator[str]:
-        yield from missing(owner, concept, attributes)
-        yield from missing(owner, names, attributes.get(concept, {}))
+def _missing(owner: str, names: Iterable[str], known: Container[str]) -> Iterator[str]:
+    for name in names:
+        if name not in known:
+            yield f"{owner}: 없는 이름 {name}"
 
+
+def _attributes(concept: str, ontology: Ontology) -> dict[str, Attribute]:
+    item = ontology.concepts.get(concept)
+    return {} if item is None else {attribute.id: attribute for attribute in item.attributes}
+
+
+def _missing_attributes(owner: str, concept: str, names: Iterable[str], ontology: Ontology) -> Iterator[str]:
+    yield from _missing(owner, [concept], ontology.concepts)
+    yield from _missing(owner, names, _attributes(concept, ontology))
+
+
+def _missing_in_concepts(ontology: Ontology) -> Iterator[str]:
     for id_, item in ontology.concepts.items():
-        if len(attributes[id_]) != len(item["attributes"]):
+        if len(_attributes(id_, ontology)) != len(item.attributes):
             yield f"{id_}: 속성 id가 겹친다"
-        yield from missing(id_, item["identity"]["attribute"], attributes[id_])
-
+        yield from _missing_attributes(id_, id_, item.identity.attribute, ontology)
     for id_, item in ontology.relationships.items():
-        yield from missing(id_, [item["source"], item["target"]], attributes)
-        yield from _via_problems(item, ontology.relationships)
+        yield from _missing(id_, [item.source, item.target], ontology.concepts)
+        if isinstance(item.mapping, ViaMapping):
+            yield from _missing(id_, [ref.relationship for ref in item.mapping.via], ontology.relationships)
+    for id_, item in ontology.domain_knowledges.items():
+        for ref in item.applies_to:
+            yield from _missing_attributes(id_, ref.concept, [ref.attribute], ontology)
 
+
+def _missing_in_metrics(ontology: Ontology) -> Iterator[str]:
+    base_metrics = {id_ for id_, item in ontology.metrics.items() if isinstance(item, BaseMetric)}
     for id_, item in ontology.metrics.items():
-        if id_ in base_metrics:
-            yield from missing_attributes(id_, item["grain"]["concept"], item["grain"]["attribute"])
-            yield from missing(id_, [ref["rule"] for ref in item["default_filters"]], ontology.rules)
+        if isinstance(item, BaseMetric):
+            yield from _missing_attributes(id_, item.grain.concept, item.grain.attribute, ontology)
+            yield from _missing(id_, [ref.rule for ref in item.default_filters], ontology.rules)
         else:
-            yield from missing(id_, [item["numerator"], item["denominator"]], base_metrics)
+            yield from _missing(id_, [item.numerator, item.denominator], base_metrics)
 
+
+def _missing_in_dimensions(ontology: Ontology) -> Iterator[str]:
     for id_, item in ontology.dimensions.items():
-        source = item["source"]
-        if "rule" in source:
-            yield from missing(id_, source["rule"], ontology.rules)
+        if isinstance(item.source, RuleRef):
+            yield from _missing(id_, [item.source.rule], ontology.rules)
             boolean = True
         else:
-            yield from missing_attributes(id_, source["concept"], source["attribute"])
-            attribute = attributes.get(source["concept"], {}).get(source["attribute"], {})
-            boolean = attribute.get("data_type") == "boolean"
-        if item.get("labels", {}).keys() != ({True, False} if boolean else set()):
+            yield from _missing_attributes(id_, item.source.concept, [item.source.attribute], ontology)
+            attribute = _attributes(item.source.concept, ontology).get(item.source.attribute)
+            boolean = attribute is not None and attribute.data_type == "boolean"
+        if (item.labels or {}).keys() != ({True, False} if boolean else set()):
             yield f"{id_}: labels는 참·거짓 차원에만, true와 false를 모두 적는다"
-        yield from missing(id_, [note["metric"] for note in item.get("result_notes", [])], ontology.metrics)
-        yield from missing(id_, item.get("group_with", []), ontology.dimensions)
+        yield from _missing(id_, [note.metric for note in item.result_notes], ontology.metrics)
+        yield from _missing(id_, item.group_with, ontology.dimensions)
 
+
+def _missing_in_rules(ontology: Ontology) -> Iterator[str]:
     for id_, item in ontology.rules.items():
-        yield from missing(id_, item["scope"]["concept"], attributes)
-        placeholders = re.findall(r"\{(\w+)\}", item["condition"])
-        yield from missing(id_, placeholders, ontology.reference_dates | ontology.parameters)
-        if "applies_when" in item:
-            yield from missing(id_, item["applies_when"]["rule"], ontology.rules)
-
+        yield from _missing(id_, [item.scope.concept], ontology.concepts)
+        yield from _missing(id_, _placeholders(item), ontology.reference_dates | ontology.parameters)
+        if item.applies_when is not None:
+            yield from _missing(id_, [item.applies_when.rule], ontology.rules)
     for id_, item in ontology.parameters.items():
-        yield from missing(id_, item.get("max_days_between", []), ontology.reference_dates)
+        yield from _missing(id_, item.max_days_between or [], ontology.reference_dates)
         if id_ in ontology.reference_dates:
             yield f"{id_}: 기준일과 id가 겹친다"
 
+
+def _missing_in_constraints(ontology: Ontology, checks: Path) -> Iterator[str]:
     for id_, item in ontology.constraints.items():
-        yield from missing(id_, item["concept"], attributes)
-        names = attributes.get(item["concept"], {}).keys() | ontology.metrics.keys()
-        yield from missing(id_, item.get("attributes", []), names)
-        yield from missing(id_, item.get("required_relationships", []), ontology.relationships)
-        for condition in item.get("conditions", []):
-            for side in (condition, condition.get("when", {})):
-                yield from missing(id_, [side[key] for key in ("left", "right") if key in side], names)
-        if "applies_when" in item:
-            yield from missing(id_, item["applies_when"]["rule"], ontology.rules)
-        if "check" in item and not (checks / f"{item['check']}.sql").exists():
-            yield f"{id_}: sql/checks에 {item['check']}.sql이 없다"
+        yield from _missing(id_, [item.concept], ontology.concepts)
+        names = _attributes(item.concept, ontology).keys() | ontology.metrics.keys()
+        yield from _missing(id_, item.attributes, names)
+        yield from _missing(id_, item.required_relationships, ontology.relationships)
+        for condition in item.conditions:
+            for side in (condition, condition.when):
+                if side is not None:
+                    yield from _missing(id_, [name for name in (side.left, side.right) if name is not None], names)
+        if item.applies_when is not None:
+            yield from _missing(id_, [item.applies_when.rule], ontology.rules)
+        if item.check is not None and not (checks / f"{item.check}.sql").exists():
+            yield f"{id_}: sql/checks에 {item.check}.sql이 없다"
 
-    for id_, item in ontology.domain_knowledges.items():
-        for ref in item.get("applies_to", []):
-            yield from missing_attributes(id_, ref["concept"], ref["attribute"])
 
-    options = [option for term in ontology.ambiguous_terms.values() for option in term["options"]]
-    yield from missing("glossary", [option["metric"] for option in options if "metric" in option], ontology.metrics)
-    yield from missing("glossary", [option["rule"] for option in options if "rule" in option], ontology.rules)
-
-    names = [
-        alias["text"] if isinstance(alias, dict) else alias
+def _missing_in_terms(ontology: Ontology) -> Iterator[str]:
+    options = [option for term in ontology.ambiguous_terms.values() for option in term.options]
+    yield from _missing("glossary", [o.metric for o in options if o.metric is not None], ontology.metrics)
+    yield from _missing("glossary", [o.rule for o in options if o.rule is not None], ontology.rules)
+    aliases = [
+        alias if isinstance(alias, str) else alias.text
         for item in [*ontology.metrics.values(), *ontology.dimensions.values()]
-        for alias in item["aliases"]
+        for alias in item.aliases
     ]
-    for name, count in Counter([*names, *ontology.ambiguous_terms]).items():
+    for name, count in Counter([*aliases, *ontology.ambiguous_terms]).items():
         if count > 1:
             yield f"별칭 {name}이 {count}곳에 있다"
 
 
-def _via_problems(item: dict, relationships: dict[str, dict]) -> Iterator[str]:
-    ids = [step["relationship"] for step in item["mapping"].get("via", [])]
-    if not ids:
-        return
-    if unknown := [id_ for id_ in ids if id_ not in relationships]:
-        yield f"{item['id']}: 없는 이름 {unknown}"
-        return
-    steps = [relationships[id_] for id_ in ids]
-    if [item["source"], *(step["target"] for step in steps)] != [*(step["source"] for step in steps), item["target"]]:
-        yield f"{item['id']}: via의 관계가 source에서 target까지 이어지지 않는다"
-    if item["type"] != chained_type([step["type"] for step in steps]):
-        yield f"{item['id']}: type이 via의 관계들을 이은 결과와 다르다"
+def _placeholders(rule: BusinessRule) -> list[str]:
+    return re.findall(r"\{(\w+)\}", rule.condition)
 
 
-def chained_type(types: list[str]) -> str:
+def _via_problems(item: Relationship, relationships: dict[str, Relationship]) -> Iterator[str]:
+    if not isinstance(item.mapping, ViaMapping):
+        return
+    steps = [relationships[ref.relationship] for ref in item.mapping.via]
+    if [item.source, *(step.target for step in steps)] != [*(step.source for step in steps), item.target]:
+        yield f"{item.id}: via의 관계가 source에서 target까지 이어지지 않는다"
+    if item.type != chained_type([step.type for step in steps]):
+        yield f"{item.id}: type이 via의 관계들을 이은 결과와 다르다"
+
+
+def chained_type(types: Iterable[str]) -> str:
     sides = [type_.split("_to_") for type_ in types]
     return "_to_".join("many" if "many" in [side[end] for side in sides] else "one" for end in (0, 1))
-
-
-def _as_list(value: str | list[str]) -> list[str]:
-    return value if isinstance(value, list) else [value]
