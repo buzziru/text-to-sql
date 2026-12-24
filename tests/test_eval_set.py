@@ -8,11 +8,10 @@ from typing import Any, NamedTuple
 import duckdb
 import pytest
 from eval_set import PAIRS, ROWS, SETS, Item, Pair, Rows
+from ir_checks import NO_MISMATCH, listed_forms, month_end_ranges, needs_mismatch
 from pydantic import BaseModel, create_model
-from test_ir import NO_MISMATCH, listed_forms, month_end_ranges, needs_mismatch
-from test_ontology import METRICS, metric_sql
 
-from text_to_sql.compiler import with_grouped
+from text_to_sql.compiler import compile_ir, with_grouped
 from text_to_sql.config import DB_PATH
 from text_to_sql.ir import IR, Dimension, DimensionRef, MetricRef, Share
 from text_to_sql.ir_forms import ir_forms
@@ -174,18 +173,21 @@ def test_sql_columns_follow_ir(pair: Pair, con: duckdb.DuckDBPyConnection) -> No
 def test_partitions_add_up_to_total(pair: Pair, con: duckdb.DuckDBPyConnection) -> None:
     _, _, ir, sql = pair
     model = IR.model_validate(ir)
-    if not model.dimensions or model.filters or model.having or model.limit or model.totals:
+    if not model.dimensions or model.having or model.limit or model.totals:
         pytest.skip("전체와 비교할 수 없는 정답")
+    if validate(model, ONTOLOGY).missing:
+        pytest.skip("온톨로지에 없는 id를 쓴다")
     _, rows = result(con, sql)
     checked = 0
     for i, metric in enumerate(model.metrics, start=len(shown_dimensions(model))):
         if not isinstance(metric, MetricRef):
             continue
-        item = METRICS.get(metric.id)
+        item = ONTOLOGY.metrics.get(metric.id)
         changed = metric.calc or metric.filters or metric.split_by or metric.each
         if changed or not isinstance(item, BaseMetric) or not item.aggregation.adds_up:
             continue
-        total = float(con.sql(metric_sql(item, metric.params)).fetchall()[0][0])
+        whole = IR(metrics=[metric], filters=model.filters)
+        total = float(con.sql(compile_ir(whole, ONTOLOGY).sql()).fetchall()[0][0])
         parts = sum(float(row[i]) for row in rows if row[i] is not None)
         if item.aggregation.counts_every_row:
             assert math.isclose(parts, total, rel_tol=1e-9), metric.id
