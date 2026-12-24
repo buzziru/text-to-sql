@@ -235,12 +235,12 @@ NULL은 비교할 값이 없다는 뜻이다. 시각 비교는 한쪽 시각이 
 | `last_purchase_at` | TIMESTAMP | 있음 | 마지막 주문 시각 |
 | `purchase_date_count` | BIGINT | | 주문한 날짜 수. 같은 날 여러 주문은 하루로 센다 |
 | `second_purchase_at` | TIMESTAMP | 있음 | 첫 주문 날짜 다음 날 이후의 첫 주문 시각. 재구매하지 않았으면 NULL |
-| `first_order_late` | BOOLEAN | 있음 | 첫 주문이 배송 예정일보다 늦게 왔는지. 첫 주문일에 주문이 여럿이면 가장 이른 주문 |
+| `first_order_late` | BOOLEAN | 있음 | 첫 주문이 배송 예정일보다 늦게 왔는지. 첫 주문일에 주문이 여럿이면 가장 이른 주문이고, 시각도 같으면 `order_id`가 앞서는 주문 |
 | `first_order_review_score` | DOUBLE | 있음 | 첫 주문의 리뷰 점수 |
 
 ### gold.customer_rfm
 
-`gold.dim_customers`에서 첫 주문이 2017-01-01 이후인 고객만 골라 최근성(R), 빈도(F), 금액(M)에 점수를 매긴 표다. 기준일은 2018-09-01이고, 점수는 클수록 좋다.
+`gold.dim_customers`에서 첫 주문이 2017-01-01 이후인 고객만 골라 최근성(R), 빈도(F), 금액(M)에 점수를 매긴 표다. 배송 완료 주문으로만 계산한다. 기준일은 2018-09-01이고, 점수는 클수록 좋다.
 
 | 컬럼 | 타입 | NULL | 의미 |
 | --- | --- | --- | --- |

@@ -3,7 +3,7 @@ id: repeat_within
 name: Repeat Within
 
 description: >
-  첫 구매일부터 N일(days) 안에 다른 날짜에 다시 주문한 고객. 첫 구매와 같은 날의 주문은 재구매로 보지 않는다.
+  첫 구매일부터 N일(days) 안에 다른 날짜에 배송 완료 주문을 다시 한 고객. 첫 구매와 같은 날의 주문은 재구매로 보지 않는다.
 
 condition: >
   CASE

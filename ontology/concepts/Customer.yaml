@@ -29,7 +29,7 @@ attributes:
   - id: recency_days
     name: Recency Days
     description: >
-      마지막 주문일부터 기준일(as_of_date)까지의 일수.
+      마지막 배송 완료 주문의 구매일부터 기준일(as_of_date)까지의 일수.
     source:
       table: gold.customer_rfm
       column: recency_days
@@ -38,7 +38,7 @@ attributes:
   - id: rfm_monetary
     name: RFM Monetary
     description: >
-      주문한 날 하루에 쓴 평균 상품 금액. 주문 금액이나 고객당 평균 매출과 다르다.
+      배송 완료 주문을 한 날 하루에 쓴 평균 상품 금액. 주문 금액이나 고객당 평균 매출과 다르다.
     source:
       table: gold.customer_rfm
       column: monetary
@@ -47,7 +47,7 @@ attributes:
   - id: r_score
     name: R Score
     description: >
-      최근성 점수. 클수록 최근에 주문했다.
+      최근성 점수. 클수록 recency_days가 작다.
     source:
       table: gold.customer_rfm
       column: r_score
@@ -56,7 +56,7 @@ attributes:
   - id: f_score
     name: F Score
     description: >
-      빈도 점수. 클수록 자주 주문했다.
+      빈도 점수. 클수록 purchase_date_count가 크다.
     source:
       table: gold.customer_rfm
       column: f_score
@@ -74,7 +74,7 @@ attributes:
   - id: rfm_segment
     name: RFM Segment
     description: >
-      R, F, M 점수 조합으로 나눈 고객 묶음. 세 점수는 배송 완료 주문만으로 매긴다.
+      R, F, M 점수 조합으로 나눈 고객 묶음.
       이탈은 R 점수가 1인 고객을 모두 담아 재구매 고객과 M 점수 3인 고객도 들어 있다.
     source:
       table: gold.customer_rfm
@@ -85,6 +85,7 @@ attributes:
     name: First Purchase At
     description: >
       고객의 첫 배송 완료 주문의 구매 시각. 배송 완료 주문이 없으면 값이 없다.
+      구매 시각이 같은 주문이 여럿이면 order_id가 가장 앞서는 주문을 첫 주문으로 본다.
       첫 구매월 코호트와 신규 고객을 가르는 기준이다.
     source:
       table: gold.dim_customers

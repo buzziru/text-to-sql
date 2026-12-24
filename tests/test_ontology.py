@@ -238,8 +238,11 @@ def test_metrics_on_all_orders_count_valid_orders_by_default() -> None:
     missing = [
         id_ for id_, item in METRICS.items()
         if item["aggregation"] != "RATIO"
-        and item["source"]["table"] != "gold.dim_customers"
-        and {"rule": "valid_order"} not in item["default_filters"]
+        and not (
+            item["default_filters"]
+            if item["source"]["table"] == "gold.dim_customers"
+            else {"rule": "valid_order"} in item["default_filters"]
+        )
     ]
     assert missing == []
 
@@ -264,7 +267,7 @@ def test_first_order_attributes_match_silver_orders(con: duckdb.DuckDBPyConnecti
     scores: dict[str, list[int]] = defaultdict(list)
     for order, score in con.execute("SELECT order_id, review_score FROM silver.order_reviews").fetchall():
         scores[order].append(score)
-    delivered: dict[str, list[tuple[datetime, FirstOrder]]] = defaultdict(list)
+    delivered: dict[str, dict[tuple[datetime, str], FirstOrder]] = defaultdict(dict)
     customers: set[str] = set()
     for customer, order, purchased_at, valid, late in con.execute(
         "SELECT c.customer_unique_id, o.order_id, o.purchased_at,"
@@ -274,11 +277,10 @@ def test_first_order_attributes_match_silver_orders(con: duckdb.DuckDBPyConnecti
         customers.add(customer)
         if valid:
             score = sum(scores[order]) / len(scores[order]) if scores[order] else None
-            delivered[customer].append((purchased_at, (late, score)))
-    expected: dict[str, set[FirstOrder]] = {customer: {(None, None)} for customer in customers}
+            delivered[customer][purchased_at, order] = (late, score)
+    expected: dict[str, FirstOrder] = dict.fromkeys(customers, (None, None))
     for customer, orders in delivered.items():
-        first = min(purchased_at for purchased_at, _ in orders)
-        expected[customer] = {values for purchased_at, values in orders if purchased_at == first}
+        expected[customer] = orders[min(orders)]
     actual: dict[str, FirstOrder] = {
         customer: (late, score)
         for customer, late, score in con.execute(
@@ -286,7 +288,7 @@ def test_first_order_attributes_match_silver_orders(con: duckdb.DuckDBPyConnecti
         ).fetchall()
     }
     assert actual.keys() == expected.keys()
-    mismatched = [(c, actual[c], expected[c]) for c in expected if actual[c] not in expected[c]]
+    mismatched = [(c, actual[c], expected[c]) for c in expected if actual[c] != expected[c]]
     assert mismatched[:5] == [], f"{len(mismatched)}명이 다르다"
 
 
