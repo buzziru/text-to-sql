@@ -3,11 +3,11 @@ import math
 import re
 from collections import defaultdict
 from collections.abc import Iterable, Iterator
-from pathlib import Path
 from typing import Any, NamedTuple
 
 import duckdb
 import pytest
+from eval_set import PAIRS, ROWS, SETS, Item, Pair, Rows
 from pydantic import BaseModel, create_model
 from test_ir import NO_MISMATCH, listed_forms, month_end_ranges, needs_mismatch
 from test_ontology import METRICS, metric_sql
@@ -20,25 +20,6 @@ from text_to_sql.validate import (
     validate,
 )
 from text_to_sql.values import Op
-
-type Item = dict[str, Any]
-type Rows = list[tuple[Any, ...]]
-
-
-class Pair(NamedTuple):
-    id: str
-    position: int
-    ir: Item
-    sql: str
-
-
-EVAL = Path(__file__).resolve().parent.parent / "eval"
-SETS = {
-    name: [json.loads(line) for line in (EVAL / f"{name}.jsonl").read_text(encoding="utf-8").splitlines()]
-    for name in ("test", "dev")
-}
-ROWS = [row for rows in SETS.values() for row in rows]
-PAIRS = [Pair(row["id"], i, ir, row["sql"][i]) for row in ROWS for i, ir in enumerate(row["ir"])]
 
 
 def source_tables(node: object) -> set[str]:
