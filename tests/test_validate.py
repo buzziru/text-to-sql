@@ -467,9 +467,10 @@ def test_customer_values_do_not_release_delivered(of: DimensionRef) -> None:
     assert list(ir_order_problems(average("customer", of), ONTOLOGY)) == []
 
 
+@pytest.mark.parametrize("per", ["order", "order_item", "payment"])
 @pytest.mark.parametrize("of", [SCORE, APPROVAL_TO_CARRIER], ids=["수치", "두 시점"])
-def test_order_values_release_delivered(of: DimensionRef) -> None:
-    assert list(ir_order_problems(average("order", of, "all"), ONTOLOGY)) == []
+def test_order_values_release_delivered(of: DimensionRef, per: str) -> None:
+    assert list(ir_order_problems(average(per, of, "all"), ONTOLOGY)) == []
 
 
 def entity_metric_filter(per: str, orders: OrderScope) -> IR:
