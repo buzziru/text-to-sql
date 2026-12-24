@@ -114,7 +114,7 @@ def value_fan_outs(value: DimensionRef, per: str, ontology: Ontology) -> list[st
 
 
 def in_one_order(concept: str, ontology: Ontology) -> bool:
-    """개체 하나가 주문 하나에 속하는 개념(주문, 상품 항목, 결제, 리뷰)인지 본다."""
+    """개체 하나가 주문 하나에 속하는 개념인지 관계의 `type`으로 본다."""
     (order,) = _filter_nodes(VALID_ORDER, ontology)
     return not any(step.fans_out for step in _path(concept, order.concept, ontology))
 
