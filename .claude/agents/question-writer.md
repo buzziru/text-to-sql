@@ -1,6 +1,6 @@
 ---
 name: question-writer
-description: 온톨로지와 IR을 보지 않고 맡은 역할의 업무 질문을 쓴다. 메인이 question-check 스킬에서 넓힌 모양을 시험할 질문을 보탤 때 부른다.
+description: 온톨로지와 IR을 보지 않고 맡은 역할의 업무 질문을 쓴다. 메인이 extend-ontology-ir 스킬에서 넓힌 모양을 시험할 질문을 보탤 때 부른다.
 tools: []
 disallowedTools: advisor
 ---

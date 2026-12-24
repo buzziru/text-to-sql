@@ -1,6 +1,6 @@
 ---
 name: sql-writer
-description: IR을 보지 않고 업무 질문의 정답 SQL을 쓴다. 메인이 question-check 스킬의 판정 확인 단계에서 부른다.
+description: IR을 보지 않고 업무 질문의 정답 SQL을 쓴다. 메인이 extend-ontology-ir 스킬의 판정 확인 단계에서 부른다.
 tools: Read, Grep, Glob
 disallowedTools: advisor
 ---

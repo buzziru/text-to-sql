@@ -8,7 +8,7 @@
 | 기록 | `notebooks/`, `docs/data/data_quality.md` | 그때의 분석, 검증 결과(수치와 결과 파일 경로), 정제 이력 |
 | 회고 | `docs/retrospectives/` | 작업 방식과 순서를 돌아본 글. 평가와 PR 전 검토의 대상이 아니고, 작업 근거로 읽지 않는다 |
 | 설계 | `docs/ir_questions.md` | IR 스키마가 다룰 질문 형태, 예시 IR. 예시 IR(4절)은 `tests/test_ir.py`가 지금 스키마와 온톨로지로 검사하므로 스키마를 바꾸면 함께 고친다. 점검 결과(1\~3절)는 질문을 더할 때와, 온톨로지나 스키마가 바뀌어 적힌 판정이 틀리게 될 때만 고친다 |
-| 점검 질문 | `docs/question_checks/` | 질문 점검마다 받은 질문, 그때의 판정, 정답 SQL. 두는 방법은 `question-check` 스킬에 있다 |
+| 점검 질문 | `docs/question_checks/` | 질문 점검마다 받은 질문, 그때의 판정, 정답 SQL. 두는 방법은 `extend-ontology-ir` 스킬에 있다 |
 | 참고 | `docs/data/data_dictionary.md` | 사용자가 쿼리하거나 데이터를 훑을 때 보는 테이블·컬럼 요약 |
 | 용어집 | `docs/glossary.md` | 잘못 읽힐 말과 새로 만든 말의 뜻, 처음 쓴 곳 |
 

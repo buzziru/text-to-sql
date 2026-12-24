@@ -1,6 +1,6 @@
 ---
 name: question-reviewer
-description: 질문을 지금 온톨로지나 IR로 적지 못한다는 판정이 맞는지 작성 맥락 없이 확인한다. 메인이 question-check 스킬의 판정 확인 단계에서 부른다.
+description: 질문을 지금 온톨로지나 IR로 적지 못한다는 판정이 맞는지 작성 맥락 없이 확인한다. 메인이 extend-ontology-ir 스킬의 판정 확인 단계에서 부른다.
 tools: Read, Grep, Glob, Bash
 disallowedTools: advisor
 ---

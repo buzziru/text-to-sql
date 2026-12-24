@@ -1,7 +1,7 @@
 """질문 점검의 판정 파일에 적은 IR을 스키마와 온톨로지로 검사하고, 정답 SQL을 주면 실행 결과를 비교한다.
 
-부르는 꼴은 `check_irs.py <questions.jsonl> <judgements.jsonl> [answers.jsonl]`이고, 파일의 형식은 question-check 스킬에
-있다.
+부르는 꼴은 `check_irs.py <questions.jsonl> <judgements.jsonl> [answers.jsonl]`이고, 파일의 형식은
+extend-ontology-ir 스킬에 있다.
 """
 
 import json
