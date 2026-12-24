@@ -110,3 +110,4 @@
 | 2026-12-24 | 보완 | agent | `.claude/agents/code-reviewer.md`, `.claude/hooks/agent_reads.py` | `code-reviewer`가 문서를 쓰는 자리를 `_workspace/findings/code_review/`로 옮김 | `guard.mjs`의 eval-write는 검증 에이전트가 `_workspace/findings/`에만 쓰게 해서, 두 hook이 서로 막아 첫 리뷰 문서를 저장하지 못했음 | tests/test_agent_reads.py | 요청: 2026-12-24 |
 | 2026-12-24 | 보완 | quality | `src/CLAUDE.md` | `_`를 붙이는 기준과 `values.py`에 둘 것을 적음 | 파일마다 `_`를 붙이는 기준이 달라 밖에서 쓰는 함수인지 매번 찾아야 했음 | 장치 없음: 이름을 고치는 일이 드물어 검토에서 봄 | 요청: 2026-12-24 |
 | 2026-12-24 | 보완 | domain-fact | `ontology/CLAUDE.md` | 차원 파일을 소속 개념의 폴더에 두게 함 | 차원 43개가 한 폴더에 있어 개념별로 찾기 어려웠음 | `load_ontology`, tests/test_ontology_models.py | 요청: 2026-12-24 |
+| 2026-12-24 | 보완 | boundary | `.claude/hooks/agent_reads.py`, `.claude/agents/question-reviewer.md` | `question-reviewer`가 `src/text_to_sql/values.py`도 읽게 함 | `Grain`의 뜻이 `ir.py`에서 `values.py`로 옮겨 가 판정 근거를 읽지 못하게 됐음 | tests/test_agent_reads.py | 요청: 2026-12-24 |

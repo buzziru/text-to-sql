@@ -10,7 +10,7 @@ from typing import Any
 from evaluator_shell import LOOK
 
 READABLE = {
-    "question-reviewer": ("src/text_to_sql/ir.py", "ontology", "docs/question_checks"),
+    "question-reviewer": ("src/text_to_sql/ir.py", "src/text_to_sql/values.py", "ontology", "docs/question_checks"),
 }
 WRITABLE = {
     "code-reviewer": ("_workspace/findings/code_review",),
