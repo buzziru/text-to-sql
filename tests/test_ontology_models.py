@@ -277,19 +277,38 @@ def test_invalid_combination_is_rejected(case: Violation) -> None:
 class Accepted(NamedTuple):
     value: Scalar
     grain: Grain | None
+    is_exact: bool
     accepted: bool
 
 
 @pytest.mark.parametrize("case", [
-    Accepted(9, Grain.HOUR, True),
-    Accepted("9", Grain.HOUR, False),
-    Accepted("2018-05-01", Grain.MONTH, True),
-    Accepted(5, Grain.MONTH, False),
-    Accepted("2018-05-01T09:00", None, True),
+    Accepted(9, Grain.HOUR, True, True),
+    Accepted("9", Grain.HOUR, True, False),
+    Accepted(24, Grain.HOUR, True, False),
+    Accepted(24, Grain.HOUR, False, True),
+    Accepted(0, Grain.MONTH_OF_YEAR, True, False),
+    Accepted(13, Grain.MONTH_OF_YEAR, True, False),
+    Accepted(1.5, Grain.MONTH_OF_YEAR, True, False),
+    Accepted(7, Grain.DAY_OF_WEEK, True, True),
+    Accepted(8, Grain.DAY_OF_WEEK, True, False),
+    Accepted("2018-05-01", Grain.MONTH, True, True),
+    Accepted("2018-05-15", Grain.MONTH, True, False),
+    Accepted("2018-05-15", Grain.MONTH, False, True),
+    Accepted("2018-05-07", Grain.WEEK, True, True),
+    Accepted("2018-05-08", Grain.WEEK, True, False),
+    Accepted("2018-04-01", Grain.QUARTER, True, True),
+    Accepted("2018-05-01", Grain.QUARTER, True, False),
+    Accepted("2018-02-01", Grain.YEAR, True, False),
+    Accepted(5, Grain.MONTH, True, False),
+    Accepted("2018-05-01T09:00", Grain.MONTH, False, False),
+    Accepted("2018-05-01T09:00", None, True, True),
+    Accepted("2018-02-30", None, True, False),
+    Accepted("20180501", None, True, False),
+    Accepted("2018-W18-2", None, True, False),
 ])
 def test_time_dimension_accepts_values_of_its_grain(case: Accepted) -> None:
     item = ONTOLOGY.dimensions["purchase_date"]
-    assert item.accepts(case.value, case.grain) == case.accepted
+    assert item.accepts(case.value, case.grain, case.is_exact) == case.accepted
 
 
 class Chain(NamedTuple):

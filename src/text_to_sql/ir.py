@@ -1,7 +1,7 @@
 """한국어 질문을 온톨로지 항목의 id로 적는 중간 표현(IR) 스키마 초안.
 
 이 모듈은 IR의 모양만 검사한다. id가 온톨로지에 있는지, 지표를 그 차원으로
-나눌 수 있는지, 차원이 그 grain을 허용하는지는 3단계의 검증기가 온톨로지와
+나눌 수 있는지, 차원이 그 grain을 허용하는지는 `validate.py`의 `validate`가 온톨로지와
 대조해 본다. 이 스키마가 다룰 질문 형태와 예시 IR은 `docs/ir_questions.md`에 있다.
 
 거절은 뜻이 정해지지 않는 IR과 어떤 질문에도 맞는 답이 되지 않는 IR(늘 비거나 늘 같은 값)에만 한다. 이
@@ -874,6 +874,9 @@ class IR(_Model):
         """지표를 집계하는 자리를 모두 낸다. `each`가 있으면 그 기간도 나누는 차원에 넣는다."""
         for metric in self.metrics:
             yield self._measure_use(metric.ref, metric if isinstance(metric, ValueAggregate) else metric.id, metric)
+            for calc in metric.calc:
+                if isinstance(calc, Minus) and (divisor := self._divisor_of(calc, metric)) is not None:
+                    yield self._measure_use(divisor.metric, divisor.metric, divisor)
         for operand in self.operands():
             yield self._measure_use(operand.metric, operand.metric, operand)
         for having in self.having:
@@ -889,6 +892,14 @@ class IR(_Model):
                 parts.append(entity.minus)
             for part in parts:
                 yield MetricUse(part.metric, part.metric, part.params, entity.orders, [], entity.filters, entity.per)
+
+    @staticmethod
+    def _divisor_of(minus: Minus, metric: ResultMetric) -> Divide | None:
+        """`divide` 뒤에 뺄 지표를 나눌 지표. 뺄 지표의 `split_by`에 적힌 차원은 그것을 따른다."""
+        first = metric.calc[0]
+        if not isinstance(first, Divide):
+            return None
+        return first.model_copy(update={"split_by": first.split_by | minus.split_by})
 
     def _measure_use(self, name: str, metric: str | ValueAggregate, measure: Measure) -> MetricUse:
         dimensions = measure.split(self.dimensions)
@@ -1009,9 +1020,10 @@ class IR(_Model):
             if follows and None in calc.split_by.values():
                 raise ValueError("다른 계산 뒤에 뺄 지표는 결과의 모든 차원으로 나눈다")
             same_rows = _placed_contents(calc.split(self.dimensions)) == _placed_contents(metric.split(self.dimensions))
-            if calc is not metric.calc[0] and isinstance(divide := metric.calc[0], Divide):
-                moved = divide.model_copy(update={"split_by": divide.split_by | calc.split_by})
-                same_rows = same_rows and _placed_contents(moved.split(self.dimensions)) == _placed_contents(
+            if isinstance(calc, Minus) and (divisor := self._divisor_of(calc, metric)) is not None:
+                divide = metric.calc[0]
+                assert isinstance(divide, Divide)
+                same_rows = same_rows and _placed_contents(divisor.split(self.dimensions)) == _placed_contents(
                     divide.split(self.dimensions)
                 )
             if (

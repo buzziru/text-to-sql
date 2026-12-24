@@ -205,17 +205,22 @@ class TimeDimension(_Dimension):
 
     def expected_value(self, grain: Grain | None) -> str:
         """조건에 적을 값의 꼴."""
-        return "번호" if grain is not None and grain.is_extracted else "날짜(YYYY-MM-DD)"
+        if grain is None:
+            return "날짜(YYYY-MM-DD)나 시각(YYYY-MM-DD HH:MM)"
+        return f"{grain}에 나오는 번호" if grain.is_extracted else f"{grain}의 시작일(YYYY-MM-DD)"
 
-    def accepts(self, value: Scalar, grain: Grain | None) -> bool:
-        """`grain`으로 묶은 값과 견줄 수 있는 값인지 본다."""
+    def accepts(self, value: Scalar, grain: Grain | None, is_exact: bool) -> bool:
+        """`grain`으로 묶은 값과 견줄 수 있는 값인지 본다. `is_exact`이면 그 값이 실제로 나올 수 있어야 한다."""
         if grain is not None and grain.is_extracted:
-            return is_number(value)
+            return is_number(value) and (not is_exact or grain.has_number(value))
+        pattern = r"\d{4}-\d{2}-\d{2}" + (r"([ T]\d{2}:\d{2}(:\d{2})?)?" if grain is None else "")
+        if not isinstance(value, str) or re.fullmatch(pattern, value) is None:
+            return False
         try:
-            datetime.fromisoformat(str(value))
+            moment = datetime.fromisoformat(value)
         except ValueError:
             return False
-        return isinstance(value, str)
+        return grain is None or not is_exact or grain.has_start(moment.date())
 
     @model_validator(mode="after")
     def _alias_grains_are_time_grains(self) -> Self:
@@ -239,7 +244,7 @@ class NumberDimension(_Dimension):
         """조건에 적을 값의 꼴."""
         return "수"
 
-    def accepts(self, value: Scalar, grain: Grain | None) -> bool:
+    def accepts(self, value: Scalar, grain: Grain | None, is_exact: bool) -> bool:
         return is_number(value)
 
 
@@ -257,7 +262,7 @@ class CategoryDimension(_Dimension):
         """조건에 적을 값의 꼴."""
         return "문자열" if self.labels is None else "true나 false"
 
-    def accepts(self, value: Scalar, grain: Grain | None) -> bool:
+    def accepts(self, value: Scalar, grain: Grain | None, is_exact: bool) -> bool:
         return isinstance(value, str if self.labels is None else bool)
 
 
@@ -464,7 +469,11 @@ class Ontology:
 
     def null_labels(self, dimension: str) -> set[str]:
         """차원값이 NULL일 때 값으로 보는 이름들. 이어진 행이 없어 빈 값은 관계의 이름으로 부른다."""
-        labels = [self.dimensions[dimension].null_label, *(item.null_label for item in self.relationships.values())]
+        concept = self.dimension_concept(dimension)
+        labels = [self.dimensions[dimension].null_label]
+        for item in self.relationships.values():
+            if any(step.relationship == item.id for step in self.graph.path(item.source, concept)):
+                labels.append(item.null_label)
         return {label for label in labels if label is not None}
 
     def listed_values(self, dimension: str) -> list[str]:

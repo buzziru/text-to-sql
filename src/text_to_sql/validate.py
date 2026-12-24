@@ -70,11 +70,11 @@ def validate(ir: IR, ontology: Ontology) -> Problems:
     if missing := missing_ids([ir], ontology):
         return Problems(sorted(missing), [])
     checks = [
-        ir_params_problems, ir_dimension_problems, ir_value_problems, ir_per_problems, ir_order_problems,
+        ir_params_problems, _dimension_problems, ir_value_problems, ir_per_problems, ir_order_problems,
         ir_calc_problems,
     ]
     rejected = [problem for check in checks for problem in check(ir, ontology)]
-    return Problems([], list(dict.fromkeys(rejected or ir_join_problems(ir, ontology))))
+    return Problems([], list(dict.fromkeys(rejected or _join_problems(ir, ontology))))
 
 
 def referenced_ids(ir: IR) -> set[Reference]:
@@ -166,7 +166,7 @@ def ir_params_problems(ir: IR, ontology: Ontology) -> Iterator[str]:
             yield from params_problems(item.rule, item.params, ontology.rule_parameters(item.rule), ontology)
 
 
-def ir_dimension_problems(ir: IR, ontology: Ontology) -> Iterator[str]:
+def _dimension_problems(ir: IR, ontology: Ontology) -> Iterator[str]:
     """시간 차원과 수치 차원에만 쓰는 것을 다른 차원에 썼는지, 조건의 값이 그 차원의 값과 견줄 수 있는지 본다."""
     dimensions = {dimension.ref: dimension for dimension in ir.dimensions}
     filters = list(ir.all_filters())
@@ -215,7 +215,7 @@ def _condition_problems(
         if is_flag and op not in _MATCHING_OPS:
             yield f"{name}: 순서가 없는 값이라 {op}로 견주지 못한다"
         if wrong := [item for item in values if not (isinstance(item, bool) if is_flag else is_number(item))]:
-            yield f"{name}: 조건의 값은 {'true나 false' if is_flag else '수'}로 적는다: {wrong}"
+            yield f"{name}: 조건에 쓸 수 없는 값이다: {wrong}. 값의 꼴: {'true나 false' if is_flag else '수'}"
         return
     dimension = ontology.dimensions[ref.id]
     if op not in _MATCHING_OPS and not dimension.is_ordered:
@@ -223,8 +223,8 @@ def _condition_problems(
         return
     if op in _MATCHING_OPS:
         values = [item for item in values if item not in ontology.null_labels(ref.id)]
-    if wrong := [item for item in values if not dimension.accepts(item, ref.grain)]:
-        yield f"{ref.id}: 조건의 값은 {dimension.expected_value(ref.grain)}로 적는다: {wrong}"
+    if wrong := [item for item in values if not dimension.accepts(item, ref.grain, op in _MATCHING_OPS)]:
+        yield f"{ref.id}: 조건에 쓸 수 없는 값이다: {wrong}. 값의 꼴: {dimension.expected_value(ref.grain)}"
     elif (known := ontology.listed_values(ref.id)) and (unknown := [item for item in values if item not in known]):
         yield f"{ref.id}: 없는 값이다: {unknown}. 있는 값은 {', '.join(known)}이다"
 
@@ -248,7 +248,7 @@ def ir_order_problems(ir: IR, ontology: Ontology) -> Iterator[str]:
             yield f"{use.name}: 배송 완료 주문만 세므로 다른 주문 상태를 보려면 orders를 all로 둔다"
 
 
-def ir_join_problems(ir: IR, ontology: Ontology) -> Iterator[str]:
+def _join_problems(ir: IR, ontology: Ontology) -> Iterator[str]:
     """지표를 그 차원으로 나누고 그 조건을 걸 수 있는지 조인 계획을 세워 본다. 파라미터 값이 맞는 IR에만 쓴다."""
     for use in ir.metric_uses():
         if isinstance(use.metric, str):

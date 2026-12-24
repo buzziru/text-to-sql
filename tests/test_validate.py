@@ -607,6 +607,8 @@ def matching(dimension: str | dict[str, Any], op: str, value: Scalar | list[Scal
 PURCHASE_MONTH = {"id": "purchase_date", "grain": "month"}
 TOP_BUYERS = {"metric": "order_count", "per": "customer", "top_percent": 10, "name": "top"}
 
+NO_ITEMS = str(ONTOLOGY.relationships["order_contains_order_item"].null_label)
+
 UNFIT = [
     Unfit("범주 차원의 구간", {"metrics": ORDERS, "dimensions": [{"id": "customer_state", "bins": [1, 2]}]}, "bins"),
     Unfit("시간 차원의 구간", {"metrics": ORDERS, "dimensions": [{"id": "purchase_date", "bins": [1, 2]}]}, "bins"),
@@ -617,25 +619,32 @@ UNFIT = [
         "시간 차원이 아니라"),
     Unfit("집계할 값이 범주 차원부터의 기간", {"metrics": [{"aggregate": "avg", "per": "order", "name": "v", "of": {
         "elapsed": {"start": "customer_state", "end": "purchase_date", "unit": "day"}}}]}, "시간 차원이 아니라"),
-    Unfit("범주 차원에 수", matching("customer_state", "=", 1), "문자열로 적는다"),
+    Unfit("범주 차원에 수", matching("customer_state", "=", 1), "값의 꼴: 문자열"),
     Unfit("범주 차원의 크기 비교", matching("customer_state", ">", "SP"), "순서가 없는 값"),
-    Unfit("수치 차원에 문자열", matching("payment_installments", "=", "3"), "수로 적는다"),
-    Unfit("수치 차원에 참·거짓", matching("payment_installments", "=", True), "수로 적는다"),
-    Unfit("빈 값 이름의 크기 비교", matching("review_score", ">", "리뷰 없음"), "수로 적는다"),
-    Unfit("참·거짓 차원에 라벨", matching("late_delivery_status", "=", "지연"), "true나 false로 적는다"),
-    Unfit("시간 차원에 달 이름", matching(PURCHASE_MONTH, "=", "5월"), "날짜(YYYY-MM-DD)로 적는다"),
-    Unfit("시간 차원에 수", matching("purchase_date", "=", 20180101), "날짜(YYYY-MM-DD)로 적는다"),
-    Unfit("경과 기간에 문자열", matching(REVIEW_TO_SHIPPING, "=", "3"), "수로 적는다"),
+    Unfit("수치 차원에 문자열", matching("payment_installments", "=", "3"), "값의 꼴: 수"),
+    Unfit("수치 차원에 참·거짓", matching("payment_installments", "=", True), "값의 꼴: 수"),
+    Unfit("빈 값 이름의 크기 비교", matching("review_score", ">", "리뷰 없음"), "값의 꼴: 수"),
+    Unfit("참·거짓 차원에 라벨", matching("late_delivery_status", "=", "지연"), "값의 꼴: true나 false"),
+    Unfit("시간 차원에 달 이름", matching(PURCHASE_MONTH, "=", "5월"), "값의 꼴: month의 시작일"),
+    Unfit("달의 시작일이 아닌 날짜", matching(PURCHASE_MONTH, "=", "2018-05-15"), "값의 꼴: month의 시작일"),
+    Unfit("시간 차원에 수", matching("purchase_date", "=", 20180101), "값의 꼴: 날짜(YYYY-MM-DD)"),
+    Unfit("경과 기간에 문자열", matching(REVIEW_TO_SHIPPING, "=", "3"), "값의 꼴: 수"),
     Unfit("없는 결제 수단", matching("payment_type", "in", ["credit_card", "pix"]), "없는 값이다: ['pix']"),
+    Unfit("수치 차원에 다른 관계의 빈 값 이름", matching("payment_installments", "=", "리뷰 없음"), "값의 꼴: 수"),
+    Unfit("범주 차원에 다른 관계의 빈 값 이름", matching("payment_type", "=", NO_ITEMS), "없는 값이다"),
     Unfit("결과 행의 차원 조건", {"metrics": ORDERS, "dimensions": [{"id": "customer_state"}], "having": [
-        {"dimension": "customer_state", "op": "=", "value": 1}]}, "문자열로 적는다"),
+        {"dimension": "customer_state", "op": "=", "value": 1}]}, "값의 꼴: 문자열"),
     Unfit("상위 비율에 수", {"metrics": ORDERS, "dimensions": [TOP_BUYERS], "having": [
-        {"dimension": "top", "op": "=", "value": 1}]}, "true나 false로 적는다"),
+        {"dimension": "top", "op": "=", "value": 1}]}, "값의 꼴: true나 false"),
     Unfit("지표를 fan-out 차원으로 나눔", {"metrics": PAYMENTS, "dimensions": SELLER_STATES},
           "seller_state 기준으로 나누면"),
     Unfit("뺄 지표를 나눔", {"metrics": [
         {"id": "product_amount", "calc": [{"type": "minus", "metric": "payment_amount"}]}],
         "dimensions": SELLER_STATES}, "payment_amount: seller_state"),
+    Unfit("나눈 뒤 뺄 지표가 바꿔 나눈 차원을 나눌 지표도 따름", {"metrics": [{"id": "product_amount", "calc": [
+        {"type": "divide", "metric": "payment_amount"},
+        {"type": "minus", "metric": "freight_amount", "split_by": {"customer_state": "seller_state"}}]}],
+        "dimensions": [{"id": "customer_state"}]}, "payment_amount: customer_state"),
     Unfit("결과에 없는 지표를 나눔", {"metrics": ORDERS, "dimensions": SELLER_STATES, "having": [
         {"metric": "payment_amount", "op": ">", "value": 1}]}, "payment_amount: seller_state"),
     Unfit("바꿔 나눈 차원", {"metrics": [*PAYMENTS, {"id": "payment_amount", "name": "b", "split_by": {
@@ -655,6 +664,10 @@ UNFIT = [
     Unfit("비율의 분자", {"metrics": [{"id": "average_order_value"}], "dimensions": [{"id": "review_record_score"}]},
           "product_amount: review_record_score"),
     Unfit("조건 하나가 fan-out 관계 둘에 걸림", matching(REVIEW_TO_SHIPPING, ">", 3), "판정할 행이 정해지지 않는다"),
+    Unfit("조건 한쪽의 fan-out을 지표가 이미 지남", {
+        **matching(REVIEW_TO_SHIPPING, ">", 3), "metrics": [{"id": "product_amount"}]}, "판정할 행이 정해지지 않는다"),
+    Unfit("조건 한쪽의 fan-out을 결과 차원이 이미 지남", {
+        **matching(REVIEW_TO_SHIPPING, ">", 3), "dimensions": SELLER_STATES}, "판정할 행이 정해지지 않는다"),
 ]
 
 
@@ -671,13 +684,12 @@ class Fit(NamedTuple):
     ir: dict[str, Any]
 
 
-NO_ITEMS = str(ONTOLOGY.relationships["order_contains_order_item"].null_label)
-
 FIT = [
     Fit("빈 값 이름과 같은 수치 차원", matching("review_score", "=", "리뷰 없음")),
     Fit("이어진 행이 없을 때의 이름", matching("seller_state", "!=", NO_ITEMS)),
     Fit("참·거짓 차원", matching("late_delivery_status", "in", [True, False])),
     Fit("자른 시점", matching(PURCHASE_MONTH, ">=", "2018-05-01")),
+    Fit("달 중간 날짜와 크기 비교", matching(PURCHASE_MONTH, ">=", "2018-05-15")),
     Fit("있는 결제 수단", matching("payment_type", "!=", "boleto")),
     Fit("수치 차원의 구간", {"metrics": PAYMENTS, "dimensions": [{"id": "payment_installments", "bins": [2, 6]}]}),
     Fit("중복 없이 세는 지표는 fan-out 차원으로도 나눔", {"metrics": ORDERS, "dimensions": SELLER_STATES}),

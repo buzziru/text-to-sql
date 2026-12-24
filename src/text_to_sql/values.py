@@ -1,5 +1,6 @@
 """IR과 온톨로지가 함께 쓰는 값의 타입."""
 
+from datetime import date
 from enum import StrEnum
 from typing import Annotated, TypeGuard
 
@@ -35,6 +36,21 @@ class Grain(StrEnum):
     def is_extracted(self) -> bool:
         """날짜에서 뽑은 번호인지 본다."""
         return self in (Grain.DAY_OF_WEEK, Grain.MONTH_OF_YEAR, Grain.HOUR)
+
+    def has_start(self, day: date) -> bool:
+        """`day`가 이 단위의 시작일인지 본다. 주는 월요일에 시작한다."""
+        starts = {
+            Grain.WEEK: day.weekday() == 0,
+            Grain.MONTH: day.day == 1,
+            Grain.QUARTER: day.day == 1 and day.month in (1, 4, 7, 10),
+            Grain.YEAR: (day.month, day.day) == (1, 1),
+        }
+        return starts.get(self, True)
+
+    def has_number(self, number: float) -> bool:
+        """날짜에서 뽑은 번호로 나올 수 있는 수인지 본다. 요일의 시작 번호는 정하지 않아 0~7을 모두 받는다."""
+        low, high = {Grain.MONTH_OF_YEAR: (1, 12), Grain.HOUR: (0, 23)}.get(self, (0, 7))
+        return low <= number <= high and number == int(number)
 
 
 class Aggregation(StrEnum):
