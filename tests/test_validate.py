@@ -24,6 +24,7 @@ from text_to_sql.ir import (
     Op,
     OrderScope,
     Params,
+    Per,
     PeriodUnit,
     RunningTotal,
     SegmentFilter,
@@ -32,7 +33,13 @@ from text_to_sql.ir import (
     ValueAggregate,
 )
 from text_to_sql.ontology import load_ontology
-from text_to_sql.validate import ir_calc_problems, ir_order_problems, ir_params_problems, ir_value_problems
+from text_to_sql.validate import (
+    ir_calc_problems,
+    ir_order_problems,
+    ir_params_problems,
+    ir_per_problems,
+    ir_value_problems,
+)
 
 ONTOLOGY = load_ontology()
 
@@ -544,3 +551,35 @@ def test_shown_totals_reject_aggregated_values(case: ShownValue) -> None:
     else:
         assert len(problems) == 1, problems
         assert "value" in problems[0] and "shown" in problems[0]
+
+
+def filtered_per(per: Per) -> IR:
+    condition = MetricFilter(kind="metric", metric="order_count", per=per, op=Op.GTE, value=2)
+    return IR(metrics=[MetricRef(id="order_count")], filters=[condition])
+
+
+def grouped_per(per: Per) -> IR:
+    dimension = EntityDimension(metric="order_count", per=per, name="group")
+    return IR(metrics=[MetricRef(id="order_count")], dimensions=[dimension])
+
+
+class PerEntities(NamedTuple):
+    per: Per
+    rejected: bool
+
+
+@pytest.mark.parametrize("build", [filtered_per, grouped_per], ids=["조건", "차원"])
+@pytest.mark.parametrize(
+    "case",
+    [
+        PerEntities("seller", False),
+        PerEntities(["order", "product"], False),
+        PerEntities(["customer", "seller"], False),
+        PerEntities(["product", "payment"], True),
+        PerEntities(["product", "seller", "review"], True),
+    ],
+    ids=lambda case: str(case.per),
+)
+def test_entities_of_per_meet_in_one_row(case: PerEntities, build: Callable[[Per], IR]) -> None:
+    problems = list(ir_per_problems(build(case.per), ONTOLOGY))
+    assert len(problems) == int(case.rejected), problems
