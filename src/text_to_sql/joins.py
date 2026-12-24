@@ -26,7 +26,7 @@ from text_to_sql.ontology import Ontology, rule_parameters
 
 ADDITIVE = frozenset({"SUM", "COUNT"})
 VALID_ORDER = SegmentFilter(kind="segment", rule="valid_order")
-RELEASABLE_GRAINS = {"order", "order_item"}
+RELEASABLE_GRAINS = {"order", "order_item", "payment"}
 POSITIVE_OPS = {Op.NE: Op.EQ, Op.NOT_IN: Op.IN}
 
 
@@ -117,7 +117,7 @@ def value_fan_outs(value: DimensionRef, per: str, ontology: Ontology) -> list[st
 def releases_orders(metric: str, ontology: Ontology) -> bool:
     """배송 완료 조건을 풀 수 있는 지표인지 본다.
 
-    주문이나 상품 항목을 한 행으로 세고 기본 조건이 배송 완료뿐인 지표만 푼다. 고객별로 미리 계산한 값과 배송
+    주문이나 상품 항목, 결제를 한 행으로 세고 기본 조건이 배송 완료뿐인 지표만 푼다. 고객별로 미리 계산한 값과 배송
     기록을 쓰는 지표는 배송 완료 주문으로만 정의된다. 비율은 분자와 분모를 모두 풀 수 있어야 한다.
     """
     items = [ontology.metrics[base] for base in base_metrics(metric, ontology)]

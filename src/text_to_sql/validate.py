@@ -33,7 +33,6 @@ type Reference = tuple[str, str]
 
 BLANK_IN_TOTALS = (RunningTotal, MovingAverage, Change)
 ORDER_STATUS, DELIVERED = "order_status", "delivered"
-DELIVERED_ONLY = "customer"
 SUMMABLE = {"SUM", "COUNT", "COUNT_DISTINCT"}
 
 
@@ -139,9 +138,6 @@ def ir_order_problems(ir: IR, ontology: Ontology) -> Iterator[str]:
 
     def problems(metric: str, scope: Counted, dimensions: list[Dimension], filters: list[Filter]) -> Iterator[str]:
         if scope.orders == "all":
-            if isinstance(scope, (EntityDimension, MetricFilter)) and scope.per == DELIVERED_ONLY:
-                yield f"{metric}: per customer는 배송 완료 주문이 있는 고객만 담아 orders에 all을 쓰지 못한다"
-                return
             if isinstance(scope, ValueAggregate):
                 releasable = scope.per in RELEASABLE_GRAINS
             else:
