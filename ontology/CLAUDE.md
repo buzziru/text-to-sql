@@ -15,14 +15,14 @@
 | `relationships/` | 개념 사이 관계. 파일 하나에 관계 하나 | `null_label`은 이어진 행이 없을 때 그 너머의 값을 부르는 이름이다. `mapping`과 `type`은 아래에 적는다 |
 | `metrics/` | 지표 | 아래에 적는다 |
 | `dimensions/` | 차원(IR의 `dimensions`가 가리키는 값). `<개념 id>/<차원 id>.yaml`에 두며, 개념은 `source.concept`이고 `source.rule`이면 그 규칙의 `scope.concept`다 | 규칙의 판정을 값으로 쓰는 차원은 `source.rule`을 쓴다. `time_grains`는 그 시간 차원으로 결과를 나누거나 필터를 걸 때 쓸 수 있는 단위다. `labels`는 참·거짓을 결과에 보일 말이다. 나머지는 아래에 적는다 |
-| `business_rules/` | 업무 규칙 | `applies_when.rule`은 이 규칙을 적용하기 전에 걸러 둘 규칙이다. `unknown_when`은 판정이 NULL이 되는 경우이고, NULL이 나오는 규칙에만 적는다 |
+| `business_rules/` | 업무 규칙 | `applies_when.rule`은 이 규칙을 적용하기 전에 걸러 둘 규칙이다. 따라가다 자기 자신으로 돌아오면 안 된다. `unknown_when`은 판정이 NULL이 되는 경우이고, NULL이 나오는 규칙에만 적는다 |
 | `constraints/` | 데이터 품질 제약 | `conditions`의 `when`은 조건을 적용할 행을 고른다. `severity`와 `check`는 아래에 적는다 |
 | `domain_knowledges/` | 도메인 사실(브라질 CEP 등) | |
 | `glossary.yaml` | 여러 뜻으로 읽혀 별칭에 넣지 않고 되물을 말. 선택지의 `metric`과 `rule`은 그 뜻에 해당하는 지표와 업무 규칙이고, 둘 다 없으면 온톨로지에 두지 않은 뜻이다 | |
 | `excluded_columns.yaml` | 차원과 지표로 쓰지 않기로 한 silver와 gold의 컬럼과 그 이유. 테이블을 통째로 빼면 테이블 이름만 적는다. 차원, 지표, 규칙, 관계, 식별자가 쓰는 컬럼과, 이름이 같은 silver 컬럼을 옮긴 gold 컬럼은 적지 않는다. 어디에도 들지 않는 컬럼이 있으면 테스트가 실패한다 | |
 | `ontology.yaml` | 분석에 쓰는 날짜(`reference_dates`)와 질문이 값을 정하는 파라미터(`parameters`). 다른 파일의 설명에는 날짜 대신 이 `id`를 적는다 | |
 
-관계의 `mapping`은 두 형태다. 직접 조인은 `mapping.source`와 `mapping.target`에 테이블과 컬럼을 적는다. 다른 관계를 거치는 관계는 `mapping.via`에 관계 `id` 목록을 적는다. `via` 관계는 사람과 LLM이 개념 사이의 뜻을 읽는 설명이고 조인에는 쓰지 않는다. 조인은 직접 관계만 따라가므로 `via` 관계를 더하거나 지워도 SQL은 같다. `type`에는 거치는 관계들을 이은 결과를 적는다.
+관계의 `mapping`은 두 형태다. 직접 조인은 `mapping.source`와 `mapping.target`에 테이블과 컬럼을 적는다. 모든 개념은 직접 관계로 이어지고, 두 개념을 잇는 직접 관계의 경로는 하나여야 한다. 다른 관계를 거치는 관계는 `mapping.via`에 관계 `id` 목록을 적는다. `via` 관계는 사람과 LLM이 개념 사이의 뜻을 읽는 설명이고 조인에는 쓰지 않는다. 조인은 직접 관계만 따라가므로 `via` 관계를 더하거나 지워도 SQL은 같다. `type`에는 거치는 관계들을 이은 결과를 적는다.
 
 `constraints/`는 데이터 품질을 관리하는 용도다. 검증기와 컴파일러는 읽지 않으며, 위반이 있어도 질의를 막거나 행을 거르지 않는다. `severity`는 둘이다.
 
