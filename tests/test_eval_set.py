@@ -15,7 +15,7 @@ from test_ontology import METRICS, metric_sql
 from text_to_sql.config import DB_PATH
 from text_to_sql.ir import IR, DimensionRef, MetricRef, Op, Share
 from text_to_sql.ir_forms import ir_forms
-from text_to_sql.ontology import load_ontology
+from text_to_sql.ontology import BaseMetric, load_ontology
 from text_to_sql.validate import (
     ir_calc_problems,
     ir_order_problems,
@@ -43,10 +43,11 @@ SETS = {
 }
 ROWS = [row for rows in SETS.values() for row in rows]
 PAIRS = [Pair(row["id"], i, ir, row["sql"][i]) for row in ROWS for i, ir in enumerate(row["ir"])]
-ADDITIVE = {"SUM", "COUNT"}
 
 
 def source_tables(node: object) -> set[str]:
+    if isinstance(node, BaseModel):
+        node = dict(node)
     if isinstance(node, dict):
         found = {node["table"]} if isinstance(node.get("table"), str) else set()
         return found.union(*(source_tables(v) for v in node.values()))
@@ -199,11 +200,11 @@ def test_partitions_add_up_to_total(pair: Pair, con: duckdb.DuckDBPyConnection) 
             continue
         item = METRICS.get(metric.id)
         changed = metric.calc or metric.filters or metric.split_by or metric.each
-        if changed or item is None or item["aggregation"] not in ADDITIVE | {"COUNT_DISTINCT"}:
+        if changed or not isinstance(item, BaseMetric) or not item.aggregation.adds_up:
             continue
         total = float(con.sql(metric_sql(item, metric.params)).fetchall()[0][0])
         parts = sum(float(row[i]) for row in rows if row[i] is not None)
-        if item["aggregation"] in ADDITIVE:
+        if item.aggregation.counts_every_row:
             assert math.isclose(parts, total, rel_tol=1e-9), metric.id
         else:
             assert parts >= total, metric.id

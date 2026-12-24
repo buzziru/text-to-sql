@@ -19,9 +19,9 @@ from text_to_sql.ir import (
     SegmentFilter,
     TimeRangeFilter,
 )
-from text_to_sql.joins import VALID_ORDER, Join, JoinPlan, Rejection, base_metrics, plan_joins
-from text_to_sql.ontology import load_ontology
-from text_to_sql.values import Params
+from text_to_sql.joins import VALID_ORDER, Join, JoinPlan, Rejection, plan_joins
+from text_to_sql.ontology import BaseMetric, DirectMapping, load_ontology
+from text_to_sql.values import Aggregation, Params
 
 ONTOLOGY = load_ontology()
 ITEM = "order_contains_order_item"
@@ -70,8 +70,8 @@ def test_additive_metric_is_rejected_on_fan_out(case: FanOut) -> None:
 
 
 def test_count_is_rejected_like_sum() -> None:
-    metrics = {"payment_count": ONTOLOGY.metrics["payment_amount"] | {"aggregation": "COUNT"}}
-    ontology = type(ONTOLOGY)(**vars(ONTOLOGY) | {"metrics": metrics})
+    counted = ONTOLOGY.metrics["payment_amount"].model_copy(update={"aggregation": Aggregation.COUNT})
+    ontology = replace(ONTOLOGY, metrics={"payment_count": counted})
     assert isinstance(plan_joins("payment_count", dims("product_category"), [], ontology), Rejection)
 
 
@@ -306,12 +306,24 @@ def test_time_range_filter_reaches_dimension_source() -> None:
     assert "gold.dim_customers" in {join.right.table for join in result.joins}
 
 
+class SameName(NamedTuple):
+    per: str
+    copied: str
+
+
+@pytest.mark.parametrize("case", [SameName("product", "customer_state"), SameName("order", "product_category")])
+def test_dimension_named_like_per_concept_does_not_hide_fan_out(case: SameName) -> None:
+    same_name = ONTOLOGY.dimensions[case.copied].model_copy(update={"id": case.per})
+    ontology = replace(ONTOLOGY, dimensions={**ONTOLOGY.dimensions, case.per: same_name})
+    assert isinstance(plan_joins("payment_amount", dims(case.per), [], ontology, case.per), Rejection)
+
+
 def test_base_metrics_splits_ratio() -> None:
-    assert base_metrics("average_order_value", ONTOLOGY) == ["product_amount", "order_count"]
-    assert base_metrics("order_count", ONTOLOGY) == ["order_count"]
+    assert [m.id for m in ONTOLOGY.base_metrics("average_order_value")] == ["product_amount", "order_count"]
+    assert [m.id for m in ONTOLOGY.base_metrics("order_count")] == ["order_count"]
 
 
-@pytest.mark.parametrize("metric", [m for m, item in ONTOLOGY.metrics.items() if item["aggregation"] != "RATIO"])
+@pytest.mark.parametrize("metric", [m for m, item in ONTOLOGY.metrics.items() if isinstance(item, BaseMetric)])
 def test_every_join_starts_from_a_joined_table(metric: str) -> None:
     for dimension in ONTOLOGY.dimensions:
         result = plan_joins(metric, dims(dimension), [], ONTOLOGY, params=PARAMS)
@@ -324,11 +336,11 @@ def test_every_join_starts_from_a_joined_table(metric: str) -> None:
 
 
 def test_via_relationships_do_not_change_any_plan() -> None:
-    direct = {k: r for k, r in ONTOLOGY.relationships.items() if "via" not in r["mapping"]}
+    direct = {k: r for k, r in ONTOLOGY.relationships.items() if isinstance(r.mapping, DirectMapping)}
     assert direct.keys() < ONTOLOGY.relationships.keys()
     ontology = replace(ONTOLOGY, relationships=direct)
     for metric, item in ONTOLOGY.metrics.items():
-        if item["aggregation"] == "RATIO":
+        if not isinstance(item, BaseMetric):
             continue
         for dimension in ONTOLOGY.dimensions:
             refs = dims(dimension)

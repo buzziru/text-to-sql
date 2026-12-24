@@ -7,7 +7,7 @@ from dataclasses import replace
 import pytest
 
 from text_to_sql.database import conn_db
-from text_to_sql.ontology import Ontology, load_ontology
+from text_to_sql.ontology import AttributeRef, BaseMetric, DirectMapping, ExcludedColumns, Ontology, load_ontology
 
 type Column = tuple[str, str]
 
@@ -23,44 +23,40 @@ def columns() -> set[Column]:
         ).fetchall())
 
 
-def names(value: str | list[str]) -> list[str]:
-    return value if isinstance(value, list) else [value]
-
-
 def attribute_column(ontology: Ontology, concept: str, attribute: str) -> Column:
-    source = next(a["source"] for a in ontology.concepts[concept]["attributes"] if a["id"] == attribute)
-    return source["table"], source["column"]
+    source = ontology.concepts[concept].attribute(attribute).source
+    return source.table, source.column
 
 
 def answering_columns(ontology: Ontology, columns: set[Column]) -> set[Column]:
     used = {
-        attribute_column(ontology, item["source"]["concept"], item["source"]["attribute"])
-        for item in ontology.dimensions.values() if "concept" in item["source"]
+        attribute_column(ontology, item.source.concept, item.source.attribute)
+        for item in ontology.dimensions.values() if isinstance(item.source, AttributeRef)
     }
     for item in ontology.metrics.values():
-        if "source" in item:
-            used |= {(item["source"]["table"], column) for column in names(item["source"]["column"])}
+        if isinstance(item, BaseMetric):
+            used |= {(item.source.table, column) for column in item.source.columns}
     for rule in ontology.rules.values():
-        words = set(re.findall(r"\w+", rule["condition"]))
-        used |= {(table, column) for table, column in columns if table == rule["scope"]["table"] and column in words}
+        words = set(re.findall(r"\w+", rule.condition))
+        used |= {(table, column) for table, column in columns if table == rule.scope.table and column in words}
     return used
 
 
 def key_columns(ontology: Ontology) -> set[Column]:
     keys = {
         attribute_column(ontology, id_, attribute)
-        for id_, concept in ontology.concepts.items() for attribute in names(concept["identity"]["attribute"])
+        for id_, concept in ontology.concepts.items() for attribute in concept.identity.attribute
     }
     for relationship in ontology.relationships.values():
-        if "via" not in relationship["mapping"]:
-            keys |= {(end["table"], end["column"]) for end in relationship["mapping"].values()}
+        if isinstance(mapping := relationship.mapping, DirectMapping):
+            keys |= {(end.table, end.column) for end in (mapping.source, mapping.target)}
     return keys
 
 
 def classification_problems(ontology: Ontology, columns: set[Column]) -> Iterator[str]:
     excluded: set[Column] = set()
     for item in ontology.excluded_columns.values():
-        for entry in item["columns"]:
+        for entry in item.columns:
             found = {(table, column) for table, column in columns if entry in (table, f"{table}.{column}")}
             if not found:
                 yield f"없는 컬럼: {entry}"
@@ -79,7 +75,7 @@ def test_every_column_is_used_or_excluded(columns: set[Column]) -> None:
 
 
 def with_excluded(*entries: str) -> Ontology:
-    extra = {"extra": {"id": "extra", "reason": "시험", "columns": list(entries)}}
+    extra = {"extra": ExcludedColumns(id="extra", reason="시험", columns=list(entries))}
     return replace(ONTOLOGY, excluded_columns=ONTOLOGY.excluded_columns | extra)
 
 

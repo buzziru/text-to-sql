@@ -24,3 +24,25 @@ class Grain(StrEnum):
     DAY_OF_WEEK = "day_of_week"
     MONTH_OF_YEAR = "month_of_year"
     HOUR = "hour"
+
+
+class Aggregation(StrEnum):
+    """여러 행의 값을 하나로 모으는 방식."""
+
+    SUM = "SUM"
+    COUNT = "COUNT"
+    COUNT_DISTINCT = "COUNT_DISTINCT"
+    AVG = "AVG"
+    MEDIAN = "MEDIAN"
+    MIN = "MIN"
+    MAX = "MAX"
+
+    @property
+    def counts_every_row(self) -> bool:
+        """복제된 행을 그대로 더하므로 fan-out 되는 차원으로 나누지 못한다."""
+        return self in (Aggregation.SUM, Aggregation.COUNT)
+
+    @property
+    def adds_up(self) -> bool:
+        """결과 행의 값을 더해 합계 행을 만들 수 있다."""
+        return self in (Aggregation.SUM, Aggregation.COUNT, Aggregation.COUNT_DISTINCT)

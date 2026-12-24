@@ -6,7 +6,6 @@ fan-out은 지표의 한 행이 조인 상대의 여러 행과 짝지어져 복�
 
 from collections.abc import Iterable
 from dataclasses import dataclass
-from typing import Any
 
 from text_to_sql.ir import (
     Dimension,
@@ -23,10 +22,9 @@ from text_to_sql.ir import (
     ValueAggregate,
     per_concepts,
 )
-from text_to_sql.ontology import Ontology, rule_parameters
-from text_to_sql.values import Params
+from text_to_sql.ontology import Ontology, RuleRef, Step
+from text_to_sql.values import Aggregation, Params
 
-_ADDITIVE = frozenset({"SUM", "COUNT"})
 VALID_ORDER = SegmentFilter(kind="segment", rule="valid_order")
 _POSITIVE_OPS = {Op.NE: Op.EQ, Op.NOT_IN: Op.IN}
 
@@ -88,31 +86,20 @@ class Rejection:
 
 
 @dataclass(frozen=True)
-class _Step:
-    relationship: str
-    source: str
-    source_end: dict
-    target: str
-    target_end: dict
-    fans_out: bool
+class _Aggregate:
+    """지표나 차원값의 집계에서 조인을 정하는 데 쓰는 것."""
 
-
-def base_metrics(metric: str, ontology: Ontology) -> list[str]:
-    """비율 지표는 분자와 분모로 풀고, 나머지는 그대로 둔다."""
-    item = ontology.metrics[metric]
-    if item["aggregation"] != "RATIO":
-        return [metric]
-    return [base for part in ("numerator", "denominator") for base in base_metrics(item[part], ontology)]
+    name: str
+    aggregation: Aggregation
+    base: Node
+    key: tuple[str, ...]
+    default_rules: list[str]
 
 
 def value_fan_outs(value: DimensionRef, per: str, ontology: Ontology) -> list[str]:
     """개체 하나에 값이 여럿 짝지어지는 관계의 id를 모은다. 비어 있으면 개체마다 값이 하나로 정해진다."""
-    return list(dict.fromkeys(
-        step.relationship
-        for node in _dimension_nodes(value, ontology)
-        for step in _path(per, node.concept, ontology)
-        if step.fans_out
-    ))
+    nodes = _dimension_nodes(value, ontology)
+    return list(dict.fromkeys(id_ for node in nodes for id_ in ontology.graph.fan_outs(per, node.concept)))
 
 
 def meet_in_one_row(concepts: list[str], ontology: Ontology) -> bool:
@@ -121,15 +108,18 @@ def meet_in_one_row(concepts: list[str], ontology: Ontology) -> bool:
     주문과 상품은 상품 항목 한 행에서 정해진다. 상품과 결제는 둘을 함께 정하는 개념이 없다.
     """
     return any(
-        not any(step.fans_out for concept in concepts for step in _path(row, concept, ontology))
+        not any(ontology.graph.fan_outs(row, concept) for concept in concepts)
         for row in ontology.concepts
     )
 
 
 def in_one_order(concept: str, ontology: Ontology) -> bool:
     """개체 하나가 주문 하나에 속하는 개념인지 관계의 `type`으로 본다."""
-    (order,) = _filter_nodes(VALID_ORDER, ontology)
-    return not any(step.fans_out for step in _path(concept, order.concept, ontology))
+    return not ontology.graph.fan_outs(concept, _order_concept(ontology))
+
+
+def _order_concept(ontology: Ontology) -> str:
+    return ontology.rules[VALID_ORDER.rule].scope.concept
 
 
 def releases_orders(metric: str, ontology: Ontology) -> bool:
@@ -138,22 +128,30 @@ def releases_orders(metric: str, ontology: Ontology) -> bool:
     주문 하나에 속하는 것을 한 행으로 세고 기본 조건이 배송 완료뿐인 지표만 푼다. 고객별로 미리 계산한 값과 배송
     기록을 쓰는 지표는 배송 완료 주문으로만 정의된다. 비율은 분자와 분모를 모두 풀 수 있어야 한다.
     """
-    items = [ontology.metrics[base] for base in base_metrics(metric, ontology)]
     return all(
-        in_one_order(item["grain"]["concept"], ontology)
-        and [entry["rule"] for entry in item["default_filters"]] == [VALID_ORDER.rule]
-        for item in items
+        in_one_order(item.grain.concept, ontology) and [ref.rule for ref in item.default_filters] == [VALID_ORDER.rule]
+        for item in ontology.base_metrics(metric)
     )
 
 
-def _value_item(value: ValueAggregate, ontology: Ontology) -> dict[str, Any]:
-    """차원값의 집계를 지표 정의와 같은 꼴로 만든다. 개체가 주문 하나에 속하면 배송 완료 주문만 세는 것이 기본이다."""
-    return {
-        "aggregation": value.aggregate.upper(),
-        "grain": {"concept": value.per, "attribute": ontology.concepts[value.per]["identity"]["attribute"]},
-        "source": {"table": _identity_node(value.per, ontology).table},
-        "default_filters": [{"rule": VALID_ORDER.rule}] if in_one_order(value.per, ontology) else [],
-    }
+def _aggregate(metric: str | ValueAggregate, ontology: Ontology) -> _Aggregate:
+    """개체가 주문 하나에 속하면 차원값의 집계도 배송 완료 주문만 세는 것이 기본이다."""
+    if isinstance(metric, ValueAggregate):
+        return _Aggregate(
+            name=metric.ref,
+            aggregation=Aggregation(metric.aggregate.upper()),
+            base=_identity_node(metric.per, ontology),
+            key=ontology.concepts[metric.per].identity_columns,
+            default_rules=[VALID_ORDER.rule] if in_one_order(metric.per, ontology) else [],
+        )
+    (item,) = ontology.base_metrics(metric)
+    return _Aggregate(
+        name=metric,
+        aggregation=item.aggregation,
+        base=Node(item.grain.concept, item.source.table),
+        key=item.grain.attribute,
+        default_rules=[ref.rule for ref in item.default_filters],
+    )
 
 
 def plan_joins(
@@ -173,24 +171,21 @@ def plan_joins(
     `orders`가 `all`이면 `default_filters`에서 배송 완료 조건을 뺀다. `releases_orders`인 지표에만 쓴다.
     차원값의 집계에 적힌 `filters`와 `orders`는 읽지 않으므로 지표처럼 인자로 넘긴다.
     """
-    item = _value_item(metric, ontology) if isinstance(metric, ValueAggregate) else ontology.metrics[metric]
-    grain = item["grain"]["concept"]
-    grouped = {ref.ref: _dimension_nodes(ref, ontology) for ref in dimensions}
+    item = _aggregate(metric, ontology)
+    grouped = [(ref.ref, _dimension_nodes(ref, ontology)) for ref in dimensions]
     if per is not None:
-        grouped.update({concept: [_identity_node(concept, ontology)] for concept in per_concepts(per)})
+        grouped += [(concept, [_identity_node(concept, ontology)]) for concept in per_concepts(per)]
 
-    fan_outs = {
-        name: tuple(dict.fromkeys(
-            step.relationship for node in nodes for step in _path(grain, node.concept, ontology) if step.fans_out
-        ))
-        for name, nodes in grouped.items()
-    }
-    fan_outs = {name: relationships for name, relationships in fan_outs.items() if relationships}
-    if fan_outs and item["aggregation"] in _ADDITIVE:
-        return Rejection(metric if isinstance(metric, str) else metric.ref, fan_outs)
+    fan_outs: dict[str, tuple[str, ...]] = {}
+    for name, nodes in grouped:
+        crossed = [id_ for node in nodes for id_ in ontology.graph.fan_outs(item.base.concept, node.concept)]
+        if crossed:
+            fan_outs[name] = tuple(dict.fromkeys([*fan_outs.get(name, ()), *crossed]))
+    if fan_outs and item.aggregation.counts_every_row:
+        return Rejection(item.name, fan_outs)
 
-    outer = _Joins(Node(grain, item["source"]["table"]), ontology)
-    for nodes in grouped.values():
+    outer = _Joins(item.base, ontology)
+    for _, nodes in grouped:
         for node in nodes:
             outer.reach(node)
 
@@ -201,13 +196,12 @@ def plan_joins(
     values = params or {}
     defaults = [
         SegmentFilter(
-            kind="segment", rule=rule, params={name: values[name] for name in rule_parameters(rule, ontology)}
+            kind="segment", rule=rule, params={name: values[name] for name in ontology.rule_parameters(rule)}
         )
-        for rule in (entry["rule"] for entry in item["default_filters"])
+        for rule in item.default_rules
         if orders == "delivered" or rule != VALID_ORDER.rule
     ]
-    (order,) = _filter_nodes(VALID_ORDER, ontology)
-    to_orders = frozenset(step.relationship for step in _path(grain, order.concept, ontology) if step.fans_out)
+    to_orders = frozenset(ontology.graph.fan_outs(item.base.concept, _order_concept(ontology)))
     row_filters, exists_filters = _place_filters([*defaults, *filters], outer, to_orders, ontology)
 
     return JoinPlan(
@@ -215,7 +209,7 @@ def plan_joins(
         joins=outer.joins,
         row_filters=row_filters,
         exists_filters=exists_filters,
-        distinct_key=_as_tuple(item["grain"]["attribute"]) if fan_outs else None,
+        distinct_key=item.key if fan_outs else None,
     )
 
 
@@ -224,7 +218,7 @@ def _place_filters(
 ) -> tuple[list[Filter], list[ExistsFilter]]:
     """`scope`의 행에 바로 걸 필터와, 다음 fan-out 관계마다 묶어 `EXISTS`로 걸 필터로 나눈다."""
     row_filters: list[Filter] = []
-    groups: dict[str, tuple[_Step, list[Filter]]] = {}
+    groups: dict[str, tuple[Step, list[Filter]]] = {}
     for condition in conditions:
         steps = {}
         for node in _filter_nodes(condition, ontology):
@@ -248,8 +242,8 @@ def _place_filters(
         positives = [positive for condition in grouped if (positive := _without_negation(condition)) is not None]
         negated = len(positives) == len(grouped)
         for conditions_on_row in [[positive] for positive in positives] if negated else [grouped]:
-            inner = _Joins(scope.reach(Node(step.source, step.source_end["table"])), ontology)
-            inner.reach(Node(step.target, step.target_end["table"]))
+            inner = _Joins(scope.reach(Node(step.source, step.source_end.table)), ontology)
+            inner.reach(Node(step.target, step.target_end.table))
             filters, nested = _place_filters(conditions_on_row, inner, to_orders, ontology)
             exists_filters.append(ExistsFilter(inner.joins, filters, nested, negated))
     return row_filters, exists_filters
@@ -264,26 +258,26 @@ class _Joins:
         self._ontology = ontology
         self._nodes = {base}
 
-    def next_fan_out(self, concept: str) -> _Step | None:
+    def next_fan_out(self, concept: str) -> Step | None:
         """아직 조인하지 않은 구간에서 처음 만나는 fan-out 관계."""
         joined = {join.relationship for join in self.joins}
-        steps = _path(self.base.concept, concept, self._ontology)
+        steps = self._ontology.graph.path(self.base.concept, concept)
         return next((step for step in steps if step.fans_out and step.relationship not in joined), None)
 
     def reach(self, node: Node) -> Node:
-        for step in _path(self.base.concept, node.concept, self._ontology):
+        for step in self._ontology.graph.path(self.base.concept, node.concept):
             if not any(join.relationship == step.relationship for join in self.joins):
-                left = self._same_concept(Node(step.source, step.source_end["table"]))
-                right = Node(step.target, step.target_end["table"])
+                left = self._same_concept(Node(step.source, step.source_end.table))
+                right = Node(step.target, step.target_end.table)
                 self._add(Join(
-                    left, (step.source_end["column"],), right, (step.target_end["column"],), step.relationship
+                    left, (step.source_end.column,), right, (step.target_end.column,), step.relationship
                 ))
         return self._same_concept(node)
 
     def _same_concept(self, node: Node) -> Node:
         if node not in self._nodes:
             left = next(joined for joined in self._order() if joined.concept == node.concept)
-            key = _identity_columns(node.concept, self._ontology)
+            key = self._ontology.concepts[node.concept].identity_columns
             self._add(Join(left, key, node, key))
         return node
 
@@ -295,37 +289,19 @@ class _Joins:
         self._nodes.add(join.right)
 
 
-def _as_tuple(value: str | list[str]) -> tuple[str, ...]:
-    return (value,) if isinstance(value, str) else tuple(value)
-
-
-def _attribute_source(concept: str, attribute: str, ontology: Ontology) -> dict:
-    return next(a["source"] for a in ontology.concepts[concept]["attributes"] if a["id"] == attribute)
-
-
-def _identity_columns(concept: str, ontology: Ontology) -> tuple[str, ...]:
-    identity = _as_tuple(ontology.concepts[concept]["identity"]["attribute"])
-    return tuple(_attribute_source(concept, attribute, ontology)["column"] for attribute in identity)
-
-
 def _identity_node(concept: str, ontology: Ontology) -> Node:
-    first = _as_tuple(ontology.concepts[concept]["identity"]["attribute"])[0]
-    return Node(concept, _attribute_source(concept, first, ontology)["table"])
+    return Node(concept, ontology.concepts[concept].identity_table)
 
 
 def _rule_nodes(rule: str, ontology: Ontology) -> list[Node]:
-    item = ontology.rules[rule]
-    node = Node(item["scope"]["concept"], item["scope"]["table"])
-    if "applies_when" not in item:
-        return [node]
-    return [node, *_rule_nodes(item["applies_when"]["rule"], ontology)]
+    return [Node(item.scope.concept, item.scope.table) for item in ontology.rule_chain(rule)]
 
 
 def _source_nodes(dimension: str, ontology: Ontology) -> list[Node]:
-    source = ontology.dimensions[dimension]["source"]
-    if "rule" in source:
-        return _rule_nodes(source["rule"], ontology)
-    return [Node(source["concept"], _attribute_source(source["concept"], source["attribute"], ontology)["table"])]
+    source = ontology.dimensions[dimension].source
+    if isinstance(source, RuleRef):
+        return _rule_nodes(source.rule, ontology)
+    return [Node(source.concept, ontology.concepts[source.concept].attribute(source.attribute).source.table)]
 
 
 def _dimension_nodes(ref: Dimension, ontology: Ontology) -> list[Node]:
@@ -354,33 +330,3 @@ def _filter_nodes(condition: Filter, ontology: Ontology) -> list[Node]:
             return _rule_nodes(condition.rule, ontology)
         case MetricFilter():
             return [_identity_node(concept, ontology) for concept in per_concepts(condition.per)]
-
-
-def _steps_from(concept: str, ontology: Ontology) -> list[_Step]:
-    steps = []
-    for item in ontology.relationships.values():
-        mapping = item["mapping"]
-        if "via" in mapping:
-            continue
-        if item["source"] == concept:
-            steps.append(_Step(
-                item["id"], concept, mapping["source"], item["target"], mapping["target"],
-                item["type"] == "one_to_many",
-            ))
-        if item["target"] == concept:
-            steps.append(_Step(
-                item["id"], concept, mapping["target"], item["source"], mapping["source"],
-                item["type"] == "many_to_one",
-            ))
-    return steps
-
-
-def _path(start: str, end: str, ontology: Ontology) -> list[_Step]:
-    paths = {start: []}
-    queue = [start]
-    for concept in queue:
-        for step in _steps_from(concept, ontology):
-            if step.target not in paths:
-                paths[step.target] = [*paths[concept], step]
-                queue.append(step.target)
-    return paths[end]

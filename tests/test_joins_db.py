@@ -24,7 +24,7 @@ from text_to_sql.ir import (
     per_concepts,
 )
 from text_to_sql.joins import VALID_ORDER, ExistsFilter, JoinPlan, Node, Rejection, plan_joins, releases_orders
-from text_to_sql.ontology import Ontology, load_ontology
+from text_to_sql.ontology import AttributeRef, BaseMetric, DirectMapping, Ontology, RatioMetric, RuleRef, load_ontology
 
 type RowCount = Callable[[str], int]
 
@@ -48,7 +48,7 @@ def results[Result: (JoinPlan, Rejection)](
     ontology: Ontology, kind: type[Result], orders: OrderScope = "delivered"
 ) -> Iterator[tuple[str, str, Result]]:
     for metric_id, metric in ontology.metrics.items():
-        if metric["aggregation"] == "RATIO" or (orders == "all" and not releases_orders(metric_id, ontology)):
+        if isinstance(metric, RatioMetric) or (orders == "all" and not releases_orders(metric_id, ontology)):
             continue
         for dimension in ontology.dimensions:
             ref = DimensionRef(id=dimension)
@@ -99,43 +99,44 @@ def test_rejected_relationships_multiply_rows(row_count: RowCount) -> None:
     assert rejected
     for relationship in sorted(rejected):
         item = ONTOLOGY.relationships[relationship]
-        source, target = item["mapping"]["source"], item["mapping"]["target"]
-        one, many = {"one_to_many": (source, target), "many_to_one": (target, source)}[item["type"]]
-        joined = f"{one['table']} o LEFT JOIN {many['table']} m ON o.{one['column']} = m.{many['column']}"
-        assert row_count(joined) > row_count(one["table"]), relationship
+        assert isinstance(item.mapping, DirectMapping)
+        source, target = item.mapping.source, item.mapping.target
+        one, many = {"one_to_many": (source, target), "many_to_one": (target, source)}[item.type]
+        joined = f"{one.table} o LEFT JOIN {many.table} m ON o.{one.column} = m.{many.column}"
+        assert row_count(joined) > row_count(one.table), relationship
 
 
 def test_fan_out_check_finds_wrong_relationship_type(row_count: RowCount) -> None:
     relationship = "order_contains_order_item"
-    wrong = {**ONTOLOGY.relationships[relationship], "type": "one_to_one"}
+    wrong = ONTOLOGY.relationships[relationship].model_copy(update={"type": "one_to_one"})
     ontology = replace(ONTOLOGY, relationships={**ONTOLOGY.relationships, relationship: wrong})
     mismatches = fan_out_mismatches(ontology, row_count)
     assert any(relationship in used for used in mismatches.values())
 
 
 def value_source(dimension: str, ontology: Ontology) -> tuple[Node, str | None]:
-    source = ontology.dimensions[dimension]["source"]
-    if "rule" in source:
-        scope = ontology.rules[source["rule"]]["scope"]
-        return Node(scope["concept"], scope["table"]), None
-    attributes = ontology.concepts[source["concept"]]["attributes"]
-    column = next(a["source"] for a in attributes if a["id"] == source["attribute"])
-    return Node(source["concept"], column["table"]), column["column"]
+    source = ontology.dimensions[dimension].source
+    if isinstance(source, RuleRef):
+        scope = ontology.rules[source.rule].scope
+        return Node(scope.concept, scope.table), None
+    column = ontology.concepts[source.concept].attribute(source.attribute).source
+    return Node(source.concept, column.table), column.column
 
 
 def null_value_probe(dimension: str, plan: JoinPlan, ontology: Ontology) -> str:
     clause, aliases = aliased_from(plan)
     node, column = value_source(dimension, ontology)
     value = f"{aliases[node]}.{column}"
-    if column is None:
-        key = ontology.concepts[node.concept]["identity"]["attribute"]
-        condition = ontology.rules[ontology.dimensions[dimension]["source"]["rule"]]["condition"]
+    source = ontology.dimensions[dimension].source
+    if isinstance(source, RuleRef):
+        (key,) = ontology.concepts[node.concept].identity_columns
+        condition = ontology.rules[source.rule].condition
         verdicts = f"(SELECT {key}, ({condition}) AS verdict FROM {node.table})"
         clause += f" LEFT JOIN {verdicts} r ON r.{key} = {aliases[node]}.{key}"
         value = "r.verdict"
     where = f"{value} IS NULL"
     for join in plan.joins:
-        if join.relationship and "null_label" in ontology.relationships[join.relationship]:
+        if join.relationship and ontology.relationships[join.relationship].null_label is not None:
             where += f" AND {aliases[join.right]}.{join.right_columns[0]} IS NOT NULL"
     if VALID_ORDER in plan.row_filters:
         where += f" AND {condition_sql(VALID_ORDER, aliases, ontology)}"
@@ -148,7 +149,7 @@ def unlabeled_null_dimensions(ontology: Ontology, row_count: RowCount) -> dict[s
         if dimension not in first_metric_with_null and row_count(null_value_probe(dimension, plan, ontology)):
             first_metric_with_null[dimension] = metric
     assert first_metric_with_null
-    return {d: m for d, m in first_metric_with_null.items() if "null_label" not in ontology.dimensions[d]}
+    return {d: m for d, m in first_metric_with_null.items() if ontology.dimensions[d].null_label is None}
 
 
 def test_dimensions_with_null_values_have_null_label(row_count: RowCount) -> None:
@@ -157,28 +158,24 @@ def test_dimensions_with_null_values_have_null_label(row_count: RowCount) -> Non
 
 @pytest.mark.parametrize("dimension", ["product_category", "late_delivery_status"])
 def test_null_label_check_finds_missing_label(row_count: RowCount, dimension: str) -> None:
-    unlabeled = {k: v for k, v in ONTOLOGY.dimensions[dimension].items() if k != "null_label"}
+    unlabeled = ONTOLOGY.dimensions[dimension].model_copy(update={"null_label": None})
     ontology = replace(ONTOLOGY, dimensions={**ONTOLOGY.dimensions, dimension: unlabeled})
     assert unlabeled_null_dimensions(ontology, row_count).keys() == {dimension}
 
 
 def test_null_label_check_finds_missing_relationship_label(row_count: RowCount) -> None:
     relationship = "order_contains_order_item"
-    unlabeled = {k: v for k, v in ONTOLOGY.relationships[relationship].items() if k != "null_label"}
+    unlabeled = ONTOLOGY.relationships[relationship].model_copy(update={"null_label": None})
     ontology = replace(ONTOLOGY, relationships={**ONTOLOGY.relationships, relationship: unlabeled})
     beyond_items = {"order_item", "product", "seller"}
     assert unlabeled_null_dimensions(ontology, row_count).keys() == {
         id_ for id_, item in ONTOLOGY.dimensions.items()
-        if item["source"].get("concept") in beyond_items and "null_label" not in item
+        if isinstance(item.source, AttributeRef) and item.source.concept in beyond_items and item.null_label is None
     }
 
 
 def literal(value: Scalar) -> str:
     return "'" + str(value).replace("'", "''") + "'"
-
-
-def as_columns(attribute: str | list[str]) -> list[str]:
-    return [attribute] if isinstance(attribute, str) else attribute
 
 
 def entity_keys(per: Per, aliases: dict[Node, str], ontology: Ontology) -> str:
@@ -187,7 +184,7 @@ def entity_keys(per: Per, aliases: dict[Node, str], ontology: Ontology) -> str:
     return ", ".join(
         f"{next(alias for node, alias in inner_first if node.concept == concept)}.{column}"
         for concept in per_concepts(per)
-        for column in as_columns(ontology.concepts[concept]["identity"]["attribute"])
+        for column in ontology.concepts[concept].identity_columns
     )
 
 
@@ -198,7 +195,9 @@ def matching_entities(item: MetricFilter, ontology: Ontology) -> str:
     clause, aliases = aliased_from(plan)
     conditions = [condition_sql(inner, aliases, ontology) for inner in plan.row_filters]
     conditions += [exists_sql(exists, aliases, ontology) for exists in plan.exists_filters]
-    counted = ", ".join(f"t0.{column}" for column in as_columns(ontology.metrics[item.metric]["grain"]["attribute"]))
+    metric = ontology.metrics[item.metric]
+    assert isinstance(metric, BaseMetric)
+    counted = ", ".join(f"t0.{column}" for column in metric.grain.attribute)
     keys = entity_keys(item.per, aliases, ontology)
     return (
         f"SELECT {keys} FROM {clause} WHERE {' AND '.join(['TRUE', *conditions])} "
@@ -212,17 +211,17 @@ def condition_sql(item: Filter, aliases: dict[Node, str], ontology: Ontology) ->
     if isinstance(item, SegmentFilter):
         assert not item.negate
         rule = ontology.rules[item.rule]
-        concept, table = rule["scope"]["concept"], rule["scope"]["table"]
-        key = ontology.concepts[concept]["identity"]["attribute"]
+        concept, table = rule.scope.concept, rule.scope.table
+        (key,) = ontology.concepts[concept].identity_columns
         alias = aliases[Node(concept, table)]
-        return f"(SELECT ({resolve(rule['condition'], item.params)}) FROM {table} r WHERE r.{key} = {alias}.{key})"
+        return f"(SELECT ({resolve(rule.condition, item.params)}) FROM {table} r WHERE r.{key} = {alias}.{key})"
     assert isinstance(item, DimensionFilter)
     assert item.op in (Op.EQ, Op.IN)
     assert item.dimension.id is not None
     node, column = value_source(item.dimension.id, ontology)
     assert column is not None
     value = f"{aliases[node]}.{column}"
-    label = ontology.dimensions[item.dimension.id].get("null_label")
+    label = ontology.dimensions[item.dimension.id].null_label
     if label is not None:
         value = f"COALESCE({value}, {literal(label)})"
     assert item.value is not None
@@ -326,7 +325,8 @@ def test_separate_category_negations_equal_not_in(row_count: RowCount) -> None:
 
 
 def test_missing_category_label_splits_all_orders(row_count: RowCount) -> None:
-    label = ONTOLOGY.dimensions["product_category"]["null_label"]
+    label = ONTOLOGY.dimensions["product_category"].null_label
+    assert label is not None
     without_category = f"{DELIVERED_ORDERS} INTERSECT {orders_with_item('category IS NULL')}"
     others = f"{DELIVERED_ORDERS} EXCEPT {orders_with_item('category IS NULL')}"
     mixed = f"{without_category} INTERSECT {orders_with_item('category IS NOT NULL')}"
@@ -374,8 +374,8 @@ def planned_customer_values(plan: JoinPlan, dimension: str, ontology: Ontology) 
     where = ""
     if VALID_ORDER in plan.row_filters:
         rule = ontology.rules[VALID_ORDER.rule]
-        order = aliases[Node(rule["scope"]["concept"], rule["scope"]["table"])]
-        where = f" WHERE {order}.order_id IN (SELECT order_id FROM {rule['scope']['table']} WHERE {rule['condition']})"
+        order = aliases[Node(rule.scope.concept, rule.scope.table)]
+        where = f" WHERE {order}.order_id IN (SELECT order_id FROM {rule.scope.table} WHERE {rule.condition})"
     return f"SELECT t0.customer_unique_id, {aliases[node]}.{column} FROM {clause}{where}"
 
 
