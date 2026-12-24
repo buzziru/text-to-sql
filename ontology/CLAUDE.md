@@ -19,6 +19,7 @@
 | `constraints/` | 데이터 품질 제약 | `conditions`의 `when`은 조건을 적용할 행을 고른다. `severity`와 `check`는 아래에 적는다 |
 | `domain_knowledges/` | 도메인 사실(브라질 CEP 등) | |
 | `glossary.yaml` | 여러 뜻으로 읽혀 별칭에 넣지 않고 되물을 말. `metric`이 없는 선택지는 온톨로지에 지표로 두지 않은 뜻 | |
+| `excluded_columns.yaml` | 차원과 지표로 쓰지 않기로 한 silver와 gold의 컬럼과 그 이유. 테이블을 통째로 빼면 테이블 이름만 적는다. 차원, 지표, 규칙, 관계, 식별자가 쓰는 컬럼과, 이름이 같은 silver 컬럼을 옮긴 gold 컬럼은 적지 않는다. 어디에도 들지 않는 컬럼이 있으면 테스트가 실패한다 | |
 | `ontology.yaml` | 분석에 쓰는 날짜(`reference_dates`)와 질문이 값을 정하는 파라미터(`parameters`). 다른 파일의 설명에는 날짜 대신 이 `id`를 적는다 | |
 
 관계의 `mapping`은 두 형태다. 직접 조인은 `mapping.source`와 `mapping.target`에 테이블과 컬럼을 적는다. 다른 관계를 거치는 관계는 `mapping.via`에 관계 `id` 목록을 적는다. `via` 관계는 사람과 LLM이 개념 사이의 뜻을 읽는 설명이고 조인에는 쓰지 않는다. 조인은 직접 관계만 따라가므로 `via` 관계를 더하거나 지워도 SQL은 같다. `type`에는 거치는 관계들을 이은 결과를 적는다.

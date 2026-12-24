@@ -1,0 +1,47 @@
+excluded_columns:
+  - id: free_text
+    reason: 자유 글이라 결과를 나누거나 거르는 값으로 쓰지 못한다.
+    columns:
+      - silver.order_reviews.review_comment_title
+      - silver.order_reviews.review_comment_message
+
+  - id: product_size
+    reason: 부피를 물으면 세 값을 곱해야 하고, 하나씩으로는 답이 되지 않는다.
+    columns:
+      - silver.products.product_length_cm
+      - silver.products.product_height_cm
+      - silver.products.product_width_cm
+
+  - id: product_text_length
+    reason: 상품 등록 글의 글자 수를 묻는 업무 질문이 없다.
+    columns:
+      - silver.products.product_name_length
+      - silver.products.product_description_length
+
+  - id: zip_code
+    reason: 지역은 주와 도시로 나눈다. 거리는 미리 계산해 두었다.
+    columns:
+      - silver.customers.customer_zip_code_prefix
+      - silver.sellers.seller_zip_code_prefix
+      - silver.geolocation
+      - gold.dim_locations
+
+  - id: cleaning
+    reason: 도시 이름과 카테고리 번역을 고치는 과정에만 쓴다.
+    columns:
+      - silver.city_corrections
+      - silver.product_category_name_translation
+      - silver.product_category_name_translation_corrections
+      - silver.product_category_name_translation_all.source
+
+  - id: quality_flags
+    reason: 데이터 품질을 점검하는 표시다. 금액이 다른 주문은 두 지표의 차이로 묻는다.
+    columns:
+      - silver.v_order_quality
+
+  - id: order_sums
+    reason: 여러 행을 더한 금액이라 지표로 묻는다. 직접 쓰는 분석 SQL을 위해 둔 컬럼이다.
+    columns:
+      - gold.fact_orders.product_amount
+      - gold.fact_orders.freight_amount
+      - gold.fact_orders.order_total_amount

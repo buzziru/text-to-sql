@@ -261,6 +261,14 @@ class TermOption(_Model):
     metric: Text | None = None
 
 
+class ExcludedColumns(_Model):
+    """`columns`에는 `<스키마>.<테이블>.<컬럼>`이나, 테이블을 통째로 뺄 때 `<스키마>.<테이블>`을 적는다."""
+
+    id: Id
+    reason: Text
+    columns: Annotated[list[Text], Field(min_length=1)]
+
+
 class AmbiguousTerm(_Model):
     term: Text
     question: Text
@@ -286,6 +294,7 @@ class Ontology:
     ambiguous_terms: dict[str, dict]
     reference_dates: dict[str, dict]
     parameters: dict[str, dict]
+    excluded_columns: dict[str, dict]
 
 
 @dataclass(frozen=True)
@@ -310,6 +319,7 @@ SECTIONS = {
     "ambiguous_terms": Section("glossary.yaml", AmbiguousTerm, "ambiguous_terms", "term"),
     "reference_dates": Section("ontology.yaml", ReferenceDate, "reference_dates"),
     "parameters": Section("ontology.yaml", Parameter, "parameters"),
+    "excluded_columns": Section("excluded_columns.yaml", ExcludedColumns, "excluded_columns"),
 }
 
 
