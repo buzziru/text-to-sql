@@ -24,11 +24,3 @@ class Grain(StrEnum):
     DAY_OF_WEEK = "day_of_week"
     MONTH_OF_YEAR = "month_of_year"
     HOUR = "hour"
-
-
-class PeriodUnit(StrEnum):
-    DAY = "day"
-    WEEK = "week"
-    MONTH = "month"
-    QUARTER = "quarter"
-    YEAR = "year"

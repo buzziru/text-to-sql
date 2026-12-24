@@ -120,7 +120,7 @@ IR 스키마 초안(`src/text_to_sql/ir.py`)을 만들며 정리한 질문 목�
 | 모든 상태의 주문 | Q75, Q76 | 지표가 배송 완료 주문만 세어 취소나 배송 중인 주문을 볼 수 없다 | 지표를 집계하는 자리의 `orders` |
 | 차원값의 집계 | Q77 | 두 시각 사이의 일수를 평균하려면 기간마다 지표를 새로 만들어야 했다 | `ValueAggregate` |
 
-각 요소의 뜻은 `src/text_to_sql/ir.py`의 docstring에 있다.
+각 요소의 뜻은 `src/text_to_sql/ir.py`와 `src/text_to_sql/values.py`의 docstring에 있다.
 
 ## 3. IR로 적지 않는 질문
 

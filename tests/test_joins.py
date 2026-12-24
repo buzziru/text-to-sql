@@ -14,13 +14,14 @@ from text_to_sql.ir import (
     MetricFilter,
     Op,
     Per,
+    PeriodUnit,
     Scalar,
     SegmentFilter,
     TimeRangeFilter,
 )
 from text_to_sql.joins import VALID_ORDER, Join, JoinPlan, Rejection, base_metrics, plan_joins
 from text_to_sql.ontology import load_ontology
-from text_to_sql.values import Params, PeriodUnit
+from text_to_sql.values import Params
 
 ONTOLOGY = load_ontology()
 ITEM = "order_contains_order_item"

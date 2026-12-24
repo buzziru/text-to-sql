@@ -24,7 +24,7 @@ from typing import Annotated, Literal, Self
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Discriminator, Field, Tag, model_validator
 
-from text_to_sql.values import Grain, Params, PeriodUnit
+from text_to_sql.values import Grain, Params
 
 
 class _Model(BaseModel):
@@ -44,6 +44,14 @@ _COARSER_GRAINS = {
     Grain.QUARTER: frozenset({Grain.YEAR}),
     Grain.YEAR: frozenset[Grain](),
 }
+
+
+class PeriodUnit(StrEnum):
+    DAY = "day"
+    WEEK = "week"
+    MONTH = "month"
+    QUARTER = "quarter"
+    YEAR = "year"
 
 
 _CHANGE_UNITS = {
@@ -302,13 +310,13 @@ MetricFilter.model_rebuild()
 
 type Bound = tuple[float, int]
 
-UNBOUNDED: tuple[Bound, Bound] = ((-math.inf, 0), (math.inf, 0))
+_UNBOUNDED: tuple[Bound, Bound] = ((-math.inf, 0), (math.inf, 0))
 
 
 def _number_range(op: Op, value: Scalar | list[Scalar]) -> tuple[Bound, Bound]:
     """크기 비교를 만족하는 수의 하한과 상한. 둘째 값은 경계를 뺀 하한이면 1, 뺀 상한이면 -1이다."""
     numbers = [v for v in (value if isinstance(value, list) else [value]) if isinstance(v, (int, float))]
-    low, high = UNBOUNDED
+    low, high = _UNBOUNDED
     if not numbers:
         return low, high
     if op in (Op.GT, Op.GTE):
@@ -366,11 +374,11 @@ def _check_conflict(filters: list[Filter]) -> None:
         elif f.op in (Op.NE, Op.NOT_IN):
             excluded.setdefault(key, set()).update(values)
         else:
-            low, high = bounds.get(key, UNBOUNDED)
+            low, high = bounds.get(key, _UNBOUNDED)
             new_low, new_high = _number_range(f.op, f.value)
             bounds[key] = (max(low, new_low), min(high, new_high))
     for key in allowed.keys() | bounds.keys() | null_ops.keys():
-        low, high = bounds.get(key, UNBOUNDED)
+        low, high = bounds.get(key, _UNBOUNDED)
         nulls = null_ops.get(key, set())
         left = allowed.get(key, set()) - excluded.get(key, set())
         if (

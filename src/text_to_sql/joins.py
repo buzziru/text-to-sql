@@ -26,7 +26,7 @@ from text_to_sql.ir import (
 from text_to_sql.ontology import Ontology, rule_parameters
 from text_to_sql.values import Params
 
-ADDITIVE = frozenset({"SUM", "COUNT"})
+_ADDITIVE = frozenset({"SUM", "COUNT"})
 VALID_ORDER = SegmentFilter(kind="segment", rule="valid_order")
 _POSITIVE_OPS = {Op.NE: Op.EQ, Op.NOT_IN: Op.IN}
 
@@ -186,7 +186,7 @@ def plan_joins(
         for name, nodes in grouped.items()
     }
     fan_outs = {name: relationships for name, relationships in fan_outs.items() if relationships}
-    if fan_outs and item["aggregation"] in ADDITIVE:
+    if fan_outs and item["aggregation"] in _ADDITIVE:
         return Rejection(metric if isinstance(metric, str) else metric.ref, fan_outs)
 
     outer = _Joins(Node(grain, item["source"]["table"]), ontology)

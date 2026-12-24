@@ -33,7 +33,7 @@ from text_to_sql.ontology import Ontology, metric_parameters, params_problems, r
 type Reference = tuple[str, str]
 
 _BLANK_IN_TOTALS = (RunningTotal, MovingAverage, Change)
-ORDER_STATUS, DELIVERED = "order_status", "delivered"
+_ORDER_STATUS, _DELIVERED = "order_status", "delivered"
 _SUMMABLE = {"SUM", "COUNT", "COUNT_DISTINCT"}
 
 
@@ -147,7 +147,7 @@ def ir_order_problems(ir: IR, ontology: Ontology) -> Iterator[str]:
                 releasable = releases_orders(metric, ontology)
             if not releasable:
                 yield f"{metric}: 배송 완료 주문으로만 정의된 지표라 orders에 all을 쓰지 못한다"
-        elif any(d.id == ORDER_STATUS for d in dimensions if isinstance(d, DimensionRef)) or any(
+        elif any(d.id == _ORDER_STATUS for d in dimensions if isinstance(d, DimensionRef)) or any(
             map(_looks_beyond_delivered, filters)
         ):
             yield f"{metric}: 배송 완료 주문만 세므로 다른 주문 상태를 보려면 orders를 all로 둔다"
@@ -192,9 +192,9 @@ def ir_per_problems(ir: IR, ontology: Ontology) -> Iterator[str]:
 def _looks_beyond_delivered(item: Filter) -> bool:
     if isinstance(item, SegmentFilter):
         return item.rule == VALID_ORDER.rule and item.negate
-    if not isinstance(item, DimensionFilter) or item.dimension.id != ORDER_STATUS:
+    if not isinstance(item, DimensionFilter) or item.dimension.id != _ORDER_STATUS:
         return False
-    return not (item.op in (Op.EQ, Op.IN) and item.value in (DELIVERED, [DELIVERED]))
+    return not (item.op in (Op.EQ, Op.IN) and item.value in (_DELIVERED, [_DELIVERED]))
 
 
 def ir_calc_problems(ir: IR, ontology: Ontology) -> Iterator[str]:
