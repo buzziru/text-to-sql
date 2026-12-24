@@ -8,6 +8,7 @@ import pytest
 from rule_sql import REFERENCE_DATES, SAMPLE_PARAMS, resolve
 
 from text_to_sql.config import DB_PATH
+from text_to_sql.copies import Copies, gold_copies
 from text_to_sql.ir import (
     DimensionFilter,
     DimensionRef,
@@ -22,7 +23,17 @@ from text_to_sql.ir import (
     ValueAggregate,
     per_concepts,
 )
-from text_to_sql.joins import VALID_ORDER, ExistsFilter, JoinPlan, Node, Rejection, plan_joins, releases_orders
+from text_to_sql.joins import (
+    VALID_ORDER,
+    ExistsFilter,
+    Join,
+    JoinPlan,
+    Node,
+    Rejection,
+    nearest_column,
+    plan_joins,
+    releases_orders,
+)
 from text_to_sql.ontology import AttributeRef, BaseMetric, DirectMapping, Ontology, RatioMetric, RuleRef, load_ontology
 from text_to_sql.values import Op
 
@@ -115,6 +126,59 @@ def test_fan_out_check_finds_wrong_relationship_type(row_count: RowCount) -> Non
     ontology = replace(ONTOLOGY, relationships={**ONTOLOGY.relationships, relationship: wrong})
     mismatches = fan_out_mismatches(ontology, row_count)
     assert any(relationship in used for used in mismatches.values())
+
+
+def every_plan() -> Iterator[JoinPlan]:
+    """지표와 차원값의 집계를 차원 하나로 나눈 계획 모두."""
+    for _, _, plan in chain(results(ONTOLOGY, JoinPlan), results(ONTOLOGY, JoinPlan, "all")):
+        yield plan
+    for of in ONTOLOGY.dimensions:
+        per = ONTOLOGY.dimension_concept(of)
+        value = ValueAggregate(aggregate="max", of=DimensionRef(id=of), per=per, name="value")
+        for dimension in ONTOLOGY.dimensions:
+            plan = plan_joins(value, [DimensionRef(id=dimension)], [], ONTOLOGY)
+            if isinstance(plan, JoinPlan):
+                yield plan
+
+
+def joins_to(node: Node, plan: JoinPlan) -> tuple[Join, ...]:
+    found: list[Join] = []
+    while node != plan.base:
+        found.append(next(join for join in plan.joins if join.right == node))
+        node = found[-1].left
+    return tuple(reversed(found))
+
+
+def differing_columns(copies: Copies) -> set[tuple[str, str, str]]:
+    """조인해서 읽은 값과 `nearest_column`이 고른 컬럼의 값이 다른 행이 있는 (바탕 테이블, 조인한 테이블, 컬럼)."""
+    routes = {(plan.base, joins_to(join.right, plan)) for plan in every_plan() for join in plan.joins}
+    different = set()
+    with duckdb.connect(str(DB_PATH), read_only=True) as con:
+        for base, joins in routes:
+            clause, aliases = aliased_from(JoinPlan(base, list(joins), [], [], None))
+            node = joins[-1].right
+            columns = [row[0] for row in con.execute(f"DESCRIBE {node.table}").fetchall()]
+            nearest = {column: nearest_column(node, column, list(joins), copies) for column in columns}
+            moved = {column: found for column, found in nearest.items() if found[0] != node}
+            if not moved:
+                continue
+            counts = con.execute("SELECT " + ", ".join(
+                f"count(*) FILTER (WHERE {aliases[node]}.{column} IS DISTINCT FROM {aliases[at]}.{name})"
+                for column, (at, name) in moved.items()
+            ) + f" FROM {clause}").fetchall()[0]
+            different |= {(base.table, node.table, column) for column, n in zip(moved, counts, strict=True) if n}
+    return different
+
+
+def test_columns_read_without_joining_have_the_joined_value() -> None:
+    assert differing_columns(gold_copies()) == set()
+
+
+def test_wrong_copy_is_found() -> None:
+    wrong = {("gold.fact_orders", ("silver.customers", "customer_zip_code_prefix")): "customer_city"}
+    assert ("gold.fact_orders", "silver.customers", "customer_zip_code_prefix") in differing_columns(
+        gold_copies() | wrong
+    )
 
 
 def absence_mismatches(ontology: Ontology, row_count: RowCount) -> set[str]:
