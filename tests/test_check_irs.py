@@ -106,6 +106,32 @@ def test_answer_columns_are_matched_with_the_named_ones(case: Matched, con: duck
         assert case.problem in problems[0]
 
 
+class Ordered(NamedTuple):
+    label: str
+    columns: list[str] | None
+    direction: str
+    problem: str | None
+
+
+@pytest.mark.parametrize("case", [
+    Ordered("같은 순서", None, "DESC", None),
+    Ordered("반대 순서", None, "ASC", "결과가 다르다"),
+    Ordered("정렬 기준이 비교할 열에 없음", ["customer_state"], "DESC", "정렬 기준"),
+], ids=lambda case: case.label)
+def test_row_order_is_compared_when_the_ir_sorts(case: Ordered, con: duckdb.DuckDBPyConnection) -> None:
+    sql = (
+        "SELECT customer_state, COUNT(*) FROM gold.fact_orders WHERE order_status = 'delivered'"
+        f" GROUP BY 1 ORDER BY 2 {case.direction}"
+    )
+    ir = {**FITS, "dimensions": [{"id": "customer_state"}], "order_by": [{"by": "order_count", "direction": "desc"}]}
+    problems = result_problems({"id": "A01", "ir": ir, "columns": case.columns}, sql, ONTOLOGY, con)
+    if case.problem is None:
+        assert problems == []
+    else:
+        assert len(problems) == 1
+        assert case.problem in problems[0]
+
+
 def test_every_question_is_judged_once() -> None:
     row = {"id": "A01", "status": "ok", "ir": FITS}
     assert report({"A02"}, [row, row], ONTOLOGY) == ["A02: 판정이 없다", "A01: 질문에 없다", "A01: 판정이 2개다"]

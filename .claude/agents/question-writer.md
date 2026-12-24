@@ -16,5 +16,5 @@ disallowedTools: advisor
 답 메시지에는 질문마다 JSON 한 줄만 쓴다.
 
 ```json
-{"id": "A01", "decision": "<이 답으로 정할 일>", "question": "<질문>", "columns": ["<결과 열. 나누는 값을 앞에, 집계한 값을 뒤에>"], "calc": "<말로 적은 계산 방법과 기준>"}
+{"id": "A01", "question": "<질문>", "columns": ["<결과 열. 나누는 값을 앞에, 집계한 값을 뒤에>"], "calc": "<말로 적은 계산 방법과 기준>"}
 ```
