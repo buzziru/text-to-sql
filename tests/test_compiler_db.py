@@ -9,8 +9,9 @@ import duckdb
 import pytest
 from eval_set import EVAL, PAIRS, ROWS, Pair
 
+from text_to_sql.aggregate import NotCompiledYet, bin_labels
 from text_to_sql.compare import same_result
-from text_to_sql.compiler import Compiled, NotCompiledYet, bin_labels, compile_ir
+from text_to_sql.compiler import Compiled, compile_ir
 from text_to_sql.config import DB_PATH
 from text_to_sql.ir import IR
 from text_to_sql.ontology import load_ontology
@@ -43,7 +44,8 @@ def test_compiled_gold_ir_matches_gold_sql(pair: Pair, con: duckdb.DuckDBPyConne
 COMPILE_ALL = """
 import hashlib, json, sys
 from pathlib import Path
-from text_to_sql.compiler import NotCompiledYet, compile_ir
+from text_to_sql.aggregate import NotCompiledYet
+from text_to_sql.compiler import compile_ir
 from text_to_sql.ir import IR
 from text_to_sql.ontology import load_ontology
 ontology = load_ontology()
