@@ -10,7 +10,10 @@ from typing import Any
 from evaluator_shell import LOOK
 
 READABLE = {
-    "question-reviewer": ("src/text_to_sql/ir.py", "ontology", "docs/question_checks"),
+    "question-reviewer": ("src/text_to_sql/ir.py", "src/text_to_sql/values.py", "ontology", "docs/question_checks"),
+}
+WRITABLE = {
+    "code-reviewer": ("_workspace/findings/code_review",),
 }
 
 
@@ -27,14 +30,15 @@ def read_paths(event: dict[str, Any]) -> list[str]:
 
 
 def refusal(event: dict[str, Any], root: Path) -> str | None:
-    allowed = READABLE.get(event.get("agent_type") or "")
+    writes = event["tool_name"] == "Write"
+    allowed = (WRITABLE if writes else READABLE).get(event.get("agent_type") or "")
     if allowed is None:
         return None
-    for path in read_paths(event):
+    for path in [event["tool_input"]["file_path"]] if writes else read_paths(event):
         target = (root / path).resolve()
         if not any(target.is_relative_to((root / part).resolve()) for part in allowed):
             return (
-                f"이 에이전트가 읽을 수 있는 곳은 {', '.join(allowed)}뿐이다. "
+                f"이 에이전트가 {'쓸' if writes else '읽을'} 수 있는 곳은 {', '.join(allowed)}뿐이다. "
                 "다른 자료가 필요하면 무엇이 왜 필요한지 답에 적는다."
             )
     return None

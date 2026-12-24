@@ -12,8 +12,8 @@ import pytest
 import yaml
 
 from text_to_sql.config import DB_PATH
-from text_to_sql.ir import Params
 from text_to_sql.ontology import load_ontology
+from text_to_sql.values import Params
 
 type Item = dict[str, Any]
 type Columns = dict[tuple[str, str], str]

@@ -128,6 +128,10 @@
           {
             "type": "command",
             "command": "input=$(cat); case \"$input\" in *pr-reviewer*) printf '%s' \"$input\" | uv run --no-sync --project \"$CLAUDE_PROJECT_DIR\" python \"$CLAUDE_PROJECT_DIR/.claude/hooks/test_marks.py\" || exit 2;; esac"
+          },
+          {
+            "type": "command",
+            "command": "input=$(cat); case \"$input\" in *code-reviewer*) printf '%s' \"$input\" | uv run --no-sync --project \"$CLAUDE_PROJECT_DIR\" python \"$CLAUDE_PROJECT_DIR/.claude/hooks/agent_reads.py\" || exit 2;; esac"
           }
         ]
       },

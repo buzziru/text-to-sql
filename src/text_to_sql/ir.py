@@ -24,34 +24,18 @@ from typing import Annotated, Literal, Self
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Discriminator, Field, Tag, model_validator
 
+from text_to_sql.values import Grain, Params
+
 
 class _Model(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
 
-class Grain(StrEnum):
-    """시간 차원을 묶는 단위.
-
-    `day`부터 `year`까지는 그 단위의 시작 시점으로 자른 값이다(2018-03-15 → month: 2018-03-01).
-    `day_of_week`, `month_of_year`, `hour`는 날짜에서 뽑은 번호라서 서로 다른 해의 값이 한
-    묶음이 된다(요일별, 월별 계절성, 시간대별).
-    """
-
-    DAY = "day"
-    WEEK = "week"
-    MONTH = "month"
-    QUARTER = "quarter"
-    YEAR = "year"
-    DAY_OF_WEEK = "day_of_week"
-    MONTH_OF_YEAR = "month_of_year"
-    HOUR = "hour"
-
-
-TRUNCATING_GRAINS = frozenset(
+_TRUNCATING_GRAINS = frozenset(
     {Grain.DAY, Grain.WEEK, Grain.MONTH, Grain.QUARTER, Grain.YEAR}
 )
 
-COARSER_GRAINS = {
+_COARSER_GRAINS = {
     Grain.DAY: frozenset(
         {Grain.WEEK, Grain.MONTH, Grain.QUARTER, Grain.YEAR, Grain.DAY_OF_WEEK, Grain.MONTH_OF_YEAR}
     ),
@@ -70,7 +54,7 @@ class PeriodUnit(StrEnum):
     YEAR = "year"
 
 
-CHANGE_UNITS = {
+_CHANGE_UNITS = {
     Grain.DAY: frozenset(PeriodUnit),
     Grain.WEEK: frozenset({PeriodUnit.WEEK}),
     Grain.MONTH: frozenset({PeriodUnit.MONTH, PeriodUnit.QUARTER, PeriodUnit.YEAR}),
@@ -93,14 +77,13 @@ class Op(StrEnum):
     IS_NOT_NULL = "is_not_null"
 
 
-COMPARISON_OPS = frozenset({Op.EQ, Op.NE, Op.GT, Op.GTE, Op.LT, Op.LTE, Op.BETWEEN})
+_COMPARISON_OPS = frozenset({Op.EQ, Op.NE, Op.GT, Op.GTE, Op.LT, Op.LTE, Op.BETWEEN})
 
 Scalar = str | int | float | bool
-Params = dict[str, Annotated[int, Field(strict=True)]]
 OrderScope = Literal["delivered", "all"]
 
 
-def check_value(op: Op, value: Scalar | list[Scalar] | None) -> None:
+def _check_value(op: Op, value: Scalar | list[Scalar] | None) -> None:
     """연산자마다 값의 개수를 맞춘다. `between`은 양 끝을 포함하고, 두 값은 모두 수이거나 모두 문자열이다."""
     if op in (Op.IS_NULL, Op.IS_NOT_NULL):
         if value is not None:
@@ -120,7 +103,7 @@ def check_value(op: Op, value: Scalar | list[Scalar] | None) -> None:
         raise ValueError(f"{op}의 value는 값 하나다")
 
 
-def check_bins(bins: list[float]) -> None:
+def _check_bins(bins: list[float]) -> None:
     if not bins or any(a >= b for a, b in pairwise(bins)):
         raise ValueError("bins는 비어 있지 않은 오름차순 경계 목록이다")
 
@@ -164,7 +147,7 @@ class DimensionRef(_Model):
         if self.bins is not None:
             if self.grain is not None:
                 raise ValueError("grain과 bins를 함께 쓰지 않는다")
-            check_bins(self.bins)
+            _check_bins(self.bins)
         return self
 
     @property
@@ -187,7 +170,7 @@ class DimensionFilter(_Model):
     def _check(self) -> Self:
         if self.dimension.bins is not None:
             raise ValueError("조건에는 bins를 쓰지 않는다. 범위는 op로 적는다")
-        check_value(self.op, self.value)
+        _check_value(self.op, self.value)
         return self
 
 
@@ -311,10 +294,10 @@ class MetricFilter(Counted):
 
     @model_validator(mode="after")
     def _check(self) -> Self:
-        if self.op not in COMPARISON_OPS:
+        if self.op not in _COMPARISON_OPS:
             raise ValueError("지표 조건에는 비교 연산자와 between만 쓴다")
-        check_value(self.op, self.value)
-        check_conflict(self.filters)
+        _check_value(self.op, self.value)
+        _check_conflict(self.filters)
         return self
 
 
@@ -327,13 +310,13 @@ MetricFilter.model_rebuild()
 
 type Bound = tuple[float, int]
 
-UNBOUNDED: tuple[Bound, Bound] = ((-math.inf, 0), (math.inf, 0))
+_UNBOUNDED: tuple[Bound, Bound] = ((-math.inf, 0), (math.inf, 0))
 
 
-def number_range(op: Op, value: Scalar | list[Scalar]) -> tuple[Bound, Bound]:
+def _number_range(op: Op, value: Scalar | list[Scalar]) -> tuple[Bound, Bound]:
     """크기 비교를 만족하는 수의 하한과 상한. 둘째 값은 경계를 뺀 하한이면 1, 뺀 상한이면 -1이다."""
     numbers = [v for v in (value if isinstance(value, list) else [value]) if isinstance(v, (int, float))]
-    low, high = UNBOUNDED
+    low, high = _UNBOUNDED
     if not numbers:
         return low, high
     if op in (Op.GT, Op.GTE):
@@ -345,7 +328,7 @@ def number_range(op: Op, value: Scalar | list[Scalar]) -> tuple[Bound, Bound]:
     return low, high
 
 
-def filtered_dimensions(filters: list[Filter]) -> set[str]:
+def _filtered_dimensions(filters: list[Filter]) -> set[str]:
     """차원 조건과 시간 범위를 건 차원을 모은다."""
     found: set[str] = set()
     for f in filters:
@@ -356,7 +339,7 @@ def filtered_dimensions(filters: list[Filter]) -> set[str]:
     return found
 
 
-def check_conflict(filters: list[Filter]) -> None:
+def _check_conflict(filters: list[Filter]) -> None:
     """한 차원에 함께 만족할 수 없는 값이나 겹치지 않는 범위를 건 조건을 거절한다.
 
     조건은 한 행이 모두 만족해야 하므로 카테고리가 A이면서 B인 행은 없고, 결과는 늘 비거나 0이다. 한
@@ -391,11 +374,11 @@ def check_conflict(filters: list[Filter]) -> None:
         elif f.op in (Op.NE, Op.NOT_IN):
             excluded.setdefault(key, set()).update(values)
         else:
-            low, high = bounds.get(key, UNBOUNDED)
-            new_low, new_high = number_range(f.op, f.value)
+            low, high = bounds.get(key, _UNBOUNDED)
+            new_low, new_high = _number_range(f.op, f.value)
             bounds[key] = (max(low, new_low), min(high, new_high))
     for key in allowed.keys() | bounds.keys() | null_ops.keys():
-        low, high = bounds.get(key, UNBOUNDED)
+        low, high = bounds.get(key, _UNBOUNDED)
         nulls = null_ops.get(key, set())
         left = allowed.get(key, set()) - excluded.get(key, set())
         if (
@@ -411,18 +394,18 @@ def check_conflict(filters: list[Filter]) -> None:
             )
 
 
-def dimension_contents(dimensions: list[Dimension]) -> list[str]:
+def _dimension_contents(dimensions: list[Dimension]) -> list[str]:
     return [d.model_dump_json(exclude={"name"}) for d in dimensions]
 
 
-def placed_contents(dimensions: list[Dimension]) -> list[tuple[str, str]]:
+def _placed_contents(dimensions: list[Dimension]) -> list[tuple[str, str]]:
     """차원의 내용을 결과에서 놓이는 자리와 짝짓는다."""
-    return list(zip([d.ref for d in dimensions], dimension_contents(dimensions), strict=True))
+    return list(zip([d.ref for d in dimensions], _dimension_contents(dimensions), strict=True))
 
 
-def check_distinct(dimensions: list[Dimension]) -> None:
+def _check_distinct(dimensions: list[Dimension]) -> None:
     """이름만 다른 같은 차원을 거절한다. 두 열이 늘 같은 값이라 서로 다른 행의 짝이 되지 않는다."""
-    contents = dimension_contents(dimensions)
+    contents = _dimension_contents(dimensions)
     repeated = [d.ref for d, content in zip(dimensions, contents, strict=True) if contents.count(content) > 1]
     if repeated:
         raise ValueError(f"내용이 같은 차원이 두 번 있다: {repeated}. 한 개체 안의 짝은 IR로 적지 못한다")
@@ -463,12 +446,12 @@ class EntityDimension(Counted):
         if self.bins is not None:
             if self.top_percent is not None:
                 raise ValueError("bins와 top_percent를 함께 쓰지 않는다")
-            check_bins(self.bins)
+            _check_bins(self.bins)
         if self.ntile is not None and (self.bins is not None or self.top_percent is not None):
             raise ValueError("ntile은 bins, top_percent와 함께 쓰지 않는다")
         if any(isinstance(f, MetricFilter) for f in self.filters):
             raise ValueError("개체별 집계 차원의 filters에는 개체별 지표 조건을 쓰지 않는다")
-        check_conflict(self.filters)
+        _check_conflict(self.filters)
         return self
 
     @property
@@ -630,7 +613,7 @@ Calc = Annotated[
     Share | RunningTotal | MovingAverage | Change | Minus | Divide, Field(discriminator="type")
 ]
 
-CALC_CHAINS = frozenset(
+_CALC_CHAINS = frozenset(
     {
         (Share, RunningTotal), (Share, Change), (Share, Minus), (RunningTotal, Minus),
         (Divide, Change), (Divide, Minus),
@@ -720,9 +703,9 @@ class Having(Counted):
 
     @model_validator(mode="after")
     def _check(self) -> Self:
-        if self.op not in COMPARISON_OPS:
+        if self.op not in _COMPARISON_OPS:
             raise ValueError("having에는 비교 연산자와 between만 쓴다")
-        check_value(self.op, self.value)
+        _check_value(self.op, self.value)
         return self
 
 
@@ -739,9 +722,9 @@ class ColumnHaving(_Model):
 
     @model_validator(mode="after")
     def _check(self) -> Self:
-        if self.op not in COMPARISON_OPS:
+        if self.op not in _COMPARISON_OPS:
             raise ValueError("having에는 비교 연산자와 between만 쓴다")
-        check_value(self.op, self.value)
+        _check_value(self.op, self.value)
         return self
 
 
@@ -759,7 +742,7 @@ class DimensionHaving(_Model):
 
     @model_validator(mode="after")
     def _check(self) -> Self:
-        check_value(self.op, self.value)
+        _check_value(self.op, self.value)
         return self
 
 
@@ -806,8 +789,8 @@ class IR(_Model):
         if duplicated:
             raise ValueError(f"참조 이름이 겹친다: {sorted(duplicated)}. name을 붙인다")
 
-        check_distinct(self.dimensions)
-        check_conflict(self.filters)
+        _check_distinct(self.dimensions)
+        _check_conflict(self.filters)
 
         dimensions = dict(zip(dimension_refs, self.dimensions, strict=True))
         order_refs = [order.by for order in self.order_by]
@@ -817,7 +800,7 @@ class IR(_Model):
             if order.by not in refs:
                 raise ValueError(f"order_by.by '{order.by}'가 지표나 차원의 참조 이름이 아니다")
         for metric in self.metrics:
-            if len(metric.calc) > 1 and tuple(map(type, metric.calc)) not in CALC_CHAINS:
+            if len(metric.calc) > 1 and tuple(map(type, metric.calc)) not in _CALC_CHAINS:
                 raise ValueError(
                     "calc는 하나만 쓰거나, share 뒤에 running_total, change, minus 가운데 하나를 잇거나, "
                     "divide 뒤에 change나 minus를 잇거나, running_total 뒤에 minus를 잇는다"
@@ -868,8 +851,8 @@ class IR(_Model):
                     "나누어질 지표의 filters에 주문 상태를 건다"
                 )
             split = {d.id for d in part.split(self.dimensions) if isinstance(d, DimensionRef) and d.id is not None}
-            matched = filtered_dimensions([*self.filters, *part.filters]) | split
-            if unmatched := filtered_dimensions(divide.filters) - matched:
+            matched = _filtered_dimensions([*self.filters, *part.filters]) | split
+            if unmatched := _filtered_dimensions(divide.filters) - matched:
                 raise ValueError(
                     f"나눌 지표에만 조건을 건 차원이 있다: {sorted(unmatched)}. 나누어질 지표에도 조건을 건다"
                 )
@@ -880,8 +863,8 @@ class IR(_Model):
             raise ValueError("결과의 모든 차원으로 나누는 지표가 하나는 있어야 한다")
         operands = [calc for metric in self.metrics for calc in metric.calc if isinstance(calc, (Minus, Divide))]
         for measure in (*self.metrics, *operands):
-            check_distinct(measure.split(self.dimensions))
-            check_conflict([*self.filters, *measure.filters])
+            _check_distinct(measure.split(self.dimensions))
+            _check_conflict([*self.filters, *measure.filters])
             if measure.each is not None:
                 self._check_each(measure.each, measure)
 
@@ -893,7 +876,7 @@ class IR(_Model):
                 continue
             if dimension.elapsed is not None and each.id in (dimension.elapsed.start, dimension.elapsed.end):
                 raise ValueError(f"each의 '{each.id}'로 잰 경과 기간으로는 결과를 나누지 못한다")
-            if dimension.id == each.id and dimension.grain not in {each.grain, *COARSER_GRAINS[each.grain]}:
+            if dimension.id == each.id and dimension.grain not in {each.grain, *_COARSER_GRAINS[each.grain]}:
                 raise ValueError(f"each의 {each.grain} 기간이 통째로 들지 않는 단위로 나눈 결과다: {dimension.ref}")
 
     def _has_closed_range(self, dimension: str, metric: Measure) -> bool:
@@ -929,9 +912,9 @@ class IR(_Model):
             raise ValueError("change.time_dimension이 dimensions에 두 번 있어 비교할 행이 정해지지 않는다")
         if grouped:
             grain = grouped[0].grain
-            if grain is None or grain not in TRUNCATING_GRAINS:
+            if grain is None or grain not in _TRUNCATING_GRAINS:
                 raise ValueError("change는 day~year grain으로 나눈 시간 차원에만 쓴다")
-            if change.unit not in CHANGE_UNITS[grain]:
+            if change.unit not in _CHANGE_UNITS[grain]:
                 raise ValueError(
                     f"{grain} grain으로 나눈 결과는 {change.unit} 단위로 앞당겨 비교하지 못한다"
                 )
@@ -956,10 +939,10 @@ class IR(_Model):
             follows = calc is not metric.calc[0] and not isinstance(metric.calc[0], Divide)
             if follows and None in calc.split_by.values():
                 raise ValueError("다른 계산 뒤에 뺄 지표는 결과의 모든 차원으로 나눈다")
-            same_rows = placed_contents(calc.split(self.dimensions)) == placed_contents(metric.split(self.dimensions))
+            same_rows = _placed_contents(calc.split(self.dimensions)) == _placed_contents(metric.split(self.dimensions))
             if calc is not metric.calc[0] and isinstance(divide := metric.calc[0], Divide):
                 moved = divide.model_copy(update={"split_by": divide.split_by | calc.split_by})
-                same_rows = same_rows and placed_contents(moved.split(self.dimensions)) == placed_contents(
+                same_rows = same_rows and _placed_contents(moved.split(self.dimensions)) == _placed_contents(
                     divide.split(self.dimensions)
                 )
             if (
@@ -979,5 +962,5 @@ class IR(_Model):
                 return
             if isinstance(calc, RunningTotal):
                 return
-            if along.elapsed is None and along.grain not in TRUNCATING_GRAINS:
+            if along.elapsed is None and along.grain not in _TRUNCATING_GRAINS:
                 raise ValueError(f"{calc.type}.along에 쓸 수 없는 차원이다: {calc.along}")

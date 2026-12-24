@@ -16,7 +16,7 @@ import yaml
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, model_validator
 
 from text_to_sql.config import ONTOLOGY_DIR
-from text_to_sql.ir import Grain, Params
+from text_to_sql.values import Grain, Params
 
 Text = Annotated[str, Field(min_length=1)]
 Id = Annotated[str, Field(pattern=r"^[a-z][a-z0-9]*(_[a-z0-9]+)*$")]
@@ -299,28 +299,32 @@ class Ontology:
 
 
 @dataclass(frozen=True)
-class Section:
-    """`key`가 있으면 파일의 그 키 아래 목록에 항목이 있고, 없으면 파일 하나가 항목 하나다."""
+class _Section:
+    """`key`가 있으면 파일의 그 키 아래 목록에 항목이 있고, 없으면 파일 하나가 항목 하나다.
+
+    `named_by_id`이면 파일 이름이 항목의 id와 같아야 한다.
+    """
 
     files: str
     model: Any
     key: str | None = None
     id_key: str = "id"
+    named_by_id: bool = False
 
 
 Metric = Annotated[BaseMetric | RatioMetric, Field(discriminator="aggregation")]
 SECTIONS = {
-    "concepts": Section("concepts/*.yaml", Concept),
-    "relationships": Section("relationships/*.yaml", Relationship),
-    "metrics": Section("metrics/*.yaml", Metric, "metrics"),
-    "dimensions": Section("dimensions/*.yaml", Dimension),
-    "rules": Section("business_rules/*.yaml", BusinessRule),
-    "constraints": Section("constraints/*.yaml", Constraint, "constraints"),
-    "domain_knowledges": Section("domain_knowledges/*.yaml", DomainKnowledge),
-    "ambiguous_terms": Section("glossary.yaml", AmbiguousTerm, "ambiguous_terms", "term"),
-    "reference_dates": Section("ontology.yaml", ReferenceDate, "reference_dates"),
-    "parameters": Section("ontology.yaml", Parameter, "parameters"),
-    "excluded_columns": Section("excluded_columns.yaml", ExcludedColumns, "excluded_columns"),
+    "concepts": _Section("concepts/*.yaml", Concept),
+    "relationships": _Section("relationships/*.yaml", Relationship),
+    "metrics": _Section("metrics/*.yaml", Metric, "metrics"),
+    "dimensions": _Section("dimensions/*/*.yaml", Dimension, named_by_id=True),
+    "rules": _Section("business_rules/*.yaml", BusinessRule),
+    "constraints": _Section("constraints/*.yaml", Constraint, "constraints"),
+    "domain_knowledges": _Section("domain_knowledges/*.yaml", DomainKnowledge),
+    "ambiguous_terms": _Section("glossary.yaml", AmbiguousTerm, "ambiguous_terms", "term"),
+    "reference_dates": _Section("ontology.yaml", ReferenceDate, "reference_dates"),
+    "parameters": _Section("ontology.yaml", Parameter, "parameters"),
+    "excluded_columns": _Section("excluded_columns.yaml", ExcludedColumns, "excluded_columns"),
 }
 
 
@@ -331,22 +335,35 @@ def load_ontology(root: Path = ONTOLOGY_DIR) -> Ontology:
     ontology = Ontology(**{name: _read(root, section) for name, section in SECTIONS.items()})
     if problems := list(reference_problems(ontology, root.parent / "sql" / "checks")):
         raise ValueError("\n".join(problems))
+    if misplaced := list(_misplaced_dimensions(ontology, root)):
+        raise ValueError("\n".join(misplaced))
     return ontology
 
 
-def _read(root: Path, section: Section) -> dict[str, dict]:
+def _misplaced_dimensions(ontology: Ontology, root: Path) -> Iterator[str]:
+    for id_, dimension in ontology.dimensions.items():
+        source = dimension["source"]
+        concept = source["concept"] if "concept" in source else ontology.rules[source["rule"]]["scope"]["concept"]
+        path = Path("dimensions", concept, f"{id_}.yaml")
+        if not (root / path).exists():
+            yield f"차원 {id_}의 파일은 {path.as_posix()}에 둔다"
+
+
+def _read(root: Path, section: _Section) -> dict[str, dict]:
     adapter = TypeAdapter(section.model)
     keys = {other.key for other in SECTIONS.values() if other.key and other.files == section.files}
     items = {}
     for path in sorted(root.glob(section.files)):
         doc = yaml.safe_load(path.read_text(encoding="utf-8"))
-        if section.key and doc.keys() != keys:
+        if section.key and (not isinstance(doc, dict) or doc.keys() != keys):
             raise ValueError(f"{path.name}: 맨 위 키는 {sorted(keys)}다")
         for item in doc[section.key] if section.key else [doc]:
             try:
                 adapter.validate_python(item)
             except ValueError as error:
                 raise ValueError(f"{path.name}: {error}") from error
+            if section.named_by_id and path.stem != item[section.id_key]:
+                raise ValueError(f"{path.name}: 파일 이름이 id {item[section.id_key]}와 다르다")
             if item[section.id_key] in items:
                 raise ValueError(f"{path.name}: 중복 id {item[section.id_key]}")
             items[item[section.id_key]] = item

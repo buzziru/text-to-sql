@@ -13,7 +13,6 @@ from text_to_sql.ir import (
     Divide,
     EntityDimension,
     Filter,
-    Grain,
     Having,
     MetricFilter,
     Minus,
@@ -25,10 +24,11 @@ from text_to_sql.ir import (
     ValueAggregate,
     per_concepts,
 )
+from text_to_sql.values import Grain
 
 BASIC = "기본"
-EXTRACTED_GRAINS = {Grain.DAY_OF_WEEK, Grain.MONTH_OF_YEAR, Grain.HOUR}
-CALC_FORMS = {
+_EXTRACTED_GRAINS = {Grain.DAY_OF_WEEK, Grain.MONTH_OF_YEAR, Grain.HOUR}
+_CALC_FORMS = {
     Share: "비중, 합계 행",
     RunningTotal: "누적",
     MovingAverage: "이동평균",
@@ -38,11 +38,11 @@ CALC_FORMS = {
 }
 
 
-def flat_filters(filters: Iterable[Filter]) -> Iterator[Filter]:
+def _flat_filters(filters: Iterable[Filter]) -> Iterator[Filter]:
     for item in filters:
         yield item
         if isinstance(item, MetricFilter):
-            yield from flat_filters(item.filters)
+            yield from _flat_filters(item.filters)
 
 
 def operands(ir: IR) -> list[Minus | Divide]:
@@ -53,7 +53,7 @@ def all_filters(ir: IR) -> Iterator[Filter]:
     """IR, 지표와 피연산자, 개체별 집계 차원에 걸린 조건을 안쪽 조건까지 모두 낸다."""
     entities = [d for d in ir.dimensions if isinstance(d, EntityDimension)]
     for owner in (ir, *ir.metrics, *operands(ir), *entities):
-        yield from flat_filters(owner.filters)
+        yield from _flat_filters(owner.filters)
 
 
 def ir_forms(ir: IR) -> set[str]:
@@ -81,7 +81,7 @@ def ir_forms(ir: IR) -> set[str]:
         forms.add("계산한 값 조건")
     if sum(ref.grain is not None or ref.elapsed is not None for ref in dimensions) > 1:
         forms.add("차원별 grain")
-    if any(ref.grain in EXTRACTED_GRAINS for ref in refs):
+    if any(ref.grain in _EXTRACTED_GRAINS for ref in refs):
         forms.add("날짜에서 뽑은 grain")
     if any(ref.elapsed is not None for ref in refs):
         forms.add("경과 기간")
@@ -91,7 +91,7 @@ def ir_forms(ir: IR) -> set[str]:
         forms.add("비중, 합계 행")
     if ir.totals == "shown":
         forms.add("보이는 행의 합계")
-    forms |= {CALC_FORMS[type(calc)] for m in ir.metrics for calc in m.calc}
+    forms |= {_CALC_FORMS[type(calc)] for m in ir.metrics for calc in m.calc}
     if any(len(m.calc) > 1 for m in ir.metrics):
         forms.add("계산 잇기")
     if any(isinstance(f, SegmentFilter) for f in filters):

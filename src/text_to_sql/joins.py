@@ -17,7 +17,6 @@ from text_to_sql.ir import (
     MetricFilter,
     Op,
     OrderScope,
-    Params,
     Per,
     SegmentFilter,
     TimeRangeFilter,
@@ -25,10 +24,11 @@ from text_to_sql.ir import (
     per_concepts,
 )
 from text_to_sql.ontology import Ontology, rule_parameters
+from text_to_sql.values import Params
 
-ADDITIVE = frozenset({"SUM", "COUNT"})
+_ADDITIVE = frozenset({"SUM", "COUNT"})
 VALID_ORDER = SegmentFilter(kind="segment", rule="valid_order")
-POSITIVE_OPS = {Op.NE: Op.EQ, Op.NOT_IN: Op.IN}
+_POSITIVE_OPS = {Op.NE: Op.EQ, Op.NOT_IN: Op.IN}
 
 
 @dataclass(frozen=True)
@@ -186,7 +186,7 @@ def plan_joins(
         for name, nodes in grouped.items()
     }
     fan_outs = {name: relationships for name, relationships in fan_outs.items() if relationships}
-    if fan_outs and item["aggregation"] in ADDITIVE:
+    if fan_outs and item["aggregation"] in _ADDITIVE:
         return Rejection(metric if isinstance(metric, str) else metric.ref, fan_outs)
 
     outer = _Joins(Node(grain, item["source"]["table"]), ontology)
@@ -337,8 +337,8 @@ def _dimension_nodes(ref: Dimension, ontology: Ontology) -> list[Node]:
 
 def _without_negation(condition: Filter) -> Filter | None:
     match condition:
-        case DimensionFilter(op=op) if op in POSITIVE_OPS:
-            return condition.model_copy(update={"op": POSITIVE_OPS[op]})
+        case DimensionFilter(op=op) if op in _POSITIVE_OPS:
+            return condition.model_copy(update={"op": _POSITIVE_OPS[op]})
         case SegmentFilter(negate=True):
             return condition.model_copy(update={"negate": False})
     return None
