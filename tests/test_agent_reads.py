@@ -38,6 +38,18 @@ def test_question_reviewer_reads_only_its_inputs(case: ToolCall, tmp_path: Path)
     assert (agent_reads.refusal(event, tmp_path) is not None) is case.refused
 
 
+@pytest.mark.parametrize("case", [
+    ToolCall("Read", {"file_path": "sql/gold/03_fact_orders.sql"}, False),
+    ToolCall("Grep", {"pattern": "x", "path": "ontology"}, False),
+    ToolCall("Read", {"file_path": "docs/question_checks/a/judgements.jsonl"}, True),
+    ToolCall("Read", {"file_path": "src/text_to_sql/ir.py"}, True),
+    ToolCall("Read", {"file_path": "eval/test.jsonl"}, True),
+], ids=lambda case: f"{case.tool}-{case.tool_input}")
+def test_sql_writer_does_not_read_irs(case: ToolCall, tmp_path: Path) -> None:
+    event = {"agent_type": "sql-writer", "tool_name": case.tool, "tool_input": case.tool_input}
+    assert (agent_reads.refusal(event, tmp_path) is not None) is case.refused
+
+
 def test_absolute_paths_are_compared_with_the_project(tmp_path: Path) -> None:
     event = {"agent_type": "question-reviewer", "tool_name": "Read"}
     inside, outside = str(tmp_path / "ontology" / "a.yaml"), str(tmp_path / "docs" / "plan.md")
