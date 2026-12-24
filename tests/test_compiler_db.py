@@ -1,10 +1,13 @@
+import os
+import subprocess
+import sys
 from collections.abc import Iterator
 from datetime import date
-from typing import Any
+from typing import Any, NamedTuple
 
 import duckdb
 import pytest
-from eval_set import PAIRS, ROWS, Pair
+from eval_set import EVAL, PAIRS, ROWS, Pair
 
 from text_to_sql.compare import same_result
 from text_to_sql.compiler import Compiled, NotCompiledYet, bin_labels, compile_ir
@@ -37,9 +40,35 @@ def test_compiled_gold_ir_matches_gold_sql(pair: Pair, con: duckdb.DuckDBPyConne
     assert same_result(expected, actual, compiled.dimensions, sort_columns)
 
 
-def test_same_ir_compiles_to_same_sql() -> None:
-    ir = IR.model_validate(next(pair.ir for pair in PAIRS if pair.id == "D01"))
-    assert compile_ir(ir, ONTOLOGY).sql() == compile_ir(ir, ONTOLOGY).sql()
+COMPILE_ALL = """
+import hashlib, json, sys
+from pathlib import Path
+from text_to_sql.compiler import NotCompiledYet, compile_ir
+from text_to_sql.ir import IR
+from text_to_sql.ontology import load_ontology
+ontology = load_ontology()
+digest = hashlib.sha256()
+for line in Path(sys.argv[1]).read_text(encoding="utf-8").splitlines():
+    row = json.loads(line)
+    for ir in [] if row["needs"] else row["ir"]:
+        try:
+            digest.update(compile_ir(IR.model_validate(ir), ontology).sql().encode())
+        except NotCompiledYet:
+            pass
+print(digest.hexdigest())
+"""
+
+
+def test_same_ir_compiles_to_same_sql_in_another_process() -> None:
+    def compiled(seed: str) -> str:
+        env = {**os.environ, "PYTHONHASHSEED": seed}
+        done = subprocess.run(
+            [sys.executable, "-c", COMPILE_ALL, str(EVAL / "dev.jsonl")],
+            env=env, capture_output=True, text=True, check=True,
+        )
+        return done.stdout
+
+    assert compiled("1") == compiled("2") != ""
 
 
 def test_bin_labels_name_each_range_by_its_edges() -> None:
@@ -102,3 +131,68 @@ def test_negated_fan_out_filter_keeps_orders_without_any_such_item(con: duckdb.D
     (some_is_not_toys,) = con.sql(delivered + f"EXISTS ({toys.format('<>')})").fetchall()[0]
     assert none_is_toys != some_is_not_toys
     assert counted == none_is_toys
+
+
+def count(con: duckdb.DuckDBPyConnection, sql: str) -> int:
+    return con.sql(sql).fetchall()[0][0]
+
+
+class UnlinkedCase(NamedTuple):
+    op: str
+    value: str | list[str]
+    expected: str
+
+
+NO_ITEMS = "NOT EXISTS (SELECT 1 FROM silver.order_items i WHERE i.order_id = o.order_id)"
+HAS_TOYS = (
+    "EXISTS (SELECT 1 FROM silver.order_items i JOIN gold.dim_products p ON p.product_id = i.product_id "
+    "WHERE i.order_id = o.order_id AND p.product_category_name_english = 'toys')"
+)
+UNLINKED_CASES = [
+    UnlinkedCase("=", "상품 없는 주문", NO_ITEMS),
+    UnlinkedCase("!=", "상품 없는 주문", f"NOT {NO_ITEMS}"),
+    UnlinkedCase("in", ["상품 없는 주문", "toys"], f"({NO_ITEMS} OR {HAS_TOYS})"),
+]
+
+
+@pytest.mark.parametrize("case", UNLINKED_CASES, ids=[case.op for case in UNLINKED_CASES])
+def test_filter_on_the_unlinked_name_matches_rows_without_links(
+    case: UnlinkedCase, con: duckdb.DuckDBPyConnection
+) -> None:
+    condition = {"kind": "dimension", "dimension": {"id": "product_category"}, "op": case.op, "value": case.value}
+    ((counted,),) = run({"metrics": [{"id": "order_count", "orders": "all"}], "filters": [condition]}, con)[1]
+    expected = count(con, f"SELECT COUNT(*) FROM silver.orders o WHERE {case.expected}")
+    assert 0 < expected < count(con, "SELECT COUNT(*) FROM silver.orders")
+    assert counted == expected
+
+
+def test_top_n_per_city_ranks_within_city_and_state(con: duckdb.DuckDBPyConnection) -> None:
+    raw = {
+        "metrics": [{"id": "product_amount"}],
+        "dimensions": [{"id": "customer_city"}, {"id": "product_category"}],
+        "order_by": [{"by": "product_amount", "direction": "desc"}],
+        "limit": {"n": 1, "per": ["customer_city"]},
+    }
+    rows = run(raw, con)[1]
+    places = (
+        "FROM (SELECT DISTINCT f.customer_city, f.customer_state FROM gold.fact_orders f "
+        "JOIN silver.order_items i ON i.order_id = f.order_id WHERE f.order_status = 'delivered')"
+    )
+    assert count(con, f"SELECT COUNT(DISTINCT customer_city) {places}") < count(con, f"SELECT COUNT(*) {places}")
+    assert len(rows) == count(con, f"SELECT COUNT(*) {places}")
+
+
+def test_negated_segment_drops_rows_the_rule_cannot_judge(con: duckdb.DuckDBPyConnection) -> None:
+    on_time = {"kind": "segment", "rule": "late_delivery", "negate": True}
+    ((counted,),) = run({"metrics": [{"id": "order_count"}], "filters": [on_time]}, con)[1]
+    delivered = "SELECT COUNT(*) FROM gold.fact_orders WHERE order_status = 'delivered'"
+    late = "CAST(delivered_at AS DATE) > estimated_delivery_date"
+    assert count(con, f"{delivered} AND ({late}) IS NULL") > 0
+    assert counted == count(con, f"{delivered} AND NOT ({late})")
+
+
+def test_is_null_reads_the_value_before_naming_empty_ones(con: duckdb.DuckDBPyConnection) -> None:
+    empty = {"kind": "dimension", "dimension": {"id": "delivered_date"}, "op": "is_null"}
+    ((counted,),) = run({"metrics": [{"id": "order_count"}], "filters": [empty]}, con)[1]
+    delivered = "SELECT COUNT(*) FROM gold.fact_orders WHERE order_status = 'delivered'"
+    assert counted == count(con, f"{delivered} AND delivered_at IS NULL") > 0

@@ -30,7 +30,7 @@ from text_to_sql.values import Aggregation, Op, Params, Scalar
 
 _DIALECT = "duckdb"
 _AS_OF_DATE = "as_of_date"
-_VALUE = "value"
+_VALUE = "__value"
 
 
 class NotCompiledYet(Exception):
@@ -100,19 +100,21 @@ def compile_ir(ir: IR, ontology: Ontology) -> Compiled:
     if binned.keys() & {order.by for order in ir.order_by} or (ir.limit and ir.limit.per):
         query = exp.select("*").from_(query.subquery("result"))
     if ir.limit and ir.limit.per:
+        per = [ref for ref in ir.dimensions if ref.ref in ir.limit.per]
+        groups = [ref.ref for ref in with_grouped(per, ontology)]
         rank = exp.Window(
             this=exp.RowNumber(),
-            partition_by=[_output(name) for name in ir.limit.per],
+            partition_by=[_output(name) for name in groups],
             order=exp.Order(expressions=ordered),
         )
         query = query.qualify(rank <= exp.Literal.number(ir.limit.n))
-        ordered = [*(exp.Ordered(this=_output(name)) for name in ir.limit.per), *ordered]
+        ordered = [*(exp.Ordered(this=_output(name)) for name in groups), *ordered]
     elif ir.limit:
         query = query.limit(ir.limit.n)
     if ordered:
         query = query.order_by(*ordered)
     shown = with_grouped(ir.dimensions, ontology)
-    return Compiled(query, [*names, *metrics], len(names), null_labels(shown, ontology))
+    return Compiled(query, [*names, *metrics], len(names), _null_labels(shown, ontology))
 
 
 def _output(name: str, table: str | None = None) -> exp.Column:
@@ -376,7 +378,7 @@ def _named_in_sql(ref: DimensionRef, ontology: Ontology) -> bool:
     return bool(ref.bins) or (ref.id is not None and isinstance(ontology.dimensions[ref.id], CategoryDimension))
 
 
-def null_labels(dimensions: list[Dimension], ontology: Ontology) -> dict[str, str]:
+def _null_labels(dimensions: list[Dimension], ontology: Ontology) -> dict[str, str]:
     """결과에서 NULL로 남는 차원 열과, 그 빈 값을 보일 때 쓸 이름. 차원의 이름이 없으면 관계의 이름을 쓴다."""
     found: dict[str, str] = {}
     for ref in dimensions:
@@ -483,10 +485,11 @@ def _dimension_condition(condition: DimensionFilter, scope: _Scope, ontology: On
     if len(listed) < len(values):
         tests.append(value.is_(exp.null()))
     test = exp.or_(*tests)
+    if empty_names and len(listed) == len(values):
+        test = exp.and_(exp.not_(value.is_(exp.null())), test)
     if not negative:
         return test
-    apart = exp.not_(exp.paren(test))
-    return exp.or_(apart, value.is_(exp.null())) if empty_names and len(listed) == len(values) else apart
+    return exp.not_(exp.paren(test))
 
 
 def _exists(item: ExistsFilter, outer: _Scope, ontology: Ontology, lenient: bool = False) -> exp.Expr:
@@ -498,8 +501,25 @@ def _exists(item: ExistsFilter, outer: _Scope, ontology: Ontology, lenient: bool
         query = query.where(_condition(condition, scope, ontology, lenient))
     for nested in item.exists_filters:
         query = query.where(_exists(nested, scope, ontology, lenient))
-    test = exp.Exists(this=query)
+    test: exp.Expr = exp.Exists(this=query)
+    if _accepts_unlinked(item, ontology):
+        linked = scope.rows().select("1").where(scope.on(first))
+        test = exp.or_(test, exp.not_(exp.Exists(this=linked)))
     return exp.not_(test) if item.negated else test
+
+
+def _accepts_unlinked(item: ExistsFilter, ontology: Ontology) -> bool:
+    """이어진 행이 하나도 없는 것도 조건에 맞는지 본다. 모든 조건이 그 관계의 `null_label`을 값으로 받을 때다."""
+    first = item.joins[0]
+    relationship = ontology.relationships[first.relationship] if first.relationship else None
+    if relationship is None or relationship.null_label is None or relationship.target != first.right.concept:
+        return False
+    return not item.exists_filters and all(
+        isinstance(condition, DimensionFilter)
+        and condition.op in (Op.EQ, Op.IN)
+        and relationship.null_label in _listed(condition.value)
+        for condition in item.filters
+    )
 
 
 def _entity_value(condition: MetricFilter, scope: _Scope, ontology: Ontology) -> exp.Expr:
