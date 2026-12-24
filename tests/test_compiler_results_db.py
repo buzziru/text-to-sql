@@ -489,7 +489,63 @@ TOTAL_CASES = [
     ),
 ]
 
-CASES = [*ENTITY_CASES, *SPLIT_CASES, *EACH_CASES, *CALC_CASES, *HAVING_CASES, *TOTAL_CASES]
+WEEKDAY = {"id": "purchase_date", "grain": "day_of_week"}
+HOUR = {"id": "purchase_date", "grain": "hour"}
+DAILY = {"id": "order_count", "each": {"id": "purchase_date", "grain": "day", "stat": "avg"}}
+MARCH = during("2018-03-01", "2018-04-01")
+IN_MARCH = "purchased_at >= '2018-03-01' AND purchased_at < '2018-04-01'"
+WEEKDAY_NAME = "['월요일', '화요일', '수요일', '목요일', '금요일', '토요일', '일요일'][{}]"
+LAST_WEEKS = {"kind": "time_range", "dimension": "purchase_date", "last": {"n": 8, "unit": "week"}}
+TIME_CASES = [
+    Case(
+        "last_weeks_begin_on_the_monday_seven_weeks_before_the_week_of_the_reference_date",
+        {"metrics": [{"id": "order_count"}], "dimensions": [{"id": "purchase_date", "grain": "week"}],
+         "filters": [LAST_WEEKS]},
+        """SELECT DATE_TRUNC('week', purchased_at), COUNT(*) FROM d
+        WHERE purchased_at >= DATE '{}' AND purchased_at < DATE '2018-09-01' GROUP BY 1""",
+        "2018-07-09", "2018-07-07",
+    ),
+    Case(
+        "weekday_is_shown_by_its_name",
+        {"metrics": [{"id": "order_count"}], "dimensions": [WEEKDAY], "totals": "all"},
+        f"SELECT {WEEKDAY_NAME}, COUNT(*) FROM d GROUP BY 1 UNION ALL SELECT '합계', COUNT(*) FROM d",
+        "ISODOW(purchased_at)", "DAYOFWEEK(purchased_at) + 1",
+    ),
+    Case(
+        "weekday_condition_counts_from_monday",
+        {"metrics": [{"id": "order_count"}], "dimensions": [STATE],
+         "filters": [{"kind": "dimension", "dimension": WEEKDAY, "op": "in", "value": [6, 7]}]},
+        "SELECT customer_state, COUNT(*) FROM d WHERE {} IN (6, 7) GROUP BY 1",
+        "ISODOW(purchased_at)", "DAYOFWEEK(purchased_at) + 1",
+    ),
+    *(
+        Case(
+            f"weekday_of_the_result_is_compared_by_its_number_{name}",
+            {"metrics": [{"id": "order_count"}], "dimensions": [WEEKDAY],
+             "having": [{"dimension": "purchase_date", "op": op, "value": value}]},
+            f"SELECT {WEEKDAY_NAME.format('ISODOW(purchased_at)')}, COUNT(*) FROM d WHERE {{}} GROUP BY 1",
+            f"ISODOW(purchased_at) {where}", f"DAYOFWEEK(purchased_at) + 1 {where}",
+        )
+        for name, op, value, where in [("from", ">=", 6, ">= 6"), ("equal", "=", 7, "= 7"), ("except", "!=", 1, "<> 1")]
+    ),
+    Case(
+        "each_weekday_counts_its_own_days",
+        {"metrics": [DAILY], "dimensions": [WEEKDAY], "filters": [MARCH, IN_RR]},
+        f"""SELECT {WEEKDAY_NAME.format('ISODOW(purchased_at)')}, COUNT(*) / {{}}
+        FROM d WHERE {IN_MARCH} AND customer_state = 'RR' GROUP BY 1, ISODOW(purchased_at)""",
+        "IF(ISODOW(purchased_at) IN (4, 5, 6), 5, 4)", "COUNT(DISTINCT CAST(purchased_at AS DATE))",
+    ),
+    Case(
+        "days_are_counted_whatever_hours_are_picked",
+        {"metrics": [DAILY], "filters": [
+            MARCH, {"kind": "dimension", "dimension": HOUR, "op": "<", "value": 6}, IN_RR,
+        ]},
+        f"SELECT COUNT(*) / {{}} FROM d WHERE {IN_MARCH} AND HOUR(purchased_at) < 6 AND customer_state = 'RR'",
+        "31", "COUNT(DISTINCT CAST(purchased_at AS DATE))",
+    ),
+]
+
+CASES = [*ENTITY_CASES, *SPLIT_CASES, *EACH_CASES, *CALC_CASES, *HAVING_CASES, *TOTAL_CASES, *TIME_CASES]
 
 
 @pytest.mark.parametrize("case", CASES, ids=[case.name for case in CASES])
@@ -499,6 +555,70 @@ def test_result_follows_the_rule(case: Case, con: duckdb.DuckDBPyConnection) -> 
     assert expected
     assert not same_result(expected, con.sql(FACTS + case.sql.format(case.wrong)).fetchall(), result.dimensions)
     assert same_result(expected, con.sql(result.sql()).fetchall(), result.dimensions)
+
+
+class TieCase(NamedTuple):
+    """`sql`의 `{}`에 `right`를 넣으면 기대하는 행과 순서, `wrong`을 넣으면 동점을 틀리게 놓은 것이다."""
+
+    ir: dict[str, Any]
+    sql: str
+    right: str
+    wrong: str
+
+
+def by_order_count(
+    dimensions: list[dict[str, Any]], direction: str, limit: dict[str, Any] | None = None
+) -> dict[str, Any]:
+    return {
+        "metrics": [{"id": "order_count"}], "dimensions": dimensions,
+        "order_by": [{"by": "order_count", "direction": direction}], "limit": limit,
+    }
+
+
+STATE_WEEKDAYS = f""", t AS (SELECT customer_state AS s, ISODOW(purchased_at) AS w, COUNT(*) AS n FROM d GROUP BY 1, 2)
+SELECT s, {WEEKDAY_NAME.format('w')}, n FROM t """
+TIE_CASES = {
+    "dimensions_in_the_order_of_the_ir": TieCase(
+        by_order_count([STATE, WEEKDAY], "desc"), STATE_WEEKDAYS + "ORDER BY n DESC, {}", "s, w", "w, s",
+    ),
+    "weekday_first": TieCase(
+        by_order_count([WEEKDAY, STATE], "desc"),
+        STATE_WEEKDAYS.replace("SELECT s, ", "SELECT ").replace(", n FROM t", ", s, n FROM t") + "ORDER BY n DESC, {}",
+        "w, s", "s, w",
+    ),
+    "rows_kept_by_the_limit": TieCase(
+        by_order_count([STATE, WEEKDAY], "asc", limit={"n": 5}),
+        STATE_WEEKDAYS + "ORDER BY n, {} LIMIT 5", "s, w", "s DESC, w DESC",
+    ),
+    "rows_kept_in_each_group": TieCase(
+        by_order_count([STATE, WEEKDAY], "asc", limit={"n": 1, "per": ["customer_state"]}),
+        STATE_WEEKDAYS + "QUALIFY ROW_NUMBER() OVER (PARTITION BY s ORDER BY n, {}) = 1 ORDER BY s", "w", "w DESC",
+    ),
+    "groups_of_weekdays_begin_on_monday": TieCase(
+        by_order_count([WEEKDAY, STATE], "desc", limit={"n": 3, "per": ["purchase_date"]}),
+        STATE_WEEKDAYS.replace("SELECT s, ", "SELECT ").replace(", n FROM t", ", s, n FROM t")
+        + "QUALIFY ROW_NUMBER() OVER (PARTITION BY w ORDER BY n DESC, s) <= 3 ORDER BY {}, n DESC, s", "w", "1",
+    ),
+    "dimension_that_always_goes_together": TieCase(
+        by_order_count([{"id": "customer_city"}], "asc", limit={"n": 50}),
+        "SELECT customer_city, customer_state, COUNT(*) FROM d GROUP BY 1, 2 ORDER BY 3, {} LIMIT 50", "1, 2", "2, 1",
+    ),
+}
+
+
+@pytest.mark.parametrize("case", TIE_CASES.values(), ids=TIE_CASES)
+def test_rows_with_the_same_value_follow_the_dimensions(case: TieCase, con: duckdb.DuckDBPyConnection) -> None:
+    expected = con.sql(FACTS + case.sql.format(case.right)).fetchall()
+    assert expected != con.sql(FACTS + case.sql.format(case.wrong)).fetchall()
+    assert con.sql(compiled(case.ir).sql()).fetchall() == expected
+
+
+def test_weekdays_are_sorted_from_monday(con: duckdb.DuckDBPyConnection) -> None:
+    result = compiled({
+        "metrics": [{"id": "order_count"}], "dimensions": [WEEKDAY], "order_by": [{"by": "purchase_date"}],
+    })
+    names = [name for name, _ in con.sql(result.sql()).fetchall()]
+    assert names == ["월요일", "화요일", "수요일", "목요일", "금요일", "토요일", "일요일"]
 
 
 @pytest.mark.parametrize("totals", ["all", "shown"])
@@ -607,6 +727,53 @@ def test_comparison_with_the_last_day_is_noted(case: MonthEndCase) -> None:
     })
     expected = ["비교할 달에 같은 날이 없으면 그 달의 말일과 비교했다."] if case.noted else []
     assert result.notes == expected
+
+
+class WeekCase(NamedTuple):
+    query: dict[str, Any]
+    filters: list[dict[str, Any]]
+    notes: list[str]
+
+
+ORDERS = {"id": "order_count"}
+BY_WEEK = {"metrics": [ORDERS], "dimensions": [{"id": "purchase_date", "grain": "week"}]}
+WEEKLY = {"metrics": [{**ORDERS, "each": {"id": "purchase_date", "grain": "week", "stat": "avg"}}]}
+CUT_LAST_WEEK = "2018-08-27에 시작하는 주는 2018-08-31까지의 값이라 한 주가 다 차지 않았다."
+WEEK_CASES = {
+    "last_weeks": WeekCase(BY_WEEK, [LAST_WEEKS], [CUT_LAST_WEEK]),
+    "average_of_last_weeks": WeekCase(WEEKLY, [LAST_WEEKS], [CUT_LAST_WEEK]),
+    "sum_of_last_weeks": WeekCase({"metrics": [ORDERS]}, [LAST_WEEKS], [CUT_LAST_WEEK]),
+    "both_ends": WeekCase(BY_WEEK, [MARCH], [
+        "2018-02-26에 시작하는 주는 2018-03-01부터의 값이라 한 주가 다 차지 않았다.",
+        "2018-03-26에 시작하는 주는 2018-03-31까지의 값이라 한 주가 다 차지 않았다.",
+    ]),
+    "whole_weeks": WeekCase(BY_WEEK, [during("2018-03-05", "2018-04-02")], []),
+    "month": WeekCase({"metrics": [ORDERS]}, [MARCH], []),
+    "weeks_of_another_time": WeekCase(
+        BY_WEEK, [during("2018-03-01", "2018-04-01", "delivered_date")], [CUT_LAST_WEEK],
+    ),
+    "no_period": WeekCase(BY_WEEK, [], [CUT_LAST_WEEK]),
+    "period_beyond_the_data": WeekCase(BY_WEEK, [during("2018-01-01", "2019-01-01")], [CUT_LAST_WEEK]),
+    "orders_that_go_beyond_the_data": WeekCase({**BY_WEEK, "metrics": [{**ORDERS, "orders": "all"}]}, [], []),
+    "period_of_the_metric_is_narrower": WeekCase(
+        {**BY_WEEK, "metrics": [{**ORDERS, "filters": [during("2018-03-05", "2018-03-26")]}]}, [MARCH], [],
+    ),
+    "weeks_of_the_subtracted_metric": WeekCase(
+        {"metrics": [{**ORDERS, "calc": [{"type": "minus", "metric": "order_count", "filters": [LAST_WEEKS]}]}]},
+        [], [CUT_LAST_WEEK],
+    ),
+    "last_weeks_of_each_customer": WeekCase(
+        {"metrics": [ORDERS]},
+        [{"kind": "metric", "metric": "order_count", "per": "customer", "op": ">=", "value": 2,
+          "filters": [LAST_WEEKS]}],
+        [CUT_LAST_WEEK],
+    ),
+}
+
+
+@pytest.mark.parametrize("case", WEEK_CASES.values(), ids=WEEK_CASES)
+def test_weeks_cut_by_the_period_are_noted(case: WeekCase) -> None:
+    assert compiled({**case.query, "filters": case.filters}).notes == case.notes
 
 
 def elapsed(start: str, end: str) -> dict[str, Any]:

@@ -234,7 +234,7 @@ IR로 적지 못하는 질문과 그 까닭은 `docs/ideas.md`의 "검토한 아
 ### Q12 요일별 주문 수는?
 
 ```json
-{"id": "Q12", "needs": ["time_grain:purchase_date/day_of_week"], "ir": {
+{"id": "Q12", "needs": [], "ir": {
   "metrics": [{"id": "order_count"}],
   "dimensions": [{"id": "purchase_date", "grain": "day_of_week"}],
   "order_by": [{"by": "purchase_date"}]
@@ -537,7 +537,7 @@ N05의 `after_month`가 경과 기간 차원이다.
 같은 차원을 grain만 바꿔 두 번 쓰므로 `name`을 붙인다.
 
 ```json
-{"id": "Q38", "needs": ["time_grain:purchase_date/day_of_week"], "ir": {
+{"id": "Q38", "needs": [], "ir": {
   "metrics": [{"id": "order_count"}],
   "dimensions": [
     {"id": "purchase_date", "grain": "month", "name": "purchase_month"},

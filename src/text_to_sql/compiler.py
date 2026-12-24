@@ -7,20 +7,23 @@ from datetime import date, timedelta
 from sqlglot import exp
 
 from text_to_sql.aggregate import (
+    AS_OF_DATE,
     DIALECT,
     VALUE,
     aggregate,
     aggregation_of,
-    bin_labels,
     compare_value,
     days_meeting,
     empty_names,
+    grouped_time,
     is_text,
     listed,
     moved_back,
+    named_numbers,
+    ordered_names,
     ratio,
     time_bounds,
-    truncated,
+    week_start,
 )
 from text_to_sql.grouped import grouped_names, grouped_split, with_grouped
 from text_to_sql.ir import (
@@ -95,14 +98,17 @@ def compile_ir(ir: IR, ontology: Ontology) -> Compiled:
     ordered = [
         exp.Ordered(this=_sort_key(order.by, table.dimensions), desc=order.direction == "desc") for order in ir.order_by
     ]
-    has_bins = {ref.ref for ref in table.dimensions if ref.bins}
-    if has_bins & {order.by for order in ir.order_by} or (ir.limit and ir.limit.per):
+    if ordered:
+        given = {order.by for order in ir.order_by}
+        ordered += [exp.Ordered(this=_sort_key(name, table.dimensions)) for name in table.names if name not in given]
+    if (ordered and any(map(ordered_names, table.dimensions))) or (ir.limit and ir.limit.per):
         query = exp.select("*").from_(query.subquery("result"))
     if ir.limit and ir.limit.per:
-        groups = [_output(name) for name in grouped_names(ir.limit.per, ir.dimensions, ontology)]
+        per = grouped_names(ir.limit.per, ir.dimensions, ontology)
+        groups = [_output(name) for name in per]
         rank = exp.Window(this=exp.RowNumber(), partition_by=groups, order=exp.Order(expressions=ordered))
         query = query.qualify(rank <= exp.Literal.number(ir.limit.n))
-        ordered = [*(exp.Ordered(this=group) for group in groups), *ordered]
+        ordered = [*(exp.Ordered(this=_sort_key(name, table.dimensions)) for name in per), *ordered]
     elif ir.limit:
         query = query.order_by(*ordered).limit(ir.limit.n)
     if ir.totals:
@@ -197,10 +203,13 @@ class _Table:
         """결과 행의 차원값에 거는 조건. 빈 값은 그 이름을 값으로 본다."""
         ref = next(ref for ref in self.dimensions if ref.ref == having.dimension)
         op, wanted, value = having.op, listed(having.value), _output(having.dimension, _KEYS)
+        shows_text = is_text(ref, self._ontology)
+        if isinstance(ref, DimensionRef) and ref.grain is not None and ref.grain.number_names:
+            shows_text, value = False, _sort_key(having.dimension, self.dimensions, _KEYS)
         names = self._empty_names[having.dimension]
         known = self._ontology.null_labels(ref.id) if isinstance(ref, DimensionRef) and ref.id else set(names)
         empty = value.is_(exp.null())
-        if is_text(ref, self._ontology) and names:
+        if shows_text and names:
             empty = value.isin(*names)
         if op is Op.IS_NULL:
             return empty
@@ -208,7 +217,7 @@ class _Table:
             return exp.not_(empty)
         if not op.is_matching:
             return compare_value(value, op, wanted)
-        if is_text(ref, self._ontology):
+        if shows_text:
             test = value.isin(*(exp.convert(item) for item in self._labelled(ref, wanted)))
         else:
             given = [exp.convert(item) for item in wanted if item not in known]
@@ -397,7 +406,7 @@ def _dimension_notes(ir: IR, ontology: Ontology) -> list[str]:
 
 
 def _time_notes(ir: IR, ontology: Ontology) -> list[str]:
-    return [*_disordered_notes(ir, ontology), *_month_end_notes(ir, ontology)]
+    return [*_disordered_notes(ir, ontology), *_month_end_notes(ir, ontology), *_cut_week_notes(ir, ontology)]
 
 
 def _disordered_notes(ir: IR, ontology: Ontology) -> list[str]:
@@ -440,6 +449,31 @@ def _month_end_notes(ir: IR, ontology: Ontology) -> list[str]:
     return []
 
 
+def _cut_week_notes(ir: IR, ontology: Ontology) -> list[str]:
+    """주마다의 값이나 최근 몇 주의 값에, 기간이나 데이터의 끝에서 잘린 주가 들 때의 안내.
+
+    배송 완료 주문의 데이터는 기준일 전날에 끝난 것으로 본다.
+    """
+    notes = []
+    for use in ir.metric_uses():
+        ranges = [item for item in use.filters if isinstance(item, TimeRangeFilter)]
+        weekly = [ref.id for ref in use.dimensions if isinstance(ref, DimensionRef) and ref.grain is Grain.WEEK]
+        weekly += [item.dimension for item in ranges if item.last is not None and item.last.unit is PeriodUnit.WEEK]
+        for time in dict.fromkeys(weekly):
+            bounds = [time_bounds(item, ontology) for item in ranges if item.dimension == time]
+            ends = [end for _, end in bounds if end is not None]
+            if use.orders == "delivered":
+                ends.append(ontology.reference_dates[AS_OF_DATE].value)
+            start = max((start for start, _ in bounds if start is not None), default=None)
+            end = min(ends, default=None)
+            if start is not None and start != week_start(start):
+                notes.append(f"{week_start(start)}에 시작하는 주는 {start}부터의 값이라 한 주가 다 차지 않았다.")
+            if end is not None and end != week_start(end):
+                last = end - timedelta(days=1)
+                notes.append(f"{week_start(last)}에 시작하는 주는 {last}까지의 값이라 한 주가 다 차지 않았다.")
+    return list(dict.fromkeys(notes))
+
+
 def _has_day_to_clamp(bounds: list[tuple[date | None, date | None]], change: Change, is_daily: bool) -> bool:
     """시작이나 끝이 없는 기간에는 그런 날이 있다고 본다. 달의 끝에서 끝난 범위는 비교할 달의 끝과 맞으므로 뺀다."""
     first = max((start for start, _ in bounds if start is not None), default=None)
@@ -465,11 +499,11 @@ def _interval(count: int, unit: str) -> exp.Interval:
 
 
 def _sort_key(name: str, dimensions: list[Dimension], table: str | None = None) -> exp.Expr:
-    """구간 차원은 이름의 글자순이 아니라 구간의 순서로 정렬한다."""
-    bins = next((ref.bins for ref in dimensions if ref.ref == name), None)
-    if bins is None:
+    """구간과 요일은 이름의 글자순이 아니라 정해진 순서로 정렬한다."""
+    names = next((ordered_names(ref) for ref in dimensions if ref.ref == name), ())
+    if not names:
         return _output(name, table)
-    ranks = enumerate(bin_labels(bins))
+    ranks = enumerate(names, 1)
     ifs = [exp.If(this=exp.Literal.string(label), true=exp.Literal.number(i)) for i, label in ranks]
     return exp.Case(this=_output(name, table), ifs=ifs)
 
@@ -521,6 +555,11 @@ def _moved_key(name: str, part: _Part) -> exp.Expr:
     return exp.cast(key - part.moved_back[name], "date") if name in part.moved_back else key
 
 
+def _shown_time(day: exp.Expr, grain: Grain) -> exp.Expr:
+    value = grouped_time(day, grain)
+    return exp.Case(ifs=named_numbers(value, grain.number_names)) if grain.number_names else value
+
+
 def _every_period(by_period: exp.Select, use: MetricUse, each: Each, ontology: Ontology) -> exp.Select:
     """집계할 행이 없는 기간도 넣은 표. `p`는 기간마다의 값이고 `g`는 결과의 차원값이다."""
     names = [ref.ref for ref in use.dimensions]
@@ -531,7 +570,7 @@ def _every_period(by_period: exp.Select, use: MetricUse, each: Each, ontology: O
         if isinstance(ref, DimensionRef) and ref.id == each.id and ref.grain is not None
     }
     periods = days.select(*(
-        truncated(day, grain).as_(name, quoted=True) for name, grain in {**grains, _PERIOD: each.grain}.items()
+        _shown_time(day, grain).as_(name, quoted=True) for name, grain in {**grains, _PERIOD: each.grain}.items()
     )).distinct()
     query = exp.select().with_("by_period", as_=by_period).with_("periods", as_=periods)
     same = [exp.EQ(this=_output(_PERIOD, "d"), expression=_output(_PERIOD, "p"))]

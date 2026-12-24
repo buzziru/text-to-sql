@@ -44,7 +44,8 @@ class Grain(StrEnum):
 
     `day`부터 `year`까지는 그 단위의 시작 시점으로 자른 값이다(2018-03-15 → month: 2018-03-01).
     `day_of_week`, `month_of_year`, `hour`는 날짜에서 뽑은 번호라서 서로 다른 해의 값이 한
-    묶음이 된다(요일별, 월별 계절성, 시간대별).
+    묶음이 된다(요일별, 월별 계절성, 시간대별). 요일은 월요일이 1이고 일요일이 7이다. 조건에는 이 번호를 적고,
+    결과에는 요일 이름이 나온다.
     """
 
     DAY = "day"
@@ -66,6 +67,13 @@ class Grain(StrEnum):
         """어느 달에도 같은 값이 모두 나와 기간을 정하지 않는지 본다."""
         return self in (Grain.DAY_OF_WEEK, Grain.HOUR)
 
+    @property
+    def number_names(self) -> tuple[str, ...]:
+        """번호 대신 결과에 보일 이름. 1부터 차례로 놓는다. 번호를 그대로 보이면 비어 있다."""
+        if self is Grain.DAY_OF_WEEK:
+            return ("월요일", "화요일", "수요일", "목요일", "금요일", "토요일", "일요일")
+        return ()
+
     def has_start(self, day: date) -> bool:
         """`day`가 이 단위의 시작일인지 본다. 주는 월요일에 시작한다."""
         starts = {
@@ -77,8 +85,8 @@ class Grain(StrEnum):
         return starts.get(self, True)
 
     def has_number(self, number: float) -> bool:
-        """날짜에서 뽑은 번호로 나올 수 있는 수인지 본다. 요일은 0~7을 받는다."""
-        low, high = {Grain.MONTH_OF_YEAR: (1, 12), Grain.HOUR: (0, 23)}.get(self, (0, 7))
+        """날짜에서 뽑은 번호로 나올 수 있는 수인지 본다."""
+        low, high = {Grain.DAY_OF_WEEK: (1, 7), Grain.MONTH_OF_YEAR: (1, 12), Grain.HOUR: (0, 23)}[self]
         return low <= number <= high and number == int(number)
 
 

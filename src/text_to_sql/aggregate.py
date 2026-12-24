@@ -31,7 +31,7 @@ from text_to_sql.values import Aggregation, Grain, Op, Params, Scalar
 DIALECT = "duckdb"
 VALUE = "__value"
 _NO_VALUE = "값 없음"
-_AS_OF_DATE = "as_of_date"
+AS_OF_DATE = "as_of_date"
 
 
 def ratio(numerator: exp.Expr, denominator: exp.Expr) -> exp.Expr:
@@ -287,7 +287,12 @@ def _raw(dimension: str, scope: _Scope, ontology: Ontology) -> exp.Expr:
     return _verdict(source.rule, {}, scope, ontology)
 
 
-def truncated(value: exp.Expr, grain: Grain) -> exp.Expr:
+def grouped_time(value: exp.Expr, grain: Grain) -> exp.Expr:
+    """시각을 `grain`으로 묶는 값. 단위의 시작으로 자른 날짜이거나 날짜에서 뽑은 번호다."""
+    if grain is Grain.DAY_OF_WEEK:
+        return exp.DayOfWeekIso(this=value)
+    if grain is Grain.HOUR:
+        return exp.Hour(this=value)
     return exp.cast(exp.func("DATE_TRUNC", exp.Literal.string(grain.value), value, dialect=DIALECT), "date")
 
 
@@ -327,12 +332,12 @@ def _value(ref: Dimension, scope: _Scope, ontology: Ontology) -> exp.Expr:
     value = _raw(ref.id, scope, ontology)
     if ref.grain is None:
         return value
-    return truncated(value, ref.grain)
+    return grouped_time(value, ref.grain)
 
 
 def is_text(ref: Dimension, ontology: Ontology) -> bool:
     """결과 열이 문자열인지 본다. 날짜와 수치는 타입을 지키려고 빈 값을 NULL로 둔다."""
-    if ref.bins:
+    if ordered_names(ref):
         return True
     return isinstance(ref, DimensionRef) and ref.id is not None and isinstance(
         ontology.dimensions[ref.id], CategoryDimension
@@ -351,6 +356,20 @@ def bin_labels(bins: list[float]) -> list[str]:
     edges = [f"{edge:g}" for edge in bins]
     between = [f"{low} 이상 {high} 미만" for low, high in zip(edges[:-1], edges[1:], strict=True)]
     return [f"{edges[0]} 미만", *between, f"{edges[-1]} 이상"]
+
+
+def ordered_names(ref: Dimension) -> Sequence[str]:
+    """글자순이 아니라 정해진 순서로 놓는 차원값의 이름. 구간과 요일이 여기에 든다."""
+    if ref.bins:
+        return bin_labels(ref.bins)
+    return ref.grain.number_names if isinstance(ref, DimensionRef) and ref.grain is not None else ()
+
+
+def named_numbers(value: exp.Expr, names: Sequence[str]) -> list[exp.If]:
+    """1부터 센 번호를 이름으로 바꾸는 `CASE`의 갈래."""
+    return [
+        exp.If(this=value.eq(exp.Literal.number(i)), true=exp.Literal.string(name)) for i, name in enumerate(names, 1)
+    ]
 
 
 def _empty_states(ref: Dimension, scope: _Scope, ontology: Ontology) -> list[tuple[exp.Expr, str]]:
@@ -377,6 +396,8 @@ def _shown(ref: Dimension, scope: _Scope, ontology: Ontology, renamed: list[str]
         below = zip(ref.bins, labels[:-1], strict=True)
         ifs = [exp.If(this=value < exp.convert(edge), true=label) for edge, label in below]
         ifs.append(exp.If(this=value >= exp.convert(ref.bins[-1]), true=labels[-1]))
+    else:
+        ifs = named_numbers(value, ordered_names(ref))
     dimension = ontology.dimensions[ref.id] if isinstance(ref, DimensionRef) and ref.id is not None else None
     if isinstance(dimension, CategoryDimension) and dimension.labels:
         ifs = [
@@ -407,11 +428,18 @@ def _condition(condition: Filter, scope: _Scope, ontology: Ontology, lenient: bo
 
 
 def time_bounds(condition: TimeRangeFilter, ontology: Ontology) -> tuple[date | None, date | None]:
-    """범위의 시작과 끝(끝은 포함하지 않는다). 최근 기간은 기준일부터 거꾸로 센다."""
+    """범위의 시작과 끝(끝은 포함하지 않는다). 최근 기간은 기준일부터 거꾸로 센다. 주는 기준일이 든 주부터 센다."""
     if condition.last is None:
         return condition.start, condition.end
-    as_of = ontology.reference_dates[_AS_OF_DATE].value
+    as_of = ontology.reference_dates[AS_OF_DATE].value
+    if condition.last.unit is PeriodUnit.WEEK:
+        return moved_back(week_start(as_of), condition.last.n - 1, PeriodUnit.WEEK), as_of
     return moved_back(as_of, condition.last.n, condition.last.unit), as_of
+
+
+def week_start(day: date) -> date:
+    """`day`가 든 주의 월요일."""
+    return day - timedelta(days=day.weekday())
 
 
 def moved_back(day: date, count: int, unit: PeriodUnit) -> date:
@@ -455,7 +483,11 @@ def days_meeting(filters: list[Filter], dimension: str, ontology: Ontology) -> t
 
 def _met_within_a_day(condition: TimeRangeFilter | DimensionFilter) -> TimeRangeFilter | DimensionFilter | None:
     """시각에 건 조건을, 만족하는 시각이 있는 날을 고르는 조건으로 바꾼다. 모든 날에 그런 시각이 있으면 None이다."""
-    if isinstance(condition, TimeRangeFilter) or condition.value is None or condition.op in (Op.LT, Op.LTE):
+    if isinstance(condition, TimeRangeFilter) or condition.value is None:
+        return condition
+    if condition.dimension.grain is Grain.HOUR:
+        return None
+    if condition.op in (Op.LT, Op.LTE):
         return condition
     moments = [str(value) for value in listed(condition.value)]
     values = [moment[:len("YYYY-MM-DD")] for moment in moments]
