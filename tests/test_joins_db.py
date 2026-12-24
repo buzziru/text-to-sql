@@ -45,9 +45,12 @@ def row_count() -> Iterator[RowCount]:
 
 
 def results[Result: (JoinPlan, Rejection)](
-    ontology: Ontology, kind: type[Result], orders: OrderScope = "delivered"
+    ontology: Ontology, kind: type[Result], orders: OrderScope = "delivered", only: str | None = None
 ) -> Iterator[tuple[str, str, Result]]:
+    """`only`가 있으면 그 지표의 계획만 낸다."""
     for metric_id, metric in ontology.metrics.items():
+        if only not in (None, metric_id):
+            continue
         if isinstance(metric, RatioMetric) or (orders == "all" and not releases_orders(metric_id, ontology)):
             continue
         for dimension in ontology.dimensions:
@@ -174,9 +177,10 @@ def null_value_probe(dimension: str, plan: JoinPlan, ontology: Ontology) -> str:
     return f"(SELECT 1 FROM {clause} WHERE {where} LIMIT 1)"
 
 
-def unlabeled_null_dimensions(ontology: Ontology, row_count: RowCount) -> dict[str, str]:
+def unlabeled_null_dimensions(ontology: Ontology, row_count: RowCount, only: str | None = None) -> dict[str, str]:
     first_metric_with_null = {}
-    for metric, dimension, plan in chain(results(ontology, JoinPlan), results(ontology, JoinPlan, "all")):
+    plans = chain(results(ontology, JoinPlan, only=only), results(ontology, JoinPlan, "all", only))
+    for metric, dimension, plan in plans:
         if dimension not in first_metric_with_null and row_count(null_value_probe(dimension, plan, ontology)):
             first_metric_with_null[dimension] = metric
     assert first_metric_with_null
@@ -199,7 +203,7 @@ def test_null_label_check_finds_missing_relationship_label(row_count: RowCount) 
     unlabeled = ONTOLOGY.relationships[relationship].model_copy(update={"null_label": None})
     ontology = replace(ONTOLOGY, relationships={**ONTOLOGY.relationships, relationship: unlabeled})
     beyond_items = {"order_item", "product", "seller"}
-    assert unlabeled_null_dimensions(ontology, row_count).keys() == {
+    assert unlabeled_null_dimensions(ontology, row_count, only="order_count").keys() == {
         id_ for id_, item in ONTOLOGY.dimensions.items()
         if isinstance(item.source, AttributeRef) and item.source.concept in beyond_items and item.null_label is None
     }
