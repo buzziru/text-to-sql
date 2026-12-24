@@ -11,6 +11,7 @@ from evaluator_shell import LOOK
 
 READABLE = {
     "question-reviewer": ("src/text_to_sql/ir.py", "src/text_to_sql/values.py", "ontology", "docs/question_checks"),
+    "sql-writer": ("ontology", "sql"),
 }
 WRITABLE = {
     "code-reviewer": ("_workspace/findings/code_review",),

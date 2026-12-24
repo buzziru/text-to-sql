@@ -61,7 +61,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "input=$(cat); case \"$input\" in *question-reviewer*) printf '%s' \"$input\" | uv run --no-sync --project \"$CLAUDE_PROJECT_DIR\" python \"$CLAUDE_PROJECT_DIR/.claude/hooks/agent_reads.py\" || exit 2;; esac"
+            "command": "input=$(cat); case \"$input\" in *question-reviewer*|*sql-writer*) printf '%s' \"$input\" | uv run --no-sync --project \"$CLAUDE_PROJECT_DIR\" python \"$CLAUDE_PROJECT_DIR/.claude/hooks/agent_reads.py\" || exit 2;; esac"
           }
         ]
       },
