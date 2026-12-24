@@ -186,7 +186,7 @@ def ir_per_problems(ir: IR, ontology: Ontology) -> Iterator[str]:
         if isinstance(entity, (EntityDimension, MetricFilter)):
             concepts = per_concepts(entity.per)
             if not meet_in_one_row(concepts, ontology):
-                yield f"{entity.metric}: {', '.join(concepts)}은 한 행에서 짝지어지지 않아 조합마다 집계하지 못한다"
+                yield f"{entity.metric}: 한 행에서 짝지어지지 않는 개체라 조합마다 집계하지 못한다({', '.join(concepts)})"
 
 
 def _looks_beyond_delivered(item: Filter) -> bool:
