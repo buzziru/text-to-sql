@@ -234,10 +234,10 @@ INVALID = {
     "bins가 오름차순이 아니다": Invalid(
         "bins는 비어 있지 않은 오름차순 경계 목록이다",
         {
-        "metrics": METRIC, "dimensions": [{"id": "customer_purchase_count", "bins": [3, 2]}]}),
+        "metrics": METRIC, "dimensions": [{"id": "purchase_date_count", "bins": [3, 2]}]}),
     "bins가 비었다": Invalid(
         "bins는 비어 있지 않은 오름차순 경계 목록이다",
-        {"metrics": METRIC, "dimensions": [{"id": "customer_purchase_count", "bins": []}]}),
+        {"metrics": METRIC, "dimensions": [{"id": "purchase_date_count", "bins": []}]}),
     "grain과 bins를 함께 쓴다": Invalid(
         "grain과 bins를 함께 쓰지 않는다",
         {
@@ -246,7 +246,7 @@ INVALID = {
         "조건에는 bins를 쓰지 않는다",
         {
         "metrics": METRIC,
-        "filters": [dimension_filter({"id": "customer_purchase_count", "bins": [2]}, ">", 1)]}),
+        "filters": [dimension_filter({"id": "purchase_date_count", "bins": [2]}, ">", 1)]}),
     "between에 값이 하나다": Invalid(
         "between의 value는 [하한, 상한] 두 값이다",
         {"metrics": METRIC, "filters": [dimension_filter(STATE, "between", [1])]}),

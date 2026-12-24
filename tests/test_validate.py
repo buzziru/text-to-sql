@@ -312,7 +312,7 @@ def released_entity_dimension(metric: str, orders: OrderScope) -> IR:
     released_result, released_minus, released_divide, released_having, released_metric_filter,
     released_metric_filter_minus, released_entity_dimension,
 ])
-def test_only_order_and_payment_metrics_release_delivered_in_every_place(
+def test_only_metrics_within_one_order_release_delivered_in_every_place(
     build: Callable[[str, OrderScope], IR], metric: str
 ) -> None:
     problems = list(ir_order_problems(build(metric, "all"), ONTOLOGY))
