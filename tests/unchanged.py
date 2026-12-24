@@ -1,6 +1,6 @@
 import ast
 import hashlib
-from collections.abc import Container
+from collections.abc import Collection, Container
 from pathlib import Path
 
 MODULE_ROOTS = ("src", ".claude/hooks", ".claude/harness", "scripts", "tests")
@@ -92,3 +92,12 @@ def updated(passed_with: dict[str, str], outcomes: dict[str, bool], current: dic
         if ok and module_of(nodeid) in current
     }
     return {nodeid: known for nodeid, known in passed_with.items() if nodeid not in outcomes} | passed
+
+
+def still_failed(failed: dict[str, bool], ran: Collection[str], skipped: Collection[str]) -> dict[str, bool]:
+    """실패 기록에서 이번에 건너뛴 테스트와, 이번에 테스트가 돈 파일의 모으기 실패를 뺀다.
+
+    모으다 실패한 파일은 파일 이름으로 기록에 오르고, 여러 프로세스로 돌리면 다시 모아도 지워지지 않는다.
+    """
+    collected = {nodeid.split("::")[0] for nodeid in (*ran, *skipped)}
+    return {nodeid: value for nodeid, value in failed.items() if nodeid not in skipped and nodeid not in collected}

@@ -7,8 +7,10 @@ import unchanged
 pytest_plugins = ["pytester"]
 
 PASSED_WITH = "text_to_sql/passed_with"
+LAST_FAILED = "cache/lastfailed"
 fingerprints = pytest.StashKey[dict[str, str]]()
 outcomes: dict[str, bool] = {}
+skipped: set[str] = set()
 
 
 def pytest_sessionstart(session: pytest.Session) -> None:
@@ -18,23 +20,29 @@ def pytest_sessionstart(session: pytest.Session) -> None:
 def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
     cache = getattr(config, "cache", None)
     passed_with = cache.get(PASSED_WITH, {}) if cache else {}
-    failed = cache.get("cache/lastfailed", {}) if cache else {}
+    failed = cache.get(LAST_FAILED, {}) if cache else {}
     for item in items:
         if unchanged.skippable(item.nodeid, passed_with, config.stash[fingerprints], failed):
             item.add_marker(pytest.mark.skip(reason="지난번 통과한 뒤로 관련 파일이 바뀌지 않음"))
 
 
 def pytest_runtest_logreport(report: pytest.TestReport) -> None:
+    if report.skipped:
+        skipped.add(report.nodeid)
     if report.failed or (report.when == "call" and report.passed):
         outcomes[report.nodeid] = report.passed and outcomes.get(report.nodeid, True)
 
 
+@pytest.hookimpl(trylast=True)
 def pytest_sessionfinish(session: pytest.Session) -> None:
     config = session.config
     cache = getattr(config, "cache", None)
     if hasattr(config, "workerinput") or not cache:
         return
     cache.set(PASSED_WITH, unchanged.updated(cache.get(PASSED_WITH, {}), outcomes, config.stash[fingerprints]))
+    failed = cache.get(LAST_FAILED, {})
+    if (still_failed := unchanged.still_failed(failed, outcomes, skipped)) != failed:
+        cache.set(LAST_FAILED, still_failed)
 
 
 def resolved(hint: object) -> object:

@@ -96,3 +96,15 @@ def test_only_passed_tests_are_skipped_until_their_files_change() -> None:
     assert skipped(current | {"test_sql": "sql-2"}) == {not_run}
     assert skipped(current, frozenset({passed})) == {not_run}
     assert skipped(current, frozenset({"tests/test_hook.py"})) == {passed}
+
+
+def test_skipped_tests_and_collected_files_leave_the_failure_record() -> None:
+    failed = {
+        "tests/test_sql.py": True,
+        "tests/test_sql.py::test_a": True,
+        "tests/test_sql.py::test_b": True,
+        "tests/test_hook.py": True,
+    }
+    ran, skipped = {"tests/test_sql.py::test_a"}, {"tests/test_sql.py::test_b"}
+    kept = {"tests/test_sql.py::test_a": True, "tests/test_hook.py": True}
+    assert unchanged.still_failed(failed, ran, skipped) == kept
