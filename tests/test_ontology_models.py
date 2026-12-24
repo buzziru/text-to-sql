@@ -244,9 +244,14 @@ def replaced(path: str, old: str, new: str, message: str) -> BrokenFile:
 
 @pytest.mark.parametrize("case", [
     BrokenFile(
-        "dimensions/customer/copy.yaml",
+        "dimensions/seller/r_score.yaml",
         lambda root: (root / "dimensions/customer/r_score.yaml").read_text("utf-8"),
         "중복 id",
+    ),
+    BrokenFile(
+        "dimensions/customer/f_score.yaml",
+        lambda root: (root / "dimensions/customer/r_score.yaml").read_text("utf-8"),
+        "파일 이름이 id r_score와 다르다",
     ),
     BrokenFile("metrics/review.yaml", lambda root: "metric: []", "맨 위 키"),
     BrokenFile("metrics/review.yaml", lambda root: "", "맨 위 키"),
