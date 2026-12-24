@@ -262,6 +262,9 @@ def test_constraint_with_same_id_does_not_hide_dimension_problem() -> None:
     ),
     Violation("metrics", "product_amount", {"source": {"table": "t", "column": ["a", "b"]}}, "operation은"),
     Violation(
+        "metrics", "product_amount", {"source": {"table": "t", "column": ["a", "b"], "operation": "pair"}}, "pair는",
+    ),
+    Violation(
         "dimensions", "purchase_date", {"aliases": [{"text": "a", "grain": "hour"}], "time_grains": ["day"]}, "hour",
     ),
     Violation("dimensions", "customer_state", {"labels": {}}, "labels"),
