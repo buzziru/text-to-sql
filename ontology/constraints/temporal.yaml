@@ -83,4 +83,67 @@ constraints:
         right: review_answered_at
 
     null_policy: skip_when_either_is_null
+    severity: error
+    check: review_answered_before_creation
+
+  - id: shipping_limit_after_purchase
+    name: Shipping Limit After Purchase
+    concept: order_item
+    type: temporal
+
+    description: >
+      상품 항목의 발송 기한은 그 주문의 구매 시각보다 빠르지 않아야 한다.
+
+    attributes:
+      - order.purchased_at
+      - shipping_limit_at
+
+    conditions:
+      - left: order.purchased_at
+        operator: <=
+        right: shipping_limit_at
+
+    null_policy: skip_when_either_is_null
+    severity: error
+    check: purchase_after_shipping_limit
+
+  - id: shipping_limit_after_approval
+    name: Shipping Limit After Approval
+    concept: order_item
+    type: temporal
+
+    description: >
+      상품 항목의 발송 기한은 그 주문의 승인 시각보다 빠르지 않아야 한다.
+
+    attributes:
+      - order.approved_at
+      - shipping_limit_at
+
+    conditions:
+      - left: order.approved_at
+        operator: <=
+        right: shipping_limit_at
+
+    null_policy: skip_when_either_is_null
+    severity: warning
+
+  - id: shipping_limit_before_estimated_delivery
+    name: Shipping Limit Before Estimated Delivery
+    concept: order_item
+    type: temporal
+
+    description: >
+      상품 항목의 발송 기한은 그 주문의 예상 배송일보다 늦지 않아야 한다. 날짜로 비교하며, 예상 배송일 당일인 기한은
+      위반이 아니다.
+
+    attributes:
+      - shipping_limit_at
+      - order.estimated_delivery_date
+
+    conditions:
+      - left: shipping_limit_at
+        operator: <=
+        right: order.estimated_delivery_date
+
+    null_policy: skip_when_either_is_null
     severity: warning

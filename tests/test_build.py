@@ -178,6 +178,18 @@ VIOLATIONS = [
         "order_approved_at - INTERVAL 1 YEAR AS",
         "purchase_after_approval",
     ),
+    (
+        "02_order_items.sql",
+        "shipping_limit_date AS",
+        "shipping_limit_date - INTERVAL 5 YEAR AS",
+        "purchase_after_shipping_limit",
+    ),
+    (
+        "04_order_reviews.sql",
+        "review_answer_timestamp AS",
+        "review_answer_timestamp - INTERVAL 5 YEAR AS",
+        "review_answered_before_creation",
+    ),
 ]
 
 
