@@ -335,7 +335,7 @@ INVALID = {
             "output": "previous"}]}],
         "dimensions": [MONTH]}),
     "change의 시간 범위에 끝이 없다": Invalid(
-        "change.time_dimension이 dimensions에도, 시작과 끝이 있는 시간 범위에도 없어 앞당길 기간이 없다",
+        "change.time_dimension이 dimensions에도, 시작과 끝이 있는 시간 범위에도 없어 비교할 기간이 없다",
         {
         "metrics": [{"id": "order_count", "calc": [{
             "type": "change", "time_dimension": "purchase_date", "shift": 1, "unit": "year",
@@ -376,13 +376,13 @@ INVALID = {
         "metrics": METRIC, "dimensions": [STATE, MONTH],
         "order_by": [{"by": "order_count"}], "limit": {"n": 3, "per": ["customer_state", "customer_state"]}}),
     "change의 시간 차원이 어디에도 없다": Invalid(
-        "change.time_dimension이 dimensions에도, 시작과 끝이 있는 시간 범위에도 없어 앞당길 기간이 없다",
+        "change.time_dimension이 dimensions에도, 시작과 끝이 있는 시간 범위에도 없어 비교할 기간이 없다",
         {
         "metrics": [{"id": "order_count", "calc": [{
             "type": "change", "time_dimension": "purchase_date", "shift": 1, "unit": "year",
             "output": "previous"}]}],
         "dimensions": [STATE]}),
-    "change로 앞당길 시간 차원을 dimension 조건으로 좁힌다": Invalid(
+    "change로 비교할 시간 차원을 dimension 조건으로 좁힌다": Invalid(
         "change로 비교할 시간 차원의 기간은 time_range로, 보일 행은 having으로 적는다",
         {
         "metrics": [{"id": "order_count", "calc": [{
@@ -404,6 +404,23 @@ INVALID = {
             "type": "change", "time_dimension": "purchase_date", "shift": 1, "unit": "month",
             "output": "previous"}]}],
         "dimensions": [MONTH], "filters": [dimension_filter(MONTH, "!=", "2018-03-01")]}),
+    "일별 change에서 grain 없이 하루를 뺀다": Invalid(
+        "change로 비교할 시간 차원의 기간은 time_range로, 보일 행은 having으로 적는다",
+        {
+        "metrics": [{"id": "review_count", "calc": [{
+            "type": "change", "time_dimension": "review_created_date", "shift": 1, "unit": "day",
+            "output": "previous"}]}],
+        "dimensions": [{"id": "review_created_date", "grain": "day"}],
+        "filters": [dimension_filter({"id": "review_created_date"}, "!=", "2018-03-10")]}),
+    "나누지 않은 change에서 한 달을 뺀다": Invalid(
+        "change로 비교할 시간 차원의 기간은 time_range로, 보일 행은 having으로 적는다",
+        {
+        "metrics": [{"id": "order_count", "calc": [{
+            "type": "change", "time_dimension": "purchase_date", "shift": 1, "unit": "year",
+            "output": "previous"}]}],
+        "filters": [
+            {"kind": "time_range", "dimension": "purchase_date", "start": "2018-01-01", "end": "2018-07-01"},
+            dimension_filter(MONTH, "!=", "2018-03-01")]}),
     "나누지 않은 지표의 change에서 나눌 지표만 시간으로 나눈다": Invalid(
         "change를 하는 지표를 시간 차원으로 나누지 않았으면 나눌 지표도 그 차원으로 나누지 않는다",
         {
@@ -878,7 +895,7 @@ def test_change_unit_matches_grain(case: GrainUnit) -> None:
     if case.allowed:
         IR.model_validate(ir)
     else:
-        message = f"{case.grain} grain으로 나눈 결과는 {case.unit} 단위로 앞당겨 비교하지 못한다"
+        message = f"{case.grain} grain으로 나눈 결과는 {case.unit} 단위로 이전 기간과 비교하지 못한다"
         with pytest.raises(ValidationError, match=message):
             IR.model_validate(ir)
 

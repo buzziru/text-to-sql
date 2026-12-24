@@ -562,23 +562,26 @@ class MovingAverage(_Model):
 
 
 class Change(_Model):
-    """`time_dimension`의 시간을 `shift` `unit`만큼 앞당겨 같은 지표를 다시 잰 값과 비교한다.
+    """같은 지표를 `time_dimension`에서 `shift` `unit`만큼 이전인 비교 기간에 다시 잰 값과 비교한다.
 
     결과를 그 시간 차원으로 나눴으면 행마다 비교하고(월별 매출의 전월 대비), 나누지 않았으면
-    그 차원에 걸린 범위(IR이나 지표의 `filters`)를 통째로 앞당긴다(올해 1~8월과 작년 1~8월). 이때 범위에는
+    그 차원에 걸린 범위(IR이나 지표의 `filters`)를 통째로 비교 기간으로 옮긴다(올해 1~8월과 작년 1~8월). 이때 범위에는
     시작과 끝이 모두 있어야 한다. 이 경우 비교 기간에만 있는 차원값도 행으로 남긴다(8월에 판매가 없어진
     판매자의 7월 대비 매출). 지표마다 기간을 `filters`로 나눠 적지 않고 이 계산을 쓴다.
 
-    비교 기간의 값은 IR의 시간 범위 밖에 있어도 가져온다. 시간 차원으로 나눴으면 `unit`은 앞당긴 시점이 그 grain의
-    시작 시점이 되는 단위만 쓴다(월별 결과에 day나 week는 쓰지 않는다). 앞당긴 달에 같은 날이 없으면 그 달의 말일과
+    비교 기간의 값은 IR의 시간 범위 밖에 있어도 가져온다. 시간 차원으로 나눴으면 `unit`은 비교할 시점이 그 grain의
+    시작 시점이 되는 단위만 쓴다(월별 결과에 day나 week는 쓰지 않는다). 비교할 달에 같은 날이 없으면 그 달의 말일과
     비교한다(3월 29~31일의 한 달 전은 모두 2월 28일).
 
-    개체별 지표 조건(MetricFilter) 안의 기간은 앞당기지 않는다. 같은 개체가 비교 기간에 낸 값과 비교한다.
-    개체를 묶는 차원(`EntityDimension`)의 `filters`에 있는 기간도 앞당기지 않는다.
+    개체별 지표 조건(MetricFilter) 안의 기간은 비교 기간으로 옮기지 않고 그대로 둔다. 같은 개체가 비교 기간에 낸
+    값과 비교한다. 개체를 묶는 차원(`EntityDimension`)의 `filters`에 있는 기간도 그대로 둔다.
 
-    앞당길 시간 차원의 기간은 `DimensionFilter`로 고르지 않고 `TimeRangeFilter`로 적는다. 결과에서 보일 행은
-    `DimensionHaving`으로 고른다. 요일이나 시간대를 고르는 조건과, 결과 행보다 짧은 기간을 빼는 조건(월별
-    결과에서 하루를 빼는 `!=`)은 쓸 수 있고, 앞당기지 않고 두 기간에 그대로 건다.
+    비교할 시간 차원의 기간은 `DimensionFilter`로 고르지 않고 `TimeRangeFilter`로 적는다. 결과에서 보일 행은
+    `DimensionHaving`으로 고른다. `DimensionFilter`로 날짜를 거는 것은 하루를 빼는 조건(`!=`, `not_in`)만 되고, 두
+    기간에 그대로 건다. 일별 결과에서는 그 조건도 쓰지 않는다.
+
+    범위를 통째로 옮길 때는 결과를 같은 주문의 다른 시각으로 나누지 않는다. 배송 월로 나누면 작년에 구매한 주문은
+    작년 배송 월의 행이 되어 비교할 행이 없다. 이때는 `time_dimension`에 결과를 나눈 시각을 적는다.
     """
 
     type: Literal["change"]
@@ -619,7 +622,7 @@ class Divide(Measure):
     받는다(주마다 SP 매출의 몇 배인지).
 
     `divide` 뒤의 `change`는 비교 기간에서도 비율을 구한 뒤 비교한다. 결과를 그 시간 차원으로 나누지
-    않았으면 나눌 지표의 `filters`에 있는 기간도 함께 앞당긴다.
+    않았으면 나눌 지표의 `filters`에 있는 기간도 함께 비교 기간으로 옮긴다.
     """
 
     type: Literal["divide"]
@@ -627,19 +630,20 @@ class Divide(Measure):
 
 
 def _picks_period(condition: DimensionFilter, row_grain: Grain | None) -> bool:
-    """시간 차원의 조건이 비교 기간의 행을 통째로 거를 수 있는지.
+    """시간 차원의 조건이 비교할 기간이나 행을 고르는 것이라 두 기간에 그대로 걸 수 없는지.
 
-    `row_grain`은 결과 행의 단위이고, 그 시간으로 나누지 않았으면 None이다.
+    `row_grain`은 결과 행의 단위이고, 그 시간으로 나누지 않았으면 None이다. 하루를 빼는 조건은 일별 결과에서만 행을
+    고른다.
     """
     grain = condition.dimension.grain
     if condition.value is None or (grain is not None and grain not in _TRUNCATING_GRAINS):
         return False
-    is_within_row = grain is None or row_grain is None or list(Grain).index(grain) < list(Grain).index(row_grain)
-    return not (condition.op.is_negative and is_within_row)
+    leaves_out_days = condition.op.is_negative and grain in (None, Grain.DAY)
+    return not leaves_out_days or row_grain is Grain.DAY
 
 
 def compared_time(change: Change, column: str | None, dimensions: list[Dimension]) -> str | None:
-    """`dimensions`로 나눈 집계를 비교 기간에서 잴 때 앞당길 시간 차원. 앞당기지 않는 집계면 None이다.
+    """`dimensions`로 나눈 집계를 비교 기간에서 잴 때 기간을 옮길 시간 차원. 그대로 두는 집계면 None이다.
 
     `column`은 `change`를 하는 지표가 비교할 시간 차원을 놓은 결과 열이고, 그 시간으로 나누지 않았으면 None이다.
     """
@@ -674,8 +678,8 @@ class MetricRef(Measure):
     `running_total`, `change`, `minus` 가운데 하나를 두거나, `divide` 뒤에 `change`나 `minus`를, `running_total` 뒤에
     `minus`를 둔다.
     `share` 뒤의 `change`는 비교 기간에서도
-    비중을 구한 뒤 비교한다. 분모의 기간은 시간 범위를 통째로 앞당길 때와 `within`에 그 시간 차원이 있을 때
-    함께 앞당긴다. 결과를 그 시간 차원으로 나누고 `within`에 넣지 않았으면 분모는 원래 범위의 전체 그대로다.
+    비중을 구한 뒤 비교한다. 분모의 기간은 시간 범위를 통째로 비교 기간으로 옮길 때와 `within`에 그 시간 차원이 있을
+    때 함께 옮긴다. 결과를 그 시간 차원으로 나누고 `within`에 넣지 않았으면 분모는 원래 범위의 전체 그대로다.
 
     `params`에는 지표가 받는 파라미터의 값을 적는다(45일 내 재구매율은 `{"days": 45}`). 값만 다른
     같은 지표를 여러 열로 두면 `name`을 붙인다.
@@ -1017,11 +1021,11 @@ class IR(_Model):
                 raise ValueError("change는 day~year grain으로 나눈 시간 차원에만 쓴다")
             if change.unit not in _CHANGE_UNITS[grain]:
                 raise ValueError(
-                    f"{grain} grain으로 나눈 결과는 {change.unit} 단위로 앞당겨 비교하지 못한다"
+                    f"{grain} grain으로 나눈 결과는 {change.unit} 단위로 이전 기간과 비교하지 못한다"
                 )
         elif not self._has_closed_range(change.time_dimension, metric):
             raise ValueError(
-                "change.time_dimension이 dimensions에도, 시작과 끝이 있는 시간 범위에도 없어 앞당길 기간이 없다"
+                "change.time_dimension이 dimensions에도, 시작과 끝이 있는 시간 범위에도 없어 비교할 기간이 없다"
             )
         column = grouped[0].ref if grouped else None
         for measure in (metric, *(calc for calc in metric.calc if isinstance(calc, (Minus, Divide)))):

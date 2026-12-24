@@ -301,7 +301,7 @@ def _looks_beyond_delivered(item: Filter) -> bool:
 
 
 def ir_calc_problems(ir: IR, ontology: Ontology) -> Iterator[str]:
-    """누적할 차원에 순서가 있는지, 보이는 행을 더할 수 있는 지표인지 본다."""
+    """누적할 차원에 순서가 있는지, 비교 기간에도 같은 행이 있는지, 보이는 행을 더할 수 있는 지표인지 본다."""
     dimensions = {dimension.ref: dimension for dimension in ir.dimensions}
     for metric in ir.metrics:
         for calc in metric.calc:
@@ -313,8 +313,26 @@ def ir_calc_problems(ir: IR, ontology: Ontology) -> Iterator[str]:
                     and not ontology.dimensions[along.id].is_ordered
                 ):
                     yield f"{metric.ref}: {calc.along}은 순서가 있는 차원이 아니라 누적하지 못한다"
+            if isinstance(calc, Change):
+                yield from _change_problems(metric, calc, ir, ontology)
         if ir.totals == "shown" and not any(isinstance(calc, _BLANK_IN_TOTALS) for calc in metric.calc):
             yield from _shown_total_problems(metric, ontology)
+
+
+def _change_problems(metric: ResultMetric, change: Change, ir: IR, ontology: Ontology) -> Iterator[str]:
+    """기간을 통째로 옮기면서 같은 주문의 다른 시각으로 나누면, 비교 기간의 주문은 다른 행에 든다."""
+    times = {
+        ref.id: ontology.dimension_concept(ref.id)
+        for ref in metric.split(ir.dimensions)
+        if isinstance(ref, DimensionRef) and ref.id is not None
+        and isinstance(ontology.dimensions[ref.id], TimeDimension)
+    }
+    moved = change.time_dimension
+    if moved in times or not in_one_order(ontology.dimension_concept(moved), ontology):
+        return
+    for id_, concept in times.items():
+        if in_one_order(concept, ontology):
+            yield f"{metric.ref}: {id_}로 나눈 결과는 {moved}의 기간으로 비교하지 못한다. change에 {id_}를 적는다"
 
 
 def _shown_total_problems(metric: ResultMetric, ontology: Ontology) -> Iterator[str]:
