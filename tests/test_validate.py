@@ -264,6 +264,7 @@ ORDER_STATUS = DimensionRef(id="order_status")
 CANCELED = DimensionFilter(kind="dimension", dimension=ORDER_STATUS, op=Op.EQ, value="canceled")
 DELIVERED = DimensionFilter(kind="dimension", dimension=ORDER_STATUS, op=Op.EQ, value="delivered")
 ALL_ORDERS = MetricRef(id="order_count", orders="all")
+ORDER_SCOPES: tuple[OrderScope, ...] = ("delivered", "all")
 BY_STATE = DimensionRef(id="customer_state")
 
 
@@ -311,13 +312,13 @@ def released_entity_dimension(metric: str, orders: OrderScope) -> IR:
     released_result, released_minus, released_divide, released_having, released_metric_filter,
     released_metric_filter_minus, released_entity_dimension,
 ])
-def test_only_order_metrics_release_delivered_in_every_place(
+def test_only_order_and_payment_metrics_release_delivered_in_every_place(
     build: Callable[[str, OrderScope], IR], metric: str
 ) -> None:
     problems = list(ir_order_problems(build(metric, "all"), ONTOLOGY))
     assert len(problems) == 1, problems
     assert list(ir_order_problems(build(metric, "delivered"), ONTOLOGY)) == []
-    for releasable in ("customer_count", "average_order_value"):
+    for releasable in ("customer_count", "average_order_value", "payment_amount", "payment_count"):
         assert list(ir_order_problems(build(releasable, "all"), ONTOLOGY)) == []
 
 
@@ -490,11 +491,30 @@ def entity_dimension_per(per: str, orders: OrderScope) -> IR:
 
 
 @pytest.mark.parametrize("build", [entity_metric_filter, entity_metric_filter_minus, entity_dimension_per])
-def test_only_customer_entities_keep_delivered(build: Callable[[str, OrderScope], IR]) -> None:
-    assert list(ir_order_problems(build("customer", "all"), ONTOLOGY)) != []
-    assert list(ir_order_problems(build("customer", "delivered"), ONTOLOGY)) == []
-    for per in ("seller", "order"):
-        assert list(ir_order_problems(build(per, "all"), ONTOLOGY)) == []
+def test_every_entity_releases_delivered(build: Callable[[str, OrderScope], IR]) -> None:
+    for per in ("customer", "seller", "order"):
+        for orders in ORDER_SCOPES:
+            assert list(ir_order_problems(build(per, orders), ONTOLOGY)) == []
+
+
+@pytest.mark.parametrize("metric", ["late_order_count", "repeat_customer_count"])
+def test_customer_entities_keep_delivered_only_metrics(metric: str) -> None:
+    def problems(orders: OrderScope) -> list[list[str]]:
+        condition = MetricFilter(kind="metric", metric=metric, orders=orders, per="customer", op=Op.GTE, value=1)
+        subtracted = MetricFilter(
+            kind="metric", metric="order_count", orders=orders, minus=Subtrahend(metric=metric),
+            per="customer", op=Op.GTE, value=1,
+        )
+        dimension = EntityDimension(metric=metric, orders=orders, per="customer", name="group")
+        irs = [
+            IR(metrics=[ALL_ORDERS], filters=[condition]),
+            IR(metrics=[ALL_ORDERS], filters=[subtracted]),
+            IR(metrics=[ALL_ORDERS], dimensions=[dimension]),
+        ]
+        return [list(ir_order_problems(ir, ONTOLOGY)) for ir in irs]
+
+    assert [len(found) for found in problems("all")] == [1, 1, 1]
+    assert problems("delivered") == [[], [], []]
 
 
 class ShownValue(NamedTuple):
