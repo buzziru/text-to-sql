@@ -714,7 +714,13 @@ def _missing_in_rules(ontology: Ontology) -> Iterator[str]:
 def _missing_in_constraints(ontology: Ontology, checks: Path) -> Iterator[str]:
     for id_, item in ontology.constraints.items():
         yield from _missing(id_, [item.concept], ontology.concepts)
-        names = _attributes(item.concept, ontology).keys() | ontology.metrics.keys()
+        linked = {
+            f"{concept}.{name}"
+            for concept, steps in ontology.graph.paths_from(item.concept).items()
+            if steps and not any(step.fans_out for step in steps)
+            for name in _attributes(concept, ontology)
+        }
+        names = _attributes(item.concept, ontology).keys() | ontology.metrics.keys() | linked
         yield from _missing(id_, item.attributes, names)
         yield from _missing(id_, item.required_relationships, ontology.relationships)
         for condition in item.conditions:

@@ -356,6 +356,10 @@ def replaced(path: str, old: str, new: str, message: str) -> BrokenFile:
     BrokenFile("metrics/review.yaml", lambda root: "", "맨 위 키"),
     BrokenFile("notes/a.yaml", lambda root: "id: a", "읽는 곳이 없는 파일"),
     replaced("constraints/order.yaml", "rule: valid_order", "rule: missing", "없는 이름 missing"),
+    replaced(
+        "constraints/temporal.yaml", "left: order.purchased_at", "left: order_item.shipping_limit_at",
+        "없는 이름 order_item.shipping_limit_at",
+    ),
     replaced("dimensions/order_customer/customer_state.yaml", "name:", "nmae:", "nmae"),
 ])
 def test_load_fails_on_broken_files(root: Path, case: BrokenFile) -> None:
