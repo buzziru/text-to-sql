@@ -28,10 +28,10 @@ def test_compiled_gold_ir_matches_gold_sql(pair: Pair, con: duckdb.DuckDBPyConne
         compiled = compile_ir(ir, ONTOLOGY)
     except NotCompiledYet as unbuilt:
         pytest.skip(str(unbuilt))
-    names = [d.ref for d in ir.dimensions] + [m.ref for m in ir.metrics]
     expected = con.sql(pair.sql).fetchall()
     actual = con.sql(compiled.sql()).fetchall()
-    assert same_result(expected, actual, compiled.dimensions, [names.index(order.by) for order in ir.order_by])
+    sort_columns = [compiled.columns.index(order.by) for order in ir.order_by]
+    assert same_result(expected, actual, compiled.dimensions, sort_columns)
 
 
 def test_same_ir_compiles_to_same_sql() -> None:
