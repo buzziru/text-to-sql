@@ -106,7 +106,7 @@ class MetricGrain(_Model):
 class MetricSource(_Model):
     table: Text
     column: Text | Annotated[list[Text], Field(min_length=2, max_length=2)]
-    operation: Literal["add", "days_between"] | None = None
+    operation: Literal["add", "days_between", "hours_between"] | None = None
 
     @model_validator(mode="after")
     def _operation_needs_two_columns(self) -> Self:

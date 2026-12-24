@@ -1,0 +1,18 @@
+id: seller_city
+
+name: Seller City
+
+aliases:
+  - 판매자 도시
+
+description: >
+  이름이 같은 도시가 여러 주에 있다.
+
+source:
+  concept: seller
+  attribute: seller_city
+
+data_type: string
+
+group_with:
+  - seller_state

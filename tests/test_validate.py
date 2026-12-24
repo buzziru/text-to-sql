@@ -318,7 +318,7 @@ def test_only_order_and_payment_metrics_release_delivered_in_every_place(
     problems = list(ir_order_problems(build(metric, "all"), ONTOLOGY))
     assert len(problems) == 1, problems
     assert list(ir_order_problems(build(metric, "delivered"), ONTOLOGY)) == []
-    for releasable in ("customer_count", "average_order_value", "payment_amount", "payment_count"):
+    for releasable in ("customer_count", "average_order_value", "payment_amount", "payment_count", "review_count"):
         assert list(ir_order_problems(build(releasable, "all"), ONTOLOGY)) == []
 
 

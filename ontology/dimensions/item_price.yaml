@@ -1,0 +1,17 @@
+id: item_price
+
+name: Item Price
+
+aliases:
+  - 상품 가격
+  - 상품 단가
+  - 판매 가격
+
+description: >
+  주문에 든 상품 한 개의 가격이다. 여러 상품을 더한 매출(product_revenue)과 다르다.
+
+source:
+  concept: order_item
+  attribute: price
+
+data_type: number

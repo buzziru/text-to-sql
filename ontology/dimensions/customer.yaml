@@ -1,0 +1,12 @@
+id: customer
+
+name: Customer
+
+aliases:
+  - 고객
+
+source:
+  concept: customer
+  attribute: customer_unique_id
+
+data_type: string

@@ -1,0 +1,24 @@
+id: second_purchase_date
+
+name: Second Purchase Date
+
+aliases:
+  - 두 번째 구매 시점
+  - 첫 재구매 시점
+  - {text: 두 번째 구매일, grain: day}
+  - {text: 두 번째 구매월, grain: month}
+  - {text: 첫 재구매일, grain: day}
+
+source:
+  concept: customer
+  attribute: second_purchase_at
+
+data_type: timestamp
+
+null_label: 두 번째 구매 없음
+
+time_grains:
+  - day
+  - month
+  - quarter
+  - year

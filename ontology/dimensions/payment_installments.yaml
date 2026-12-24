@@ -1,0 +1,13 @@
+id: payment_installments
+
+name: Payment Installments
+
+aliases:
+  - 할부 횟수
+  - 할부 개월 수
+
+source:
+  concept: payment
+  attribute: payment_installments
+
+data_type: number

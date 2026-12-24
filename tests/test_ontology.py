@@ -134,7 +134,11 @@ AGGREGATES = {
     "SUM": "SUM({})", "COUNT": "COUNT({})", "COUNT_DISTINCT": "COUNT(DISTINCT {})",
     "AVG": "AVG({})", "MEDIAN": "MEDIAN({})",
 }
-OPERATIONS = {"add": "{} + {}", "days_between": "DATE_DIFF('day', CAST({} AS DATE), CAST({} AS DATE))"}
+OPERATIONS = {
+    "add": "{} + {}",
+    "days_between": "DATE_DIFF('day', CAST({} AS DATE), CAST({} AS DATE))",
+    "hours_between": "DATE_DIFF('second', {}, {}) / 3600",
+}
 
 
 def metric_sql(item: Item, params: Params = SAMPLE_PARAMS) -> str:
@@ -234,7 +238,7 @@ def test_gold_date_check_finds_violations_per_file() -> None:
         "03_fact_orders.sql: 날짜 리터럴은 기준일 별칭으로만 쓴다"]
 
 
-def test_metrics_on_all_orders_count_valid_orders_by_default() -> None:
+def test_metrics_on_all_orders_count_valid_orders_by_default(columns: Columns) -> None:
     missing = [
         id_ for id_, item in METRICS.items()
         if item["aggregation"] != "RATIO"
@@ -242,6 +246,7 @@ def test_metrics_on_all_orders_count_valid_orders_by_default() -> None:
             item["default_filters"]
             if item["source"]["table"] == "gold.dim_customers"
             else {"rule": "valid_order"} in item["default_filters"]
+            or (item["source"]["table"], "order_id") not in columns
         )
     ]
     assert missing == []

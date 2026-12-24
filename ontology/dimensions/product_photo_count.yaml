@@ -1,0 +1,14 @@
+id: product_photo_count
+
+name: Product Photo Count
+
+aliases:
+  - 상품 사진 수
+
+source:
+  concept: product
+  attribute: product_photos_qty
+
+data_type: number
+
+null_label: 사진 수 기록 없음

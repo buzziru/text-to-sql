@@ -1,0 +1,13 @@
+id: seller
+
+name: Seller
+
+aliases:
+  - 판매자
+  - 셀러
+
+source:
+  concept: seller
+  attribute: seller_id
+
+data_type: string

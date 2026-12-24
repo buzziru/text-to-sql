@@ -1,0 +1,15 @@
+id: shipping_distance
+
+name: Shipping Distance
+
+aliases:
+  - 배송 거리
+  - 고객과 판매자 사이 거리
+
+source:
+  concept: order_item
+  attribute: distance_km
+
+data_type: number
+
+null_label: 거리 알 수 없음

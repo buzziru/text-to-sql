@@ -1,0 +1,21 @@
+metrics:
+  - id: product_count
+    name: Product Count
+    aliases:
+      - 상품 수
+      - 등록 상품 수
+
+    description: >
+      등록된 상품의 수. 팔리지 않은 상품도 센다.
+
+    aggregation: COUNT_DISTINCT
+
+    grain:
+      concept: product
+      attribute: product_id
+
+    source:
+      table: silver.products
+      column: product_id
+
+    default_filters: []

@@ -1,0 +1,12 @@
+id: product
+
+name: Product
+
+aliases:
+  - 상품
+
+source:
+  concept: product
+  attribute: product_id
+
+data_type: string

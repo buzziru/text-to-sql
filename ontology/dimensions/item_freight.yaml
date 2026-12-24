@@ -1,0 +1,16 @@
+id: item_freight
+
+name: Item Freight
+
+aliases:
+  - 상품별 배송비
+  - 상품 한 개의 배송비
+
+description: >
+  주문에 든 상품 한 개의 배송비다. 여러 상품을 더한 배송비(freight_amount)와 다르다.
+
+source:
+  concept: order_item
+  attribute: freight_value
+
+data_type: number
