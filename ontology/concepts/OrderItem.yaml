@@ -78,7 +78,7 @@ attributes:
     data_type: number
 
   - id: freight_value
-    name: Freight Rate
+    name: Freight Value
     aliases: 
       - 운송비
       - 물류비

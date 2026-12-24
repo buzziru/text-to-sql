@@ -1,10 +1,9 @@
 import json
 import re
-from datetime import date, timedelta
-from pathlib import Path
 from typing import Any, NamedTuple
 
 import pytest
+from ir_checks import NO_MISMATCH, QUESTIONS, listed_forms, month_end_ranges, needs_mismatch
 from pydantic import ValidationError
 
 from text_to_sql.ir import (
@@ -13,12 +12,10 @@ from text_to_sql.ir import (
 )
 from text_to_sql.ir_forms import BASIC, ir_forms
 from text_to_sql.ontology import load_ontology
-from text_to_sql.validate import Reference, ir_order_problems, missing_ids, referenced_ids
+from text_to_sql.validate import ir_order_problems, referenced_ids
 
 type Item = dict[str, Any]
 
-ROOT = Path(__file__).resolve().parent.parent
-QUESTIONS = ROOT / "docs" / "ir_questions.md"
 
 
 LOADED = load_ontology()
@@ -31,20 +28,6 @@ def load_examples() -> list[Item]:
 
 
 EXAMPLES = load_examples()
-
-
-def month_end_ranges(node: object) -> list[str]:
-    """`end`는 포함하지 않으므로 월말이면 마지막 날을 잘못 적은 것으로 본다."""
-    if isinstance(node, list):
-        return [end for item in node for end in month_end_ranges(item)]
-    if not isinstance(node, dict):
-        return []
-    found = month_end_ranges(list(node.values()))
-    if node.get("kind") == "time_range" and node.get("end"):
-        end = str(node["end"])
-        if (date.fromisoformat(end) + timedelta(days=1)).day == 1:
-            found.append(end)
-    return found
 
 
 def test_month_end_ranges_finds_inclusive_end() -> None:
@@ -67,19 +50,6 @@ def test_every_question_has_an_example() -> None:
     example_ids = [example["id"] for example in EXAMPLES]
     assert len(example_ids) == len(set(example_ids))
     assert listed == example_ids
-
-
-def parse_needs(needs: list[str]) -> set[Reference]:
-    pairs = (item.partition(":") for item in needs)
-    return {(kind, name) for kind, _, name in pairs}
-
-
-def needs_mismatch(irs: list[IR], needs: list[str]) -> dict[str, set[Reference]]:
-    missing, listed = missing_ids(irs, LOADED), parse_needs(needs)
-    return {"needs에 없다": missing - listed, "needs에만 있다": listed - missing}
-
-
-NO_MISMATCH = {"needs에 없다": set(), "needs에만 있다": set()}
 
 
 @pytest.mark.parametrize("example", EXAMPLES, ids=[e["id"] for e in EXAMPLES])
@@ -210,6 +180,15 @@ class Invalid(NamedTuple):
 
 
 INVALID = {
+    "나눌 지표와 뺄 지표의 split_by를 합치면 같은 차원이 두 번 든다": Invalid(
+        "내용이 같은 차원이 두 번 있다",
+        {
+            "metrics": [{"id": "payment_amount", "calc": [
+                {"type": "divide", "metric": "order_count", "split_by": {"customer_state": "product_category"}},
+                {"type": "minus", "metric": "product_amount", "split_by": {"seller_state": "product_category"}},
+            ]}],
+            "dimensions": [{"id": "customer_state"}, {"id": "seller_state"}],
+        }),
     "개체별 지표 조건의 값이 문자열이다": Invalid(
         "Input should be a valid integer", {"metrics": METRIC, "filters": [HAS_ITEM | {"value": "2"}]}),
     "개체별 지표 조건의 값이 참이다": Invalid(
@@ -887,18 +866,6 @@ def test_json_schema_builds() -> None:
     """LLM 어댑터가 출력 스키마로 넘길 JSON 스키마를 만들 수 있어야 한다."""
     schema = IR.model_json_schema()
     assert {"MetricFilter", "Change", "DimensionRef"} <= schema["$defs"].keys()
-
-
-def listed_forms() -> dict[str, set[str]]:
-    section = QUESTIONS.read_text(encoding="utf-8").split("## 2.")[1].split("## 3.")[0]
-    listed = {}
-    for form, questions in re.findall(r"^\| ([^|]+?) \| (Q[^|]+?) \|", section, flags=re.MULTILINE):
-        for part in questions.split(", "):
-            first, _, last = part.partition("~")
-            start = int(first[1:])
-            for n in range(start, int(last[1:] if last else start) + 1):
-                listed.setdefault(f"Q{n:02d}", set()).add(form)
-    return listed
 
 
 def test_ir_forms_match_section_2() -> None:

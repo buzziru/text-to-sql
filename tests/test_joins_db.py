@@ -5,7 +5,7 @@ from typing import NamedTuple
 
 import duckdb
 import pytest
-from test_ontology import REFERENCE_DATES, SAMPLE_PARAMS, resolve
+from rule_sql import REFERENCE_DATES, SAMPLE_PARAMS, resolve
 
 from text_to_sql.config import DB_PATH
 from text_to_sql.ir import (

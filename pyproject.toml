@@ -10,6 +10,7 @@ dependencies = [
     "python-dotenv>=1.2.4",
     "pyyaml>=6.0.4",
     "seaborn>=0.13.2",
+    "sqlglot>=30.41.0",
 ]
 
 [tool.setuptools.packages.find]

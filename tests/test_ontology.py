@@ -10,6 +10,7 @@ from typing import Any, NamedTuple
 import duckdb
 import pytest
 import yaml
+from rule_sql import REFERENCE_DATES, SAMPLE_PARAMS, metric_sql, resolve
 
 from text_to_sql.config import DB_PATH
 from text_to_sql.ontology import (
@@ -107,17 +108,6 @@ def test_relationship(item: Relationship, con: duckdb.DuckDBPyConnection, column
 SCOPE_KEYS = {"order": "order_id", "customer": "customer_unique_id"}
 
 
-SAMPLE_PARAMS: Params = {"days": 90}
-
-
-def resolve(condition: str, params: Params = SAMPLE_PARAMS) -> str:
-    def literal(match: re.Match[str]) -> str:
-        if match.group(1) in params:
-            return str(params[match.group(1)])
-        return f"DATE '{REFERENCE_DATES[match.group(1)]}'"
-    return re.sub(r"\{(\w+)\}", literal, condition)
-
-
 def rule_filter(rule: BusinessRule, params: Params) -> str:
     key = SCOPE_KEYS[rule.scope.concept]
     return f"{key} IN (SELECT {key} FROM {rule.scope.table} WHERE {resolve(rule.condition, params)})"
@@ -129,24 +119,6 @@ def filtered(select: str, item: BaseMetric, params: Params = SAMPLE_PARAMS) -> s
     if rules:
         sql += " WHERE " + " AND ".join(rule_filter(r, params) for r in rules)
     return sql
-
-
-AGGREGATES = {
-    "SUM": "SUM({})", "COUNT": "COUNT({})", "COUNT_DISTINCT": "COUNT(DISTINCT {})",
-    "AVG": "AVG({})", "MEDIAN": "MEDIAN({})",
-}
-OPERATIONS = {
-    "add": "{} + {}",
-    "days_between": "DATE_DIFF('day', CAST({} AS DATE), CAST({} AS DATE))",
-    "hours_between": "DATE_DIFF('second', {}, {}) / 3600",
-}
-
-
-def metric_sql(item: BaseMetric, params: Params = SAMPLE_PARAMS) -> str:
-    source = item.source
-    columns = [f"{source.table}.{column}" for column in source.columns]
-    value = columns[0] if source.operation is None else OPERATIONS[source.operation].format(*columns)
-    return filtered(AGGREGATES[item.aggregation].format(value), item, params)
 
 
 @each(BASE_METRICS)
@@ -193,7 +165,6 @@ def test_item_amounts_match_fact_orders(con: duckdb.DuckDBPyConnection, metric: 
     assert item_level == order_level
 
 
-REFERENCE_DATES = {id_: item.value for id_, item in LOADED.reference_dates.items()}
 GOLD_SQL = ONTOLOGY.parent / "sql" / "gold"
 
 

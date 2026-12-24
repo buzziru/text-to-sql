@@ -3,42 +3,23 @@ import math
 import re
 from collections import defaultdict
 from collections.abc import Iterable, Iterator
-from pathlib import Path
 from typing import Any, NamedTuple
 
 import duckdb
 import pytest
+from eval_set import PAIRS, ROWS, SETS, Item, Pair, Rows
+from ir_checks import NO_MISMATCH, listed_forms, month_end_ranges, needs_mismatch
 from pydantic import BaseModel, create_model
-from test_ir import NO_MISMATCH, listed_forms, month_end_ranges, needs_mismatch
-from test_ontology import METRICS, metric_sql
 
+from text_to_sql.compiler import compile_ir, with_grouped
 from text_to_sql.config import DB_PATH
-from text_to_sql.ir import IR, DimensionRef, MetricRef, Share
+from text_to_sql.ir import IR, Dimension, DimensionRef, MetricRef, Share
 from text_to_sql.ir_forms import ir_forms
 from text_to_sql.ontology import BaseMetric, load_ontology
 from text_to_sql.validate import (
     validate,
 )
 from text_to_sql.values import Op
-
-type Item = dict[str, Any]
-type Rows = list[tuple[Any, ...]]
-
-
-class Pair(NamedTuple):
-    id: str
-    position: int
-    ir: Item
-    sql: str
-
-
-EVAL = Path(__file__).resolve().parent.parent / "eval"
-SETS = {
-    name: [json.loads(line) for line in (EVAL / f"{name}.jsonl").read_text(encoding="utf-8").splitlines()]
-    for name in ("test", "dev")
-}
-ROWS = [row for rows in SETS.values() for row in rows]
-PAIRS = [Pair(row["id"], i, ir, row["sql"][i]) for row in ROWS for i, ir in enumerate(row["ir"])]
 
 
 def source_tables(node: object) -> set[str]:
@@ -130,6 +111,11 @@ def result(con: duckdb.DuckDBPyConnection, sql: str) -> tuple[list[str], Rows]:
     return rel.columns, rel.fetchall()
 
 
+def shown_dimensions(ir: IR) -> list[Dimension]:
+    """`group_with`로 붙는 차원까지 넣은 결과의 차원 열. 온톨로지에 없는 id가 있으면 IR에 적힌 것만 준다."""
+    return ir.dimensions if validate(ir, ONTOLOGY).missing else with_grouped(ir.dimensions, ONTOLOGY)
+
+
 def body(ir: IR, rows: Rows) -> Rows:
     return rows[:-1] if ir.totals else rows
 
@@ -176,9 +162,10 @@ def test_sql_columns_follow_ir(pair: Pair, con: duckdb.DuckDBPyConnection) -> No
     _, _, ir, sql = pair
     model = IR.model_validate(ir)
     columns, rows = result(con, sql)
-    assert len(columns) == len(model.dimensions) + len(model.metrics)
+    dimensions = shown_dimensions(model)
+    assert len(columns) == len(dimensions) + len(model.metrics)
     if model.dimensions:
-        keys = [row[: len(model.dimensions)] for row in body(model, rows)]
+        keys = [row[: len(dimensions)] for row in body(model, rows)]
         assert len(keys) == len(set(keys)), "차원 값 조합이 겹친다"
 
 
@@ -186,18 +173,21 @@ def test_sql_columns_follow_ir(pair: Pair, con: duckdb.DuckDBPyConnection) -> No
 def test_partitions_add_up_to_total(pair: Pair, con: duckdb.DuckDBPyConnection) -> None:
     _, _, ir, sql = pair
     model = IR.model_validate(ir)
-    if not model.dimensions or model.filters or model.having or model.limit or model.totals:
+    if not model.dimensions or model.having or model.limit or model.totals:
         pytest.skip("전체와 비교할 수 없는 정답")
+    if validate(model, ONTOLOGY).missing:
+        pytest.skip("온톨로지에 없는 id를 쓴다")
     _, rows = result(con, sql)
     checked = 0
-    for i, metric in enumerate(model.metrics, start=len(model.dimensions)):
+    for i, metric in enumerate(model.metrics, start=len(shown_dimensions(model))):
         if not isinstance(metric, MetricRef):
             continue
-        item = METRICS.get(metric.id)
+        item = ONTOLOGY.metrics.get(metric.id)
         changed = metric.calc or metric.filters or metric.split_by or metric.each
         if changed or not isinstance(item, BaseMetric) or not item.aggregation.adds_up:
             continue
-        total = float(con.sql(metric_sql(item, metric.params)).fetchall()[0][0])
+        whole = IR(metrics=[metric], filters=model.filters)
+        total = float(con.sql(compile_ir(whole, ONTOLOGY).sql()).fetchall()[0][0])
         parts = sum(float(row[i]) for row in rows if row[i] is not None)
         if item.aggregation.counts_every_row:
             assert math.isclose(parts, total, rel_tol=1e-9), metric.id
@@ -212,12 +202,12 @@ def test_partitions_add_up_to_total(pair: Pair, con: duckdb.DuckDBPyConnection) 
 def test_shares_add_up_to_one(pair: Pair, con: duckdb.DuckDBPyConnection) -> None:
     _, _, ir, sql = pair
     model = IR.model_validate(ir)
-    shares = [(i, m.calc[0]) for i, m in enumerate(model.metrics, start=len(model.dimensions))
+    shares = [(i, m.calc[0]) for i, m in enumerate(model.metrics, start=len(shown_dimensions(model)))
               if len(m.calc) == 1 and isinstance(m.calc[0], Share)]
     if not shares or model.limit or model.having:
         pytest.skip("비중이 없거나 일부 행만 남는 정답")
     _, rows = result(con, sql)
-    refs = [d.ref for d in model.dimensions]
+    refs = [d.ref for d in shown_dimensions(model)]
     for i, share in shares:
         groups = defaultdict(float)
         for row in body(model, rows):

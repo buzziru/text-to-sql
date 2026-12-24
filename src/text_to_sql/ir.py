@@ -173,7 +173,11 @@ class DimensionFilter(_Model):
 
 
 class LastPeriod(_Model):
-    """온톨로지가 정한 기준일의 전날까지인 최근 기간. 기준일은 포함하지 않는다."""
+    """온톨로지가 정한 기준일의 전날까지인 최근 기간. 기준일은 포함하지 않는다.
+
+    시작은 기준일에서 달력으로 `n` 단위를 거꾸로 센 날이다. 기준일이 9월 1일이면 최근 3개월은 6월 1일부터
+    8월 31일까지다.
+    """
 
     n: int = Field(ge=1)
     unit: PeriodUnit
@@ -859,12 +863,12 @@ class IR(_Model):
     def metric_uses(self) -> Iterator[MetricUse]:
         """지표를 집계하는 자리를 모두 낸다. `each`가 있으면 그 기간도 나누는 차원에 넣는다."""
         for metric in self.metrics:
-            yield self._measure_use(metric.ref, metric if isinstance(metric, ValueAggregate) else metric.id, metric)
+            yield self.measure_use(metric.ref, metric if isinstance(metric, ValueAggregate) else metric.id, metric)
             for calc in metric.calc:
                 if isinstance(calc, Minus) and (divisor := self._divisor_of(calc, metric)) is not None:
-                    yield self._measure_use(divisor.metric, divisor.metric, divisor)
+                    yield self.measure_use(divisor.metric, divisor.metric, divisor)
         for operand in self.operands():
-            yield self._measure_use(operand.metric, operand.metric, operand)
+            yield self.measure_use(operand.metric, operand.metric, operand)
         for having in self.having:
             if isinstance(having, Having):
                 yield MetricUse(
@@ -887,7 +891,7 @@ class IR(_Model):
             return None
         return first.model_copy(update={"split_by": first.split_by | minus.split_by})
 
-    def _measure_use(self, name: str, metric: str | ValueAggregate, measure: Measure) -> MetricUse:
+    def measure_use(self, name: str, metric: str | ValueAggregate, measure: Measure) -> MetricUse:
         dimensions = measure.split(self.dimensions)
         if measure.each is not None:
             dimensions.append(DimensionRef(id=measure.each.id, grain=measure.each.grain))
@@ -926,7 +930,13 @@ class IR(_Model):
         """결과 행을 만들 지표가 있는지, `each`를 쓸 수 있는지, 조건이 서로 어긋나지 않는지 본다."""
         if self.dimensions and all(None in metric.split_by.values() for metric in self.metrics):
             raise ValueError("결과의 모든 차원으로 나누는 지표가 하나는 있어야 한다")
-        for measure in (*self.metrics, *self.operands()):
+        divisors = [
+            divisor
+            for metric in self.metrics
+            for calc in metric.calc
+            if isinstance(calc, Minus) and (divisor := self._divisor_of(calc, metric)) is not None
+        ]
+        for measure in (*self.metrics, *self.operands(), *divisors):
             _check_distinct(measure.split(self.dimensions))
             _check_conflict([*self.filters, *measure.filters])
             if measure.each is not None:
