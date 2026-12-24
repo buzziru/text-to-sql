@@ -26,7 +26,6 @@ from text_to_sql.ontology import Ontology, rule_parameters
 
 ADDITIVE = frozenset({"SUM", "COUNT"})
 VALID_ORDER = SegmentFilter(kind="segment", rule="valid_order")
-RELEASABLE_GRAINS = {"order", "order_item", "payment"}
 POSITIVE_OPS = {Op.NE: Op.EQ, Op.NOT_IN: Op.IN}
 
 
@@ -114,15 +113,21 @@ def value_fan_outs(value: DimensionRef, per: str, ontology: Ontology) -> list[st
     ))
 
 
+def in_one_order(concept: str, ontology: Ontology) -> bool:
+    """개체 하나가 주문 하나에 속하는 개념(주문, 상품 항목, 결제, 리뷰)인지 본다."""
+    (order,) = _filter_nodes(VALID_ORDER, ontology)
+    return not any(step.fans_out for step in _path(concept, order.concept, ontology))
+
+
 def releases_orders(metric: str, ontology: Ontology) -> bool:
     """배송 완료 조건을 풀 수 있는 지표인지 본다.
 
-    주문이나 상품 항목, 결제를 한 행으로 세고 기본 조건이 배송 완료뿐인 지표만 푼다. 고객별로 미리 계산한 값과 배송
+    주문 하나에 속하는 것을 한 행으로 세고 기본 조건이 배송 완료뿐인 지표만 푼다. 고객별로 미리 계산한 값과 배송
     기록을 쓰는 지표는 배송 완료 주문으로만 정의된다. 비율은 분자와 분모를 모두 풀 수 있어야 한다.
     """
     items = [ontology.metrics[base] for base in base_metrics(metric, ontology)]
     return all(
-        item["grain"]["concept"] in RELEASABLE_GRAINS
+        in_one_order(item["grain"]["concept"], ontology)
         and [entry["rule"] for entry in item["default_filters"]] == [VALID_ORDER.rule]
         for item in items
     )
@@ -130,13 +135,11 @@ def releases_orders(metric: str, ontology: Ontology) -> bool:
 
 def _value_item(value: ValueAggregate, ontology: Ontology) -> dict[str, Any]:
     """차원값의 집계를 지표 정의와 같은 꼴로 만든다. 개체가 주문 하나에 속하면 배송 완료 주문만 세는 것이 기본이다."""
-    (order,) = _filter_nodes(VALID_ORDER, ontology)
-    in_one_order = not any(step.fans_out for step in _path(value.per, order.concept, ontology))
     return {
         "aggregation": value.aggregate.upper(),
         "grain": {"concept": value.per, "attribute": ontology.concepts[value.per]["identity"]["attribute"]},
         "source": {"table": _identity_node(value.per, ontology).table},
-        "default_filters": [{"rule": VALID_ORDER.rule}] if in_one_order else [],
+        "default_filters": [{"rule": VALID_ORDER.rule}] if in_one_order(value.per, ontology) else [],
     }
 
 

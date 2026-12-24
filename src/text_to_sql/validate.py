@@ -26,7 +26,7 @@ from text_to_sql.ir import (
     ValueAggregate,
 )
 from text_to_sql.ir_forms import all_filters, operands
-from text_to_sql.joins import RELEASABLE_GRAINS, VALID_ORDER, releases_orders, value_fan_outs
+from text_to_sql.joins import VALID_ORDER, in_one_order, releases_orders, value_fan_outs
 from text_to_sql.ontology import Ontology, metric_parameters, params_problems, rule_parameters
 
 type Reference = tuple[str, str]
@@ -139,7 +139,7 @@ def ir_order_problems(ir: IR, ontology: Ontology) -> Iterator[str]:
     def problems(metric: str, scope: Counted, dimensions: list[Dimension], filters: list[Filter]) -> Iterator[str]:
         if scope.orders == "all":
             if isinstance(scope, ValueAggregate):
-                releasable = scope.per in RELEASABLE_GRAINS
+                releasable = in_one_order(scope.per, ontology)
             else:
                 releasable = releases_orders(metric, ontology)
             if not releasable:
