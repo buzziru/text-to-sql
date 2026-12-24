@@ -18,9 +18,11 @@ from text_to_sql.ir import (
     Op,
     OrderScope,
     Params,
+    Per,
     SegmentFilter,
     TimeRangeFilter,
     ValueAggregate,
+    per_concepts,
 )
 from text_to_sql.ontology import Ontology, rule_parameters
 
@@ -113,6 +115,17 @@ def value_fan_outs(value: DimensionRef, per: str, ontology: Ontology) -> list[st
     ))
 
 
+def meet_in_one_row(concepts: list[str], ontology: Ontology) -> bool:
+    """개체들이 어떤 개념의 한 행에서 하나씩 정해지는지 본다.
+
+    주문과 상품은 상품 항목 한 행에서 정해진다. 상품과 결제는 둘을 함께 정하는 개념이 없다.
+    """
+    return any(
+        not any(step.fans_out for concept in concepts for step in _path(row, concept, ontology))
+        for row in ontology.concepts
+    )
+
+
 def in_one_order(concept: str, ontology: Ontology) -> bool:
     """개체 하나가 주문 하나에 속하는 개념인지 관계의 `type`으로 본다."""
     (order,) = _filter_nodes(VALID_ORDER, ontology)
@@ -148,14 +161,14 @@ def plan_joins(
     dimensions: Iterable[Dimension],
     filters: Iterable[Filter],
     ontology: Ontology,
-    per: str | None = None,
+    per: Per | None = None,
     params: Params | None = None,
     orders: OrderScope = "delivered",
 ) -> JoinPlan | Rejection:
     """비율이 아닌 지표나 차원값의 집계 하나의 조인 계획을 만든다. 지표의 `default_filters`도 필터로 넣는다.
 
     `dimensions`와 `filters`는 그 지표에 걸리는 것이다(`Measure.split`으로 바꾼 차원, IR과 지표의 조건).
-    `per`는 지표를 개체마다 집계할 때(`MetricFilter`, `EntityDimension`) 그 개체의 개념이다.
+    `per`는 지표를 개체마다 집계할 때(`MetricFilter`, `EntityDimension`) 그 개체의 개념이다. 여럿이면 조합마다 집계한다.
     `params`는 지표가 받는 파라미터의 값이고, 그 파라미터를 받는 `default_filters`에 넘긴다.
     `orders`가 `all`이면 `default_filters`에서 배송 완료 조건을 뺀다. `releases_orders`인 지표에만 쓴다.
     차원값의 집계에 적힌 `filters`와 `orders`는 읽지 않으므로 지표처럼 인자로 넘긴다.
@@ -164,7 +177,7 @@ def plan_joins(
     grain = item["grain"]["concept"]
     grouped = {ref.ref: _dimension_nodes(ref, ontology) for ref in dimensions}
     if per is not None:
-        grouped[per] = [_identity_node(per, ontology)]
+        grouped.update({concept: [_identity_node(concept, ontology)] for concept in per_concepts(per)})
 
     fan_outs = {
         name: tuple(dict.fromkeys(
@@ -317,7 +330,7 @@ def _source_nodes(dimension: str, ontology: Ontology) -> list[Node]:
 
 def _dimension_nodes(ref: Dimension, ontology: Ontology) -> list[Node]:
     if isinstance(ref, EntityDimension):
-        return [_identity_node(ref.per, ontology)]
+        return [_identity_node(concept, ontology) for concept in per_concepts(ref.per)]
     ids = [ref.id] if ref.elapsed is None else [ref.elapsed.start, ref.elapsed.end]
     return [node for dimension in ids if dimension is not None for node in _source_nodes(dimension, ontology)]
 
@@ -340,7 +353,7 @@ def _filter_nodes(condition: Filter, ontology: Ontology) -> list[Node]:
         case SegmentFilter():
             return _rule_nodes(condition.rule, ontology)
         case MetricFilter():
-            return [_identity_node(condition.per, ontology)]
+            return [_identity_node(concept, ontology) for concept in per_concepts(condition.per)]
 
 
 def _steps_from(concept: str, ontology: Ontology) -> list[_Step]:

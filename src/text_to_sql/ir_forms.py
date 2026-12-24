@@ -23,6 +23,7 @@ from text_to_sql.ir import (
     Share,
     TimeRangeFilter,
     ValueAggregate,
+    per_concepts,
 )
 
 BASIC = "기본"
@@ -74,6 +75,8 @@ def ir_forms(ir: IR) -> set[str]:
         forms.add("기간별 재집계")
     if len(dimensions) < len(ir.dimensions):
         forms.add("개체별 집계 차원")
+    if any(isinstance(e, (EntityDimension, MetricFilter)) and len(per_concepts(e.per)) > 1 for e in counted):
+        forms.add("개체 조합")
     if any(isinstance(h, ColumnHaving) for h in ir.having):
         forms.add("계산한 값 조건")
     if sum(ref.grain is not None or ref.elapsed is not None for ref in dimensions) > 1:
