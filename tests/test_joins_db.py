@@ -166,7 +166,7 @@ def test_null_label_check_finds_missing_relationship_label(row_count: RowCount) 
     relationship = "order_contains_order_item"
     unlabeled = {k: v for k, v in ONTOLOGY.relationships[relationship].items() if k != "null_label"}
     ontology = replace(ONTOLOGY, relationships={**ONTOLOGY.relationships, relationship: unlabeled})
-    beyond_items = {"order_item", "product", "product_category", "seller"}
+    beyond_items = {"order_item", "product", "seller"}
     assert unlabeled_null_dimensions(ontology, row_count).keys() == {
         id_ for id_, item in ONTOLOGY.dimensions.items()
         if item["source"].get("concept") in beyond_items and "null_label" not in item
