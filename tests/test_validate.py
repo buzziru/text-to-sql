@@ -1,4 +1,5 @@
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import date
 from typing import Any, Literal, NamedTuple
 
@@ -610,6 +611,8 @@ NO_ITEMS = str(ONTOLOGY.relationships["order_contains_order_item"].null_label)
 
 YEAR_CHANGE = {"id": "order_count", "calc": [{
     "type": "change", "time_dimension": "purchase_date", "shift": 1, "unit": "year", "output": "difference"}]}
+DIVIDE_BY_DELIVERED = {
+    "type": "divide", "metric": "order_count", "split_by": {"purchase_date": "delivered_date"}}
 FIRST_HALF = {"kind": "time_range", "dimension": "purchase_date", "start": "2018-01-01", "end": "2018-07-01"}
 UNFIT = [
     Unfit("범주 차원의 구간", {"metrics": ORDERS, "dimensions": [{"id": "customer_state", "bins": [1, 2]}]}, "bins"),
@@ -678,6 +681,10 @@ UNFIT = [
         "type": "change", "time_dimension": "delivered_date", "shift": 1, "unit": "year", "output": "previous"}]}],
         "filters": [FIRST_HALF], "dimensions": [{"id": "delivered_date", "grain": "month"}]},
         "delivered_date의 기간을 비교하면서 같은 주문의 purchase_date로"),
+    Unfit("나눌 지표만 배송 월에 놓고 구매 기간을 걺", {
+        "metrics": [{"id": "order_count", "calc": [DIVIDE_BY_DELIVERED, *YEAR_CHANGE["calc"]]}],
+        "filters": [FIRST_HALF], "dimensions": [{"id": "purchase_date", "grain": "month"}]},
+        "delivered_date의 기간을 비교하면서 같은 주문의 purchase_date로"),
     Unfit("구매 월로 비교하면서 배송 월로도 나눔", {"metrics": [YEAR_CHANGE], "dimensions": [
         {"id": "purchase_date", "grain": "month"}, {"id": "delivered_date", "grain": "month"}]},
         "purchase_date의 기간을 비교하면서 같은 주문의 delivered_date로"),
@@ -705,6 +712,15 @@ class Fit(NamedTuple):
 FIT = [
     Fit("구매 기간을 비교하면서 지역으로 나누고 첫 구매 기간을 걺", {"metrics": [YEAR_CHANGE], "filters": [
         FIRST_HALF, {**FIRST_HALF, "dimension": "first_purchase_date"}], "dimensions": [{"id": "customer_state"}]}),
+    Fit("나눌 지표만 배송 월에 놓음", {
+        "metrics": [{"id": "order_count", "calc": [DIVIDE_BY_DELIVERED, *YEAR_CHANGE["calc"]]}],
+        "dimensions": [{"id": "purchase_date", "grain": "month"}]}),
+    Fit("고정한 기준을 배송 기간으로 정함", {
+        "metrics": [{"id": "order_count", "calc": [{
+            "type": "divide", "metric": "order_count", "split_by": {"purchase_date": None},
+            "filters": [{**FIRST_HALF, "dimension": "delivered_date"}]}, *YEAR_CHANGE["calc"]],
+            "filters": [{"kind": "dimension", "dimension": {"id": "delivered_date"}, "op": "is_not_null"}]}],
+        "dimensions": [{"id": "purchase_date", "grain": "month"}]}),
     Fit("구매 기간을 비교하면서 첫 구매월로 나눔", {"metrics": [YEAR_CHANGE],
         "filters": [FIRST_HALF], "dimensions": [{"id": "first_purchase_date", "grain": "month"}]}),
     Fit("빈 값 이름과 같은 수치 차원", matching("review_score", "=", "리뷰 없음")),
@@ -728,6 +744,23 @@ FIT = [
 @pytest.mark.parametrize("case", FIT, ids=lambda case: case.label)
 def test_ir_that_fits_ontology_passes(case: Fit) -> None:
     assert validate(IR.model_validate(case.ir), ONTOLOGY) == Problems([], [])
+
+
+class OtherTime(NamedTuple):
+    grain: Grain
+    fixes_the_period: bool
+
+
+@pytest.mark.parametrize("case", [
+    OtherTime(Grain.DAY_OF_WEEK, False), OtherTime(Grain.HOUR, False), OtherTime(Grain.MONTH_OF_YEAR, True),
+], ids=lambda case: case.grain.value)
+def test_other_time_of_the_order_is_rejected_when_it_fixes_the_period(case: OtherTime) -> None:
+    delivered = ONTOLOGY.dimensions["delivered_date"].model_copy(update={"time_grains": [case.grain]})
+    ontology = replace(ONTOLOGY, dimensions={**ONTOLOGY.dimensions, "delivered_date": delivered})
+    ir = IR.model_validate({"metrics": [{"id": "order_count", **YEAR_CHANGE}], "dimensions": [
+        {"id": "purchase_date", "grain": "month"}, {"id": "delivered_date", "grain": case.grain.value},
+    ]})
+    assert bool(validate(ir, ontology).rejected) == case.fixes_the_period
 
 
 def test_missing_ids_stop_other_checks() -> None:

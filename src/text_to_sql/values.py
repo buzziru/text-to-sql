@@ -61,6 +61,11 @@ class Grain(StrEnum):
         """날짜에서 뽑은 번호인지 본다."""
         return self in (Grain.DAY_OF_WEEK, Grain.MONTH_OF_YEAR, Grain.HOUR)
 
+    @property
+    def recurs_within_a_month(self) -> bool:
+        """어느 달에도 같은 값이 모두 나와 기간을 정하지 않는지 본다."""
+        return self in (Grain.DAY_OF_WEEK, Grain.HOUR)
+
     def has_start(self, day: date) -> bool:
         """`day`가 이 단위의 시작일인지 본다. 주는 월요일에 시작한다."""
         starts = {

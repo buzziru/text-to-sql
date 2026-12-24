@@ -8,6 +8,7 @@ from datetime import date, timedelta
 import sqlglot
 from sqlglot import exp
 
+from text_to_sql.copies import gold_copies
 from text_to_sql.ir import (
     Dimension,
     DimensionFilter,
@@ -23,7 +24,7 @@ from text_to_sql.ir import (
     ValueAggregate,
     per_concepts,
 )
-from text_to_sql.joins import ExistsFilter, Join, JoinPlan, Node, plan_joins
+from text_to_sql.joins import ExistsFilter, Join, JoinPlan, Node, nearest_column, plan_joins
 from text_to_sql.ontology import AttributeRef, BaseMetric, CategoryDimension, MetricSource, Ontology, RatioMetric
 from text_to_sql.values import Aggregation, Grain, Op, Params, Scalar
 
@@ -58,7 +59,11 @@ def aggregation_of(use: MetricUse, ontology: Ontology) -> Aggregation:
 
 
 class _Scope:
-    """`SELECT` 하나가 읽는 테이블과 그 별칭. `outer`는 `EXISTS` 바깥의 것이다."""
+    """`SELECT` 하나가 읽는 테이블과 그 별칭. `outer`는 `EXISTS` 바깥의 것이다.
+
+    컬럼은 값이 같은 것 가운데 바탕 테이블에 가장 가까운 것으로 준다. `rows`는 그때까지 준 컬럼에 필요한 조인만
+    하므로 다른 식을 모두 만든 뒤에 부른다.
+    """
 
     def __init__(self, base: Node, joins: list[Join], outer: "_Scope | None" = None) -> None:
         self.base = base
@@ -66,32 +71,40 @@ class _Scope:
         self._outer = outer
         self._prefix = "t" if outer is None else f"{outer._prefix}e"
         self._aliases = {node: f"{self._prefix}{i}" for i, node in enumerate([base, *(join.right for join in joins)])}
+        self._read = {base}
 
     def rows(self) -> exp.Select:
+        joined: list[tuple[Join, exp.Expr]] = []
+        for join in reversed(self.joins):
+            if join.right in self._read or not join.matches_one:
+                joined.append((join, self.on(join)))
         query = exp.select().from_(self._source(self.base))
-        for join in self.joins:
-            query = query.join(self._source(join.right), on=self.on(join), join_type="left")
+        for join, on in reversed(joined):
+            query = query.join(self._source(join.right), on=on, join_type="left")
         return query
 
     def on(self, join: Join) -> exp.Expr:
         return exp.and_(*(
-            self.column(join.left, left).eq(self.column(join.right, right))
+            self.column(join.left, left).eq(exp.column(right, table=self._aliases[join.right]))
             for left, right in zip(join.left_columns, join.right_columns, strict=True)
         ))
 
     def column(self, node: Node, column: str) -> exp.Column:
-        return exp.column(column, table=self._owner(node)._aliases[node])
+        return self._owner(node).own_column(node, column)
 
     def own_column(self, node: Node, column: str) -> exp.Column:
-        """바깥 질의에 같은 테이블이 있어도 이 질의의 것을 준다."""
-        return exp.column(column, table=self._aliases[node])
+        """바깥 질의에 같은 테이블이 있어도 이 질의의 테이블에서 시작해, 값이 같은 가장 가까운 컬럼을 준다."""
+        nearest, name = nearest_column(node, column, self.joins, gold_copies())
+        if (owner := self._owner(nearest)) is not self:
+            return owner.own_column(nearest, name)
+        self._read.add(nearest)
+        return exp.column(name, table=self._aliases[nearest])
 
     def condition(self, node: Node, sql: str) -> exp.Expr:
         """테이블 이름 없이 적은 조건의 컬럼을 `node`의 테이블 것으로 읽는다."""
-        tree = sqlglot.parse_one(sql, dialect=DIALECT)
-        for column in tree.find_all(exp.Column):
-            column.set("table", exp.to_identifier(self._owner(node)._aliases[node]))
-        return tree
+        return sqlglot.parse_one(sql, dialect=DIALECT).transform(
+            lambda part: self.column(node, part.name) if isinstance(part, exp.Column) else part
+        )
 
     def unlinked(self, node: Node, ontology: Ontology) -> list[tuple[exp.Expr, str]]:
         """`node`까지 가는 조인 가운데 이어진 행이 없을 때의 이름이 있는 것. 바탕 테이블에 가까운 것부터다."""
@@ -145,17 +158,15 @@ def aggregate(
     else:
         value = _source_value(ontology.base_metrics(use.metric)[0].source, plan.base, scope)
     collect = _AGGREGATES[aggregation]
-    rows = scope.rows()
-    for ref in use.dimensions:
-        if isinstance(ref, EntityDimension):
-            rows = rows.join(*_entity_values(ref, scope, ontology), join_type="left")
-    for condition in plan.row_filters:
-        rows = rows.where(_condition(condition, scope, ontology))
-    for item in plan.exists_filters:
-        rows = rows.where(_exists(item, scope, ontology))
+    entities = [_entity_values(ref, scope, ontology) for ref in use.dimensions if isinstance(ref, EntityDimension)]
+    conditions = [_condition(condition, scope, ontology) for condition in plan.row_filters]
+    conditions += [_exists(item, scope, ontology) for item in plan.exists_filters]
     if entity_of is not None:
-        for key in identity:
-            rows = rows.where(scope.own_column(*key).eq(entity_of.column(*key)))
+        conditions += [scope.own_column(*key).eq(entity_of.column(*key)) for key in identity]
+    rows = scope.rows()
+    for values, on in entities:
+        rows = rows.join(values, on=on, join_type="left")
+    rows = rows.where(*conditions)
 
     if plan.distinct_key is None or aggregation is Aggregation.COUNT_DISTINCT:
         query = rows.select(*dimensions, collect(value).as_(use.name, quoted=True))
@@ -489,11 +500,9 @@ def _exists(item: ExistsFilter, outer: _Scope, ontology: Ontology, lenient: bool
     first, *rest = item.joins
     scope = _Scope(first.right, rest, outer)
     lenient = lenient or item.negated
-    query = scope.rows().select("1").where(scope.on(first))
-    for condition in item.filters:
-        query = query.where(_condition(condition, scope, ontology, lenient))
-    for nested in item.exists_filters:
-        query = query.where(_exists(nested, scope, ontology, lenient))
+    conditions = [_condition(condition, scope, ontology, lenient) for condition in item.filters]
+    conditions += [_exists(nested, scope, ontology, lenient) for nested in item.exists_filters]
+    query = scope.rows().select("1").where(scope.on(first), *conditions)
     test: exp.Expr = exp.Exists(this=query)
     if _accepts_unlinked(item, ontology):
         linked = scope.rows().select("1").where(scope.on(first))

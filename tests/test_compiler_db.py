@@ -8,6 +8,7 @@ from typing import Any, NamedTuple
 import duckdb
 import pytest
 from eval_set import EVAL, PAIRS, ROWS, Pair
+from sqlglot import exp
 
 from text_to_sql.aggregate import bin_labels
 from text_to_sql.compare import same_result
@@ -77,6 +78,29 @@ def run(raw: dict[str, Any], con: duckdb.DuckDBPyConnection) -> tuple[Compiled, 
     assert not problems.missing and not problems.rejected
     compiled = compile_ir(ir, ONTOLOGY)
     return compiled, con.sql(compiled.sql()).fetchall()
+
+
+class Tables(NamedTuple):
+    name: str
+    ir: dict[str, Any]
+    tables: list[str]
+
+
+@pytest.mark.parametrize("case", [
+    Tables("바탕 테이블에 있는 속성은 조인하지 않음", {
+        "metrics": [{"id": "order_count"}], "dimensions": [{"id": "customer_state"}],
+        "filters": [{"kind": "time_range", "dimension": "purchase_date", "start": "2018-01-01", "end": "2018-07-01"}],
+    }, ["gold.fact_orders"]),
+    Tables("거쳐 가는 테이블을 빼고 바로 이음", {
+        "metrics": [{"id": "product_amount"}], "dimensions": [{"id": "product_category"}],
+    }, ["gold.dim_products", "gold.fact_order_items"]),
+    Tables("이름이 같아도 계산한 값이면 조인함", {
+        "metrics": [{"id": "order_count"}], "dimensions": [{"id": "review_record_score"}],
+    }, ["gold.fact_orders", "silver.order_reviews"]),
+], ids=lambda case: case.name)
+def test_only_tables_with_columns_not_at_hand_are_joined(case: Tables) -> None:
+    query = compile_ir(IR.model_validate(case.ir), ONTOLOGY).query
+    assert sorted(f"{table.db}.{table.name}" for table in query.find_all(exp.Table) if table.db) == case.tables
 
 
 def test_unlinked_rows_and_empty_values_get_their_own_names(con: duckdb.DuckDBPyConnection) -> None:

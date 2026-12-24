@@ -25,6 +25,7 @@ from text_to_sql.ir import (
     SegmentFilter,
     TimeRangeFilter,
     ValueAggregate,
+    compared_time,
     per_concepts,
 )
 from text_to_sql.joins import (
@@ -321,27 +322,37 @@ def ir_calc_problems(ir: IR, ontology: Ontology) -> Iterator[str]:
 
 def _change_problems(metric: ResultMetric, change: Change, ir: IR, ontology: Ontology) -> Iterator[str]:
     """한 시각만 비교 기간으로 옮기는데 같은 주문의 다른 시각이 행이나 기간을 정하고 있는지 본다."""
-    conditions = [*ir.filters, *metric.filters]
-    fixed = [
-        *(ref.id for ref in metric.split(ir.dimensions) if isinstance(ref, DimensionRef)),
-        *(item.dimension for item in conditions if isinstance(item, TimeRangeFilter)),
-        *(
-            item.dimension.id for item in conditions
-            if isinstance(item, DimensionFilter) and item.value is not None and not item.op.is_negative
-        ),
-    ]
-
     def is_order_time(id_: str) -> bool:
         is_time = isinstance(ontology.dimensions[id_], TimeDimension)
         return is_time and in_one_order(ontology.dimension_concept(id_), ontology)
 
-    moved = change.time_dimension
-    for id_ in dict.fromkeys(id_ for id_ in fixed if id_ is not None and id_ != moved):
-        if is_order_time(moved) and is_order_time(id_):
-            yield (
-                f"{metric.ref}: {moved}의 기간을 비교하면서 같은 주문의 {id_}로 나누거나 기간을 걸지 못한다. "
-                "결과를 나누는 것과 기간과 change를 한 시각으로 맞춘다"
-            )
+    column = next((
+        ref.ref for ref in metric.split(ir.dimensions)
+        if isinstance(ref, DimensionRef) and ref.id == change.time_dimension
+    ), None)
+    for measure in (metric, *(calc for calc in metric.calc if isinstance(calc, (Minus, Divide)))):
+        dimensions = measure.split(ir.dimensions)
+        moved = compared_time(change, column, dimensions)
+        if moved is None or not is_order_time(moved):
+            continue
+        conditions = [*ir.filters, *measure.filters]
+        picked = [
+            *(ref for ref in dimensions if isinstance(ref, DimensionRef)),
+            *(
+                item.dimension for item in conditions
+                if isinstance(item, DimensionFilter) and item.value is not None and not item.op.is_negative
+            ),
+        ]
+        fixed = [
+            *(ref.id for ref in picked if ref.grain is None or not ref.grain.recurs_within_a_month),
+            *(item.dimension for item in conditions if isinstance(item, TimeRangeFilter)),
+        ]
+        for id_ in dict.fromkeys(fixed):
+            if id_ is not None and id_ != moved and is_order_time(id_):
+                yield (
+                    f"{metric.ref}: {moved}의 기간을 비교하면서 같은 주문의 {id_}로 나누거나 기간을 걸지 못한다. "
+                    "결과를 나누는 것과 기간과 change를 한 시각으로 맞춘다"
+                )
 
 
 def _shown_total_problems(metric: ResultMetric, ontology: Ontology) -> Iterator[str]:

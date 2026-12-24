@@ -7,6 +7,7 @@ fan-out은 지표의 한 행이 조인 상대의 여러 행과 짝지어져 복�
 from collections.abc import Iterable
 from dataclasses import dataclass
 
+from text_to_sql.copies import Copies
 from text_to_sql.ir import (
     Dimension,
     DimensionFilter,
@@ -38,12 +39,16 @@ class Node:
 
 @dataclass(frozen=True)
 class Join:
-    """`relationship`이 없으면 같은 개념의 다른 원천 테이블을 식별자로 잇는 조인이다."""
+    """`relationship`이 없으면 같은 개념의 다른 원천 테이블을 식별자로 잇는 조인이다.
+
+    `matches_one`이면 `left`의 행마다 이어진 행이 꼭 하나다.
+    """
 
     left: Node
     left_columns: tuple[str, ...]
     right: Node
     right_columns: tuple[str, ...]
+    matches_one: bool
     relationship: str | None = None
 
 
@@ -74,6 +79,20 @@ class JoinPlan:
     row_filters: list[Filter]
     exists_filters: list[ExistsFilter]
     distinct_key: tuple[str, ...] | None
+
+
+def nearest_column(node: Node, column: str, joins: list[Join], copies: Copies) -> tuple[Node, str]:
+    """`node`의 컬럼과 값이 늘 같은 컬럼 가운데 바탕 테이블에 가장 가까운 것."""
+    same = {node: column}
+    while join := next((join for join in joins if join.right == node and join.matches_one), None):
+        keys = dict(zip(join.right_columns, join.left_columns, strict=True))
+        node = join.left
+        found = [copies.get((node.table, (other.table, name))) for other, name in same.items()]
+        if join.right in same:
+            found.append(keys.get(same[join.right]))
+        if name := next((name for name in found if name is not None), None):
+            same[node] = name
+    return list(same.items())[-1]
 
 
 @dataclass(frozen=True)
@@ -297,8 +316,11 @@ class _Joins:
             if not any(join.relationship == step.relationship for join in self.joins):
                 left = self._same_concept(Node(step.source, step.source_end.table))
                 right = Node(step.target, step.target_end.table)
+                relationship = self._ontology.relationships[step.relationship]
+                may_miss = relationship.null_label is not None and relationship.target == step.target
                 self._add(Join(
-                    left, (step.source_end.column,), right, (step.target_end.column,), step.relationship
+                    left, (step.source_end.column,), right, (step.target_end.column,),
+                    not step.fans_out and not may_miss, step.relationship,
                 ))
         return self._same_concept(node)
 
@@ -306,7 +328,7 @@ class _Joins:
         if node not in self._nodes:
             left = next(joined for joined in self._order() if joined.concept == node.concept)
             key = self._ontology.concepts[node.concept].identity_columns
-            self._add(Join(left, key, node, key))
+            self._add(Join(left, key, node, key, node == _identity_node(node.concept, self._ontology)))
         return node
 
     def _order(self) -> list[Node]:

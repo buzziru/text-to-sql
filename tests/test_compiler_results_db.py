@@ -69,6 +69,15 @@ def per_seller(metric: str, how: dict[str, Any]) -> dict[str, Any]:
 
 ENTITY_CASES = [
     Case(
+        "order_with_a_product_bought_twice",
+        {"metrics": [{"id": "order_count"}], "filters": [{
+            "kind": "metric", "metric": "order_item_count", "per": ["order_customer", "product"],
+            "op": ">=", "value": 2,
+        }]},
+        "SELECT COUNT(DISTINCT order_id) FROM (SELECT order_id FROM i GROUP BY {} HAVING COUNT(*) >= 2)",
+        "order_id, product_id", "order_id",
+    ),
+    Case(
         "rank_leaves_out_entities_without_rows",
         {"metrics": [{"id": "order_count"}], "dimensions": [per_seller("order_count", {"ntile": 4})]},
         f""", n AS (SELECT seller_id, COUNT(DISTINCT order_id) AS c FROM i WHERE {IN_HALF} GROUP BY 1),
@@ -180,6 +189,8 @@ EACH_CASES = [
             ("before", "<", "2018-03-10 12:00", "purchased_at < '2018-03-10 12:00'", "10", "9"),
             ("between", "between", ["2018-03-10 12:00", "2018-03-12 12:00"],
              "purchased_at BETWEEN '2018-03-10 12:00' AND '2018-03-12 12:00'", "3", "2"),
+            ("in", "in", ["2018-03-10 13:49:08", "2018-03-10 14:07:19", "2018-03-12 12:35:39"],
+             "purchased_at IN ('2018-03-10 13:49:08', '2018-03-10 14:07:19', '2018-03-12 12:35:39')", "2", "1"),
             ("except", "!=", "2018-03-10 00:00", "purchased_at <> '2018-03-10'", "31", "30"),
         ]
     ),

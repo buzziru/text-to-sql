@@ -124,3 +124,5 @@
 | 2026-12-24 | 보완 | domain-fact | `ontology/CLAUDE.md` | `group_with`로 붙인 차원을 `split_by`와 `share.within`에서 다루는 법, 합계 행의 자리와 차원 열의 값을 적고, 합계 안내를 `result_notes`에 적게 한 문장을 지움 | 컴파일러가 calc와 합계를 옮기는데 규칙이 없었고, 합계 안내는 컴파일러가 만듦(사용자 결정) | tests/test_compiler_results_db.py가 직접 쓴 SQL과 대조함 | 요청: 2026-12-24 |
 | 2026-12-24 | 보완 | workflow | `CLAUDE.md`, `scripts/show_compiled.py` | 정답 SQL과 컴파일한 SQL을 나란히 보는 스크립트를 명령에 더함 | 임시 스크립트를 두 번 넘게 썼음 | 장치 없음: 보여 주기만 하는 스크립트임 | 요청: 2026-12-24 |
 | 2026-12-24 | 보완 | domain-fact | `ontology/CLAUDE.md` | 컴파일러가 `warning`인 시점 제약을 읽어 순서가 뒤바뀐 기록의 안내를 붙인다고 적음 | 제약은 아무도 읽지 않는다고 적혀 있었고, 안내할 조건을 제약과 따로 적으면 사본이 됨(사용자 결정) | tests/test_compiler_results_db.py | 요청: 2026-12-24 |
+| 2026-12-24 | 보완 | domain-fact | `ontology/CLAUDE.md` | 팩트에 값이 늘 같은 컬럼이 있으면 조인하지 않고 읽는다는 규칙을 더함 | 속성의 원천이 silver라서 팩트에 있는 컬럼도 조인해 읽었음 | tests/test_joins_db.py가 조인해서 읽은 값과 모든 행을 대조함 | 요청: 2026-12-24 |
+| 2026-12-24 | 보완 | domain-fact | `sql/CLAUDE.md` | 그대로 옮기는 컬럼은 이름만 적는다는 규칙과 그 까닭을 더함 | 컴파일러가 gold의 SQL을 읽어 조인을 줄이므로, 적는 꼴에 따라 조인이 달라짐(사용자 결정) | tests/test_joins_db.py가 옮긴 컬럼의 값을 대조함 | 요청: 2026-12-24 |
