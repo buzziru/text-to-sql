@@ -437,8 +437,25 @@ def days_meeting(filters: list[Filter], dimension: str, ontology: Ontology) -> t
     )
     query = exp.select().from_(every.subquery(day.table))
     for condition in conditions:
-        query = query.where(_condition(condition, scope, ontology))
+        if (met := _met_within_a_day(condition)) is not None:
+            query = query.where(_condition(met, scope, ontology))
     return query, day
+
+
+def _met_within_a_day(condition: TimeRangeFilter | DimensionFilter) -> TimeRangeFilter | DimensionFilter | None:
+    """시각에 건 조건을, 만족하는 시각이 있는 날을 고르는 조건으로 바꾼다. 모든 날에 그런 시각이 있으면 None이다."""
+    if isinstance(condition, TimeRangeFilter) or condition.value is None or condition.op in (Op.LT, Op.LTE):
+        return condition
+    moments = [str(value) for value in listed(condition.value)]
+    values = [moment[:len("YYYY-MM-DD")] for moment in moments]
+    if condition.dimension.grain is not None or values == moments:
+        return condition
+    if condition.op.is_negative:
+        return None
+    if condition.op is Op.BETWEEN:
+        return condition.model_copy(update={"value": [values[0], moments[1]]})
+    op = Op.GTE if condition.op is Op.GT else condition.op
+    return condition.model_copy(update={"op": op, "value": values if isinstance(condition.value, list) else values[0]})
 
 
 def _date(day: date) -> exp.Expr:

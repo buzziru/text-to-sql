@@ -608,6 +608,9 @@ TOP_BUYERS = {"metric": "order_count", "per": "customer", "top_percent": 10, "na
 
 NO_ITEMS = str(ONTOLOGY.relationships["order_contains_order_item"].null_label)
 
+YEAR_CHANGE = {"id": "order_count", "calc": [{
+    "type": "change", "time_dimension": "purchase_date", "shift": 1, "unit": "year", "output": "difference"}]}
+FIRST_HALF = {"kind": "time_range", "dimension": "purchase_date", "start": "2018-01-01", "end": "2018-07-01"}
 UNFIT = [
     Unfit("범주 차원의 구간", {"metrics": ORDERS, "dimensions": [{"id": "customer_state", "bins": [1, 2]}]}, "bins"),
     Unfit("시간 차원의 구간", {"metrics": ORDERS, "dimensions": [{"id": "purchase_date", "bins": [1, 2]}]}, "bins"),
@@ -668,6 +671,16 @@ UNFIT = [
         {"metric": "payment_amount", "per": "seller", "name": "paid"}]}, "payment_amount: seller"),
     Unfit("비율의 분자", {"metrics": [{"id": "average_order_value"}], "dimensions": [{"id": "review_record_score"}]},
           "product_amount: review_record_score"),
+    Unfit("구매 기간을 비교하면서 배송 월로 나눔", {"metrics": [YEAR_CHANGE],
+        "filters": [FIRST_HALF], "dimensions": [{"id": "delivered_date", "grain": "month"}]},
+        "purchase_date의 기간을 비교하면서 같은 주문의 delivered_date로"),
+    Unfit("배송 월로 비교하면서 구매 기간을 걺", {"metrics": [{"id": "order_count", "calc": [{
+        "type": "change", "time_dimension": "delivered_date", "shift": 1, "unit": "year", "output": "previous"}]}],
+        "filters": [FIRST_HALF], "dimensions": [{"id": "delivered_date", "grain": "month"}]},
+        "delivered_date의 기간을 비교하면서 같은 주문의 purchase_date로"),
+    Unfit("구매 월로 비교하면서 배송 월로도 나눔", {"metrics": [YEAR_CHANGE], "dimensions": [
+        {"id": "purchase_date", "grain": "month"}, {"id": "delivered_date", "grain": "month"}]},
+        "purchase_date의 기간을 비교하면서 같은 주문의 delivered_date로"),
     Unfit("조건 하나가 fan-out 관계 둘에 걸림", matching(REVIEW_TO_SHIPPING, ">", 3), "판정할 행이 정해지지 않는다"),
     Unfit("조건 한쪽의 fan-out을 지표가 이미 지남", {
         **matching(REVIEW_TO_SHIPPING, ">", 3), "metrics": [{"id": "product_amount"}]}, "판정할 행이 정해지지 않는다"),
@@ -690,6 +703,10 @@ class Fit(NamedTuple):
 
 
 FIT = [
+    Fit("구매 기간을 비교하면서 지역으로 나누고 첫 구매 기간을 걺", {"metrics": [YEAR_CHANGE], "filters": [
+        FIRST_HALF, {**FIRST_HALF, "dimension": "first_purchase_date"}], "dimensions": [{"id": "customer_state"}]}),
+    Fit("구매 기간을 비교하면서 첫 구매월로 나눔", {"metrics": [YEAR_CHANGE],
+        "filters": [FIRST_HALF], "dimensions": [{"id": "first_purchase_date", "grain": "month"}]}),
     Fit("빈 값 이름과 같은 수치 차원", matching("review_score", "=", "리뷰 없음")),
     Fit("이어진 행이 없을 때의 이름", matching("seller_state", "!=", NO_ITEMS)),
     Fit("참·거짓 차원", matching("late_delivery_status", "in", [True, False])),

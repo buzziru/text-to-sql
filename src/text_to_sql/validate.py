@@ -301,7 +301,7 @@ def _looks_beyond_delivered(item: Filter) -> bool:
 
 
 def ir_calc_problems(ir: IR, ontology: Ontology) -> Iterator[str]:
-    """누적할 차원에 순서가 있는지, 보이는 행을 더할 수 있는 지표인지 본다."""
+    """누적할 차원에 순서가 있는지, 비교 기간에도 같은 행이 있는지, 보이는 행을 더할 수 있는 지표인지 본다."""
     dimensions = {dimension.ref: dimension for dimension in ir.dimensions}
     for metric in ir.metrics:
         for calc in metric.calc:
@@ -313,8 +313,35 @@ def ir_calc_problems(ir: IR, ontology: Ontology) -> Iterator[str]:
                     and not ontology.dimensions[along.id].is_ordered
                 ):
                     yield f"{metric.ref}: {calc.along}은 순서가 있는 차원이 아니라 누적하지 못한다"
+            if isinstance(calc, Change):
+                yield from _change_problems(metric, calc, ir, ontology)
         if ir.totals == "shown" and not any(isinstance(calc, _BLANK_IN_TOTALS) for calc in metric.calc):
             yield from _shown_total_problems(metric, ontology)
+
+
+def _change_problems(metric: ResultMetric, change: Change, ir: IR, ontology: Ontology) -> Iterator[str]:
+    """한 시각만 비교 기간으로 옮기는데 같은 주문의 다른 시각이 행이나 기간을 정하고 있는지 본다."""
+    conditions = [*ir.filters, *metric.filters]
+    fixed = [
+        *(ref.id for ref in metric.split(ir.dimensions) if isinstance(ref, DimensionRef)),
+        *(item.dimension for item in conditions if isinstance(item, TimeRangeFilter)),
+        *(
+            item.dimension.id for item in conditions
+            if isinstance(item, DimensionFilter) and item.value is not None and not item.op.is_negative
+        ),
+    ]
+
+    def is_order_time(id_: str) -> bool:
+        is_time = isinstance(ontology.dimensions[id_], TimeDimension)
+        return is_time and in_one_order(ontology.dimension_concept(id_), ontology)
+
+    moved = change.time_dimension
+    for id_ in dict.fromkeys(id_ for id_ in fixed if id_ is not None and id_ != moved):
+        if is_order_time(moved) and is_order_time(id_):
+            yield (
+                f"{metric.ref}: {moved}의 기간을 비교하면서 같은 주문의 {id_}로 나누거나 기간을 걸지 못한다. "
+                "결과를 나누는 것과 기간과 change를 한 시각으로 맞춘다"
+            )
 
 
 def _shown_total_problems(metric: ResultMetric, ontology: Ontology) -> Iterator[str]:
