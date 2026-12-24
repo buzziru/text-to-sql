@@ -164,6 +164,15 @@ def monthly(stat: str, skip_empty: bool = False) -> dict[str, Any]:
 
 EACH_CASES = [
     Case(
+        "a_day_that_starts_before_the_hour_still_counts",
+        {"metrics": [{"id": "order_count", "each": {"id": "purchase_date", "grain": "day", "stat": "avg"}}],
+         "filters": [during("2018-03-01", "2018-04-01"), {
+             "kind": "dimension", "dimension": {"id": "purchase_date"}, "op": ">=", "value": "2018-03-10 12:00",
+         }]},
+        "SELECT COUNT(*) / {} FROM d WHERE purchased_at >= '2018-03-10 12:00' AND purchased_at < '2018-04-01'",
+        "22", "21",
+    ),
+    Case(
         "months_without_orders_count_as_zero",
         {"metrics": [{"id": "order_count", "each": monthly("avg")}], "filters": [YEAR, IN_RR]},
         f"SELECT COUNT(*) / {{}} FROM d WHERE {IN_YEAR} AND customer_state = 'RR'", "12", "COUNT(DISTINCT mon)",
@@ -544,13 +553,17 @@ def test_a_review_has_one_score(con: duckdb.DuckDBPyConnection) -> None:
 
 
 class MonthEndCase(NamedTuple):
-    grain: str
+    grain: str | None
     unit: str
     period: dict[str, Any] | None
     noted: bool
 
 
 MONTH_END_CASES = {
+    "range_ends_on_a_day_that_february_lacks": MonthEndCase(None, "month", during("2018-03-01", "2018-03-31"), True),
+    "range_starts_on_a_day_that_february_lacks": MonthEndCase(None, "month", during("2018-03-30", "2018-04-10"), True),
+    "whole_month": MonthEndCase(None, "month", during("2018-03-01", "2018-04-01"), False),
+    "range_in_february": MonthEndCase(None, "month", during("2018-03-01", "2018-03-20"), False),
     "march_has_days_that_february_lacks": MonthEndCase("day", "month", during("2018-03-01", "2018-04-01"), True),
     "every_day_is_in_february": MonthEndCase("day", "month", during("2018-03-01", "2018-03-29"), False),
     "leap_day": MonthEndCase("day", "year", during("2016-02-01", "2016-03-01"), True),
@@ -567,11 +580,40 @@ MONTH_END_CASES = {
 def test_comparison_with_the_last_day_is_noted(case: MonthEndCase) -> None:
     result = compiled({
         "metrics": [{"id": "order_count", "calc": [{**CHANGE, "unit": case.unit}]}],
-        "dimensions": [{"id": "purchase_date", "grain": case.grain}],
+        "dimensions": [{"id": "purchase_date", "grain": case.grain}] if case.grain else [],
         "filters": [case.period] if case.period else [],
     })
     expected = ["비교할 달에 같은 날이 없으면 그 달의 말일과 비교했다."] if case.noted else []
     assert result.notes == expected
+
+
+def elapsed(start: str, end: str) -> dict[str, Any]:
+    return {"elapsed": {"start": start, "end": end, "unit": "day"}, "name": "days"}
+
+
+class OrderCase(NamedTuple):
+    metric: str
+    dimension: dict[str, Any]
+    names: str | None
+
+
+ORDER_CASES = [
+    OrderCase("order_count", elapsed("approved_date", "carrier_date"), "승인 시점, 인계 시점"),
+    OrderCase("order_count", elapsed("carrier_date", "delivered_date"), "인계 시점, 수령 시점"),
+    OrderCase("review_count", elapsed("purchase_date", "review_created_date"), "구매 시점, 리뷰 작성 시점"),
+    OrderCase("order_item_count", elapsed("approved_date", "shipping_limit_date"), "승인 시점, 발송 기한"),
+    OrderCase("order_item_count", elapsed("shipping_limit_date", "estimated_date"), "발송 기한, 예정일"),
+    OrderCase("order_count", elapsed("purchase_date", "approved_date"), None),
+    OrderCase("review_count", elapsed("review_created_date", "review_answered_date"), None),
+    OrderCase("order_count", {"id": "carrier_date", "grain": "month"}, None),
+]
+
+
+@pytest.mark.parametrize("case", ORDER_CASES)
+def test_times_recorded_out_of_order_are_noted(case: OrderCase) -> None:
+    notes = compiled({"metrics": [{"id": case.metric}], "dimensions": [case.dimension]}).notes
+    found = [note for note in notes if "순서" in note]
+    assert found == ([f"{case.names}: 기록된 순서가 뒤바뀐 경우가 섞여 있을 수 있다."] if case.names else [])
 
 
 def test_notes_of_the_dimension_are_shown_once() -> None:
