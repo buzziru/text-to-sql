@@ -17,7 +17,6 @@ from text_to_sql.ir import (
     Op,
     OrderScope,
     Per,
-    PeriodUnit,
     Scalar,
     SegmentFilter,
     ValueAggregate,
@@ -25,6 +24,7 @@ from text_to_sql.ir import (
 )
 from text_to_sql.joins import VALID_ORDER, ExistsFilter, JoinPlan, Node, Rejection, plan_joins, releases_orders
 from text_to_sql.ontology import Ontology, load_ontology
+from text_to_sql.values import PeriodUnit
 
 type RowCount = Callable[[str], int]
 

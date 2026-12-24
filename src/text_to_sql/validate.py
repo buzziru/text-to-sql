@@ -32,9 +32,9 @@ from text_to_sql.ontology import Ontology, metric_parameters, params_problems, r
 
 type Reference = tuple[str, str]
 
-BLANK_IN_TOTALS = (RunningTotal, MovingAverage, Change)
+_BLANK_IN_TOTALS = (RunningTotal, MovingAverage, Change)
 ORDER_STATUS, DELIVERED = "order_status", "delivered"
-SUMMABLE = {"SUM", "COUNT", "COUNT_DISTINCT"}
+_SUMMABLE = {"SUM", "COUNT", "COUNT_DISTINCT"}
 
 
 def referenced_ids(ir: IR) -> set[Reference]:
@@ -210,7 +210,7 @@ def ir_calc_problems(ir: IR, ontology: Ontology) -> Iterator[str]:
                     and ontology.dimensions[along.id]["data_type"] == "string"
                 ):
                     yield f"{metric.ref}: {calc.along}은 순서가 있는 차원이 아니라 누적하지 못한다"
-        if ir.totals == "shown" and not any(isinstance(calc, BLANK_IN_TOTALS) for calc in metric.calc):
+        if ir.totals == "shown" and not any(isinstance(calc, _BLANK_IN_TOTALS) for calc in metric.calc):
             yield from _shown_total_problems(metric, ontology)
 
 
@@ -224,5 +224,5 @@ def _shown_total_problems(metric: ResultMetric, ontology: Ontology) -> Iterator[
         yield f"{metric.ref}: 차원값의 집계는 행의 값을 더할 수 없어 totals에 shown을 쓰지 못한다"
     ids = [metric.id] if isinstance(metric, MetricRef) else []
     for id_ in (*ids, *(calc.metric for calc in subtrahends)):
-        if ontology.metrics[id_]["aggregation"] not in SUMMABLE:
+        if ontology.metrics[id_]["aggregation"] not in _SUMMABLE:
             yield f"{metric.ref}: {id_}은 행의 값을 더할 수 없어 totals에 shown을 쓰지 못한다"

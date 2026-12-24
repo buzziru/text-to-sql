@@ -15,7 +15,6 @@ from text_to_sql.ir import (
     Each,
     Elapsed,
     EntityDimension,
-    Grain,
     Having,
     MetricFilter,
     MetricRef,
@@ -23,9 +22,7 @@ from text_to_sql.ir import (
     MovingAverage,
     Op,
     OrderScope,
-    Params,
     Per,
-    PeriodUnit,
     RunningTotal,
     SegmentFilter,
     Subtrahend,
@@ -40,6 +37,7 @@ from text_to_sql.validate import (
     ir_per_problems,
     ir_value_problems,
 )
+from text_to_sql.values import Grain, Params, PeriodUnit
 
 ONTOLOGY = load_ontology()
 

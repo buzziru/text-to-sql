@@ -17,7 +17,6 @@ from text_to_sql.ir import (
     MetricFilter,
     Op,
     OrderScope,
-    Params,
     Per,
     SegmentFilter,
     TimeRangeFilter,
@@ -25,10 +24,11 @@ from text_to_sql.ir import (
     per_concepts,
 )
 from text_to_sql.ontology import Ontology, rule_parameters
+from text_to_sql.values import Params
 
 ADDITIVE = frozenset({"SUM", "COUNT"})
 VALID_ORDER = SegmentFilter(kind="segment", rule="valid_order")
-POSITIVE_OPS = {Op.NE: Op.EQ, Op.NOT_IN: Op.IN}
+_POSITIVE_OPS = {Op.NE: Op.EQ, Op.NOT_IN: Op.IN}
 
 
 @dataclass(frozen=True)
@@ -337,8 +337,8 @@ def _dimension_nodes(ref: Dimension, ontology: Ontology) -> list[Node]:
 
 def _without_negation(condition: Filter) -> Filter | None:
     match condition:
-        case DimensionFilter(op=op) if op in POSITIVE_OPS:
-            return condition.model_copy(update={"op": POSITIVE_OPS[op]})
+        case DimensionFilter(op=op) if op in _POSITIVE_OPS:
+            return condition.model_copy(update={"op": _POSITIVE_OPS[op]})
         case SegmentFilter(negate=True):
             return condition.model_copy(update={"negate": False})
     return None

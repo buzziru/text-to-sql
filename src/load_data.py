@@ -1,10 +1,6 @@
-from pathlib import Path
-
 import duckdb
 
-PROJECT_ROOT = Path(__file__).resolve().parent.parent
-RAW_DIR = PROJECT_ROOT / "data" / "raw"
-DB_PATH = PROJECT_ROOT / "data" / "database.duckdb"
+from text_to_sql.config import DB_PATH, RAW_DIR
 
 
 def load_data() -> None:
