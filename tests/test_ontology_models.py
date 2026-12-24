@@ -249,6 +249,7 @@ def replaced(path: str, old: str, new: str, message: str) -> BrokenFile:
         "중복 id",
     ),
     BrokenFile("metrics/review.yaml", lambda root: "metric: []", "맨 위 키"),
+    BrokenFile("metrics/review.yaml", lambda root: "", "맨 위 키"),
     BrokenFile("notes/a.yaml", lambda root: "id: a", "읽는 곳이 없는 파일"),
     replaced("constraints/order.yaml", "rule: valid_order", "rule: missing", "없는 이름 missing"),
     replaced("dimensions/order_customer/customer_state.yaml", "name:", "nmae:", "nmae"),

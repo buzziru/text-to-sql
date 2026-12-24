@@ -351,7 +351,7 @@ def _read(root: Path, section: Section) -> dict[str, dict]:
     items = {}
     for path in sorted(root.glob(section.files)):
         doc = yaml.safe_load(path.read_text(encoding="utf-8"))
-        if section.key and doc.keys() != keys:
+        if section.key and (not isinstance(doc, dict) or doc.keys() != keys):
             raise ValueError(f"{path.name}: 맨 위 키는 {sorted(keys)}다")
         for item in doc[section.key] if section.key else [doc]:
             try:
