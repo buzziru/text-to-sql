@@ -88,7 +88,13 @@ def compile_ir(ir: IR, ontology: Ontology) -> Compiled:
         query = _aggregate(replace(aggregates[0], name=ir.metrics[0].ref), ontology)
     else:
         query = _combined(aggregates, metrics, tests, names, ontology)
-    ordered = [exp.Ordered(this=_output(order.by), desc=order.direction == "desc") for order in ir.order_by]
+    binned = {ref.ref: ref.bins for ref in ir.dimensions if isinstance(ref, DimensionRef) and ref.bins}
+    ordered = [
+        exp.Ordered(this=_sort_key(order.by, binned.get(order.by)), desc=order.direction == "desc")
+        for order in ir.order_by
+    ]
+    if binned.keys() & {order.by for order in ir.order_by} or (ir.limit and ir.limit.per):
+        query = exp.select("*").from_(query.subquery("result"))
     if ir.limit and ir.limit.per:
         rank = exp.Window(
             this=exp.RowNumber(),
@@ -106,6 +112,15 @@ def compile_ir(ir: IR, ontology: Ontology) -> Compiled:
 
 def _output(name: str, table: str | None = None) -> exp.Column:
     return exp.column(name, table=table, quoted=True)
+
+
+def _sort_key(name: str, bins: list[float] | None) -> exp.Expr:
+    """구간 차원은 이름의 글자순이 아니라 구간의 순서로 정렬한다."""
+    if bins is None:
+        return _output(name)
+    ranks = enumerate(bin_labels(bins))
+    ifs = [exp.If(this=exp.Literal.string(label), true=exp.Literal.number(i)) for i, label in ranks]
+    return exp.Case(this=_output(name), ifs=ifs)
 
 
 def _ratio(numerator: exp.Expr, denominator: exp.Expr) -> exp.Expr:
@@ -334,8 +349,6 @@ def _value(ref: Dimension, scope: _Scope, ontology: Ontology) -> exp.Expr:
     """라벨과 빈 값 이름을 붙이기 전의 차원값."""
     if not isinstance(ref, DimensionRef):
         raise NotCompiledYet("개체별 집계 차원")
-    if ref.bins:
-        raise NotCompiledYet("bins")
     if ref.elapsed is not None:
         start, end = (exp.cast(_raw(id_, scope, ontology), "date") for id_ in (ref.elapsed.start, ref.elapsed.end))
         if ref.elapsed.unit == "month":
@@ -353,10 +366,24 @@ def _value(ref: Dimension, scope: _Scope, ontology: Ontology) -> exp.Expr:
     return exp.cast(truncated, "date")
 
 
+def bin_labels(bins: list[float]) -> list[str]:
+    """구간의 이름. 경계마다 그 아래 구간이 하나씩 있고, 마지막 경계 이상이 한 구간이다."""
+    edges = [f"{edge:g}" for edge in bins]
+    between = [f"{low} 이상 {high} 미만" for low, high in zip(edges[:-1], edges[1:], strict=True)]
+    return [f"{edges[0]} 미만", *between, f"{edges[-1]} 이상"]
+
+
 def _shown(ref: Dimension, scope: _Scope, ontology: Ontology) -> exp.Expr:
     """결과에 보이는 차원값. 참·거짓은 라벨로, 빈 값은 `null_label`로 바꾼다."""
     value = _value(ref, scope, ontology)
-    if not isinstance(ref, DimensionRef) or ref.id is None:
+    if not isinstance(ref, DimensionRef):
+        return value
+    if ref.bins:
+        labels = [exp.Literal.string(label) for label in bin_labels(ref.bins)]
+        below = zip(ref.bins, labels[:-1], strict=True)
+        ifs = [exp.If(this=value < exp.convert(edge), true=label) for edge, label in below]
+        value = exp.Case(ifs=[*ifs, exp.If(this=value >= exp.convert(ref.bins[-1]), true=labels[-1])])
+    if ref.id is None:
         return value
     dimension = ontology.dimensions[ref.id]
     unlinked = scope.unlinked(_dimension_node(ref.id, ontology), ontology)
@@ -367,7 +394,7 @@ def _shown(ref: Dimension, scope: _Scope, ontology: Ontology) -> exp.Expr:
         ])
     if not dimension.null_label and not unlinked:
         return value
-    if not isinstance(dimension, CategoryDimension):
+    if not isinstance(dimension, CategoryDimension) and not ref.bins:
         raise NotCompiledYet("문자열이 아닌 차원의 null_label")
     if dimension.null_label:
         value = exp.Coalesce(this=value, expressions=[exp.Literal.string(dimension.null_label)])
