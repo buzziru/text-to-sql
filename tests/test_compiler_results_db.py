@@ -69,6 +69,15 @@ def per_seller(metric: str, how: dict[str, Any]) -> dict[str, Any]:
 
 ENTITY_CASES = [
     Case(
+        "order_with_a_product_bought_twice",
+        {"metrics": [{"id": "order_count"}], "filters": [{
+            "kind": "metric", "metric": "order_item_count", "per": ["order_customer", "product"],
+            "op": ">=", "value": 2,
+        }]},
+        "SELECT COUNT(DISTINCT order_id) FROM (SELECT order_id FROM i GROUP BY {} HAVING COUNT(*) >= 2)",
+        "order_id, product_id", "order_id",
+    ),
+    Case(
         "rank_leaves_out_entities_without_rows",
         {"metrics": [{"id": "order_count"}], "dimensions": [per_seller("order_count", {"ntile": 4})]},
         f""", n AS (SELECT seller_id, COUNT(DISTINCT order_id) AS c FROM i WHERE {IN_HALF} GROUP BY 1),

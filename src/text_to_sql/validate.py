@@ -47,7 +47,7 @@ from text_to_sql.ontology import (
     TimeDimension,
     params_problems,
 )
-from text_to_sql.values import Op, Scalar, is_number
+from text_to_sql.values import Grain, Op, Scalar, is_number
 
 type Reference = tuple[str, str]
 
@@ -344,7 +344,7 @@ def _change_problems(metric: ResultMetric, change: Change, ir: IR, ontology: Ont
             ),
         ]
         fixed = [
-            *(ref.id for ref in picked if ref.grain is None or not ref.grain.is_extracted),
+            *(ref.id for ref in picked if ref.grain not in (Grain.DAY_OF_WEEK, Grain.HOUR)),
             *(item.dimension for item in conditions if isinstance(item, TimeRangeFilter)),
         ]
         for id_ in dict.fromkeys(fixed):

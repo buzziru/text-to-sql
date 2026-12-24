@@ -1,4 +1,5 @@
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import date
 from typing import Any, Literal, NamedTuple
 
@@ -743,6 +744,23 @@ FIT = [
 @pytest.mark.parametrize("case", FIT, ids=lambda case: case.label)
 def test_ir_that_fits_ontology_passes(case: Fit) -> None:
     assert validate(IR.model_validate(case.ir), ONTOLOGY) == Problems([], [])
+
+
+class OtherTime(NamedTuple):
+    grain: Grain
+    fixes_the_period: bool
+
+
+@pytest.mark.parametrize("case", [
+    OtherTime(Grain.DAY_OF_WEEK, False), OtherTime(Grain.HOUR, False), OtherTime(Grain.MONTH_OF_YEAR, True),
+], ids=lambda case: case.grain.value)
+def test_other_time_of_the_order_is_rejected_when_it_fixes_the_period(case: OtherTime) -> None:
+    delivered = ONTOLOGY.dimensions["delivered_date"].model_copy(update={"time_grains": [case.grain]})
+    ontology = replace(ONTOLOGY, dimensions={**ONTOLOGY.dimensions, "delivered_date": delivered})
+    ir = IR.model_validate({"metrics": [{"id": "order_count", **YEAR_CHANGE}], "dimensions": [
+        {"id": "purchase_date", "grain": "month"}, {"id": "delivered_date", "grain": case.grain.value},
+    ]})
+    assert bool(validate(ir, ontology).rejected) == case.fixes_the_period
 
 
 def test_missing_ids_stop_other_checks() -> None:

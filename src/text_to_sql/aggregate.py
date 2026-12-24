@@ -95,6 +95,8 @@ class _Scope:
     def own_column(self, node: Node, column: str) -> exp.Column:
         """바깥 질의에 같은 테이블이 있어도 이 질의의 것을 준다."""
         nearest, name = nearest_column(node, column, self.joins, gold_copies())
+        if (owner := self._owner(nearest)) is not self:
+            return owner.own_column(nearest, name)
         self._read.add(nearest)
         return exp.column(name, table=self._aliases[nearest])
 
