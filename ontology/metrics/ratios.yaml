@@ -2,7 +2,7 @@ metrics:
   - id: average_order_value
     name: Average Order Value
     aliases:
-      - 주문당 평균 매출
+      - 주문당 평균 상품 매출
       - 객단가
       - AOV
     description: 주문 한 건의 평균 상품 매출.

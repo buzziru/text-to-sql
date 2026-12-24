@@ -12,3 +12,23 @@ ambiguous_terms:
         metric: order_item_count
       - label: 판매 상품 종류 수(같은 상품은 한 번)
         metric: sold_product_count
+  - term: 매출
+    question: 매출을 상품 매출로 볼까요, 배송비까지 더한 주문 금액으로 볼까요?
+    options:
+      - label: 상품 매출(배송비 제외)
+        metric: product_amount
+      - label: 주문 금액(배송비 포함)
+        metric: order_total_amount
+  - term: 큰 판매자
+    question: 판매자의 크기를 상품 매출로 볼까요, 주문 건수로 볼까요?
+    options:
+      - label: 상품 매출이 큰 판매자
+        metric: product_amount
+      - label: 주문 건수가 많은 판매자
+        metric: order_count
+  - term: 단골
+    question: 단골을 구매일이 2일 이상인 고객으로 볼까요, 다른 기준으로 볼까요?
+    options:
+      - label: 재구매 고객(구매일이 2일 이상)
+        rule: repeat_customer
+      - label: 구매 횟수나 금액으로 따로 정하는 기준
