@@ -19,8 +19,7 @@ attributes:
   - id: customer_unique_id
     name: Customer Unique ID
     description: >
-      여러 주문에 걸쳐 동일 고객을 식별하기 위한 데이터셋 수준의 고객 식별자.
-      실제 고객을 식별하는 고유 식별자
+      여러 주문에 걸쳐 동일 고객을 식별하는 고객 식별자.
     source:
       table: gold.dim_customers
       column: customer_unique_id

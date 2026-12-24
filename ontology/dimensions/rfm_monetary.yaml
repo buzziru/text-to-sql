@@ -4,7 +4,6 @@ name: RFM Monetary
 
 aliases:
   - 구매일당 상품 금액
-  - 하루 구매 금액
   - RFM M 값
 
 source:

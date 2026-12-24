@@ -7,7 +7,7 @@ metrics:
       - 늦게 도착한 주문 수
 
     description: >
-      지연 주문의 수.
+      배송 지연(late_delivery)인 주문의 수.
 
     aggregation: COUNT_DISTINCT
 

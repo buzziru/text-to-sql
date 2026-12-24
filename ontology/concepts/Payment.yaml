@@ -82,7 +82,7 @@ attributes:
       - 결제 금액
       - 결제액
     description: >
-      개별 결제 레코드에서 처리된 결제 금액
+      개별 결제 레코드에서 처리된 결제 금액.
       금액 단위는 브라질 헤알(BRL)이다.
     source:
       table: silver.order_payments

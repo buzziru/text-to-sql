@@ -6,7 +6,7 @@ metrics:
       - 재구매자 수
 
     description: >
-      재구매 고객의 수.
+      재구매 고객(repeat_customer)의 수.
 
     aggregation: COUNT_DISTINCT
 

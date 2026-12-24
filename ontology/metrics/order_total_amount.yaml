@@ -12,7 +12,7 @@ metrics:
       - 배송비 포함 금액
 
     description: >
-      상품 가격과 배송비를 더한 금액. 고객이 실제로 낸 금액(payment_amount)과 다를 수 있다.
+      상품 가격과 배송비를 더한 금액의 합계. 고객이 실제로 낸 금액(payment_amount)과 다를 수 있다.
 
     aggregation: SUM
 
