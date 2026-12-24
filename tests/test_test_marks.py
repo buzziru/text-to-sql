@@ -4,6 +4,7 @@ from pathlib import Path
 from typing import NamedTuple
 
 import pytest
+
 import test_marks as hook
 
 CLAUDE = "\n\nCo-Authored-By: Claude <noreply@anthropic.com>"
