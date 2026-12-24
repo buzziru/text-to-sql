@@ -1,14 +1,17 @@
 from collections.abc import Iterator
+from datetime import date
+from typing import Any
 
 import duckdb
 import pytest
 from eval_set import PAIRS, ROWS, Pair
 
 from text_to_sql.compare import same_result
-from text_to_sql.compiler import NotCompiledYet, bin_labels, compile_ir
+from text_to_sql.compiler import Compiled, NotCompiledYet, bin_labels, compile_ir
 from text_to_sql.config import DB_PATH
 from text_to_sql.ir import IR
 from text_to_sql.ontology import load_ontology
+from text_to_sql.validate import validate
 
 ONTOLOGY = load_ontology()
 NEEDS = {row["id"] for row in ROWS if row["needs"]}
@@ -42,3 +45,46 @@ def test_same_ir_compiles_to_same_sql() -> None:
 def test_bin_labels_name_each_range_by_its_edges() -> None:
     assert bin_labels([2, 4, 7]) == ["2 미만", "2 이상 4 미만", "4 이상 7 미만", "7 이상"]
     assert bin_labels([0.5]) == ["0.5 미만", "0.5 이상"]
+
+
+def run(raw: dict[str, Any], con: duckdb.DuckDBPyConnection) -> tuple[Compiled, list[tuple[Any, ...]]]:
+    ir = IR.model_validate(raw)
+    problems = validate(ir, ONTOLOGY)
+    assert not problems.missing and not problems.rejected
+    compiled = compile_ir(ir, ONTOLOGY)
+    return compiled, con.sql(compiled.sql()).fetchall()
+
+
+def test_unlinked_rows_and_empty_values_get_their_own_names(con: duckdb.DuckDBPyConnection) -> None:
+    raw = {"metrics": [{"id": "order_count", "orders": "all"}], "dimensions": [{"id": "product_category"}]}
+    counts = dict(run(raw, con)[1])
+    (no_items,) = con.sql(
+        "SELECT COUNT(*) FROM silver.orders o "
+        "WHERE NOT EXISTS (SELECT 1 FROM silver.order_items i WHERE i.order_id = o.order_id)"
+    ).fetchall()[0]
+    (no_category,) = con.sql(
+        "SELECT COUNT(DISTINCT i.order_id) FROM silver.order_items i "
+        "JOIN gold.dim_products p ON p.product_id = i.product_id WHERE p.product_category_name_english IS NULL"
+    ).fetchall()[0]
+    assert no_items > 0 and no_items != no_category
+    assert counts["상품 없는 주문"] == no_items
+    assert counts["카테고리 없음"] == no_category
+
+
+def test_missing_counts_are_filled_with_zero_when_combined(con: duckdb.DuckDBPyConnection) -> None:
+    in_sp = {"kind": "dimension", "dimension": {"id": "customer_state"}, "op": "=", "value": "SP"}
+    raw = {
+        "metrics": [{"id": "order_count"}, {"id": "order_count", "name": "sp_orders", "filters": [in_sp]}],
+        "dimensions": [{"id": "customer_state"}],
+    }
+    rows = run(raw, con)[1]
+    assert len(rows) > 1
+    assert all(sp_orders == (orders if state == "SP" else 0) for state, orders, sp_orders in rows)
+
+
+def test_dates_keep_their_type_and_report_the_empty_name(con: duckdb.DuckDBPyConnection) -> None:
+    raw = next(pair.ir for pair in PAIRS if pair.id == "T07")
+    compiled, rows = run(raw, con)
+    assert compiled.null_labels == {"delivered_date": "수령 기록 없음"}
+    delivered = compiled.columns.index("delivered_date")
+    assert {type(row[delivered]) for row in rows} == {date, type(None)}

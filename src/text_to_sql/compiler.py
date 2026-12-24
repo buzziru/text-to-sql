@@ -39,11 +39,15 @@ class NotCompiledYet(Exception):
 
 @dataclass(frozen=True)
 class Compiled:
-    """`columns`는 결과 열의 이름이고 앞의 `dimensions`개가 차원이다."""
+    """`columns`는 결과 열의 이름이고 앞의 `dimensions`개가 차원이다.
+
+    `null_labels`는 빈 값이 NULL로 남는 날짜·수치 차원 열과, 그 값을 보일 때 쓸 이름이다.
+    """
 
     query: exp.Select
     columns: list[str]
     dimensions: int
+    null_labels: dict[str, str]
 
     def sql(self, dialect: str = _DIALECT) -> str:
         return self.query.sql(dialect=dialect, pretty=True)
@@ -107,7 +111,8 @@ def compile_ir(ir: IR, ontology: Ontology) -> Compiled:
         query = query.limit(ir.limit.n)
     if ordered:
         query = query.order_by(*ordered)
-    return Compiled(query, [*names, *metrics], len(names))
+    shown = with_grouped(ir.dimensions, ontology)
+    return Compiled(query, [*names, *metrics], len(names), null_labels(shown, ontology))
 
 
 def _output(name: str, table: str | None = None) -> exp.Column:
@@ -366,6 +371,23 @@ def _value(ref: Dimension, scope: _Scope, ontology: Ontology) -> exp.Expr:
     return exp.cast(truncated, "date")
 
 
+def _named_in_sql(ref: DimensionRef, ontology: Ontology) -> bool:
+    """빈 값의 이름을 SQL에서 값으로 넣는 차원인지 본다. 날짜와 수치는 타입을 지키려고 NULL로 둔다."""
+    return bool(ref.bins) or (ref.id is not None and isinstance(ontology.dimensions[ref.id], CategoryDimension))
+
+
+def null_labels(dimensions: list[Dimension], ontology: Ontology) -> dict[str, str]:
+    """결과에서 NULL로 남는 차원 열과, 그 빈 값을 보일 때 쓸 이름. 차원의 이름이 없으면 관계의 이름을 쓴다."""
+    found: dict[str, str] = {}
+    for ref in dimensions:
+        if not isinstance(ref, DimensionRef) or ref.id is None or _named_in_sql(ref, ontology):
+            continue
+        own = ontology.dimensions[ref.id].null_label
+        if labels := [own] if own else sorted(ontology.null_labels(ref.id)):
+            found[ref.ref] = labels[0]
+    return found
+
+
 def bin_labels(bins: list[float]) -> list[str]:
     """구간의 이름. 경계마다 그 아래 구간이 하나씩 있고, 마지막 경계 이상이 한 구간이다."""
     edges = [f"{edge:g}" for edge in bins]
@@ -394,8 +416,8 @@ def _shown(ref: Dimension, scope: _Scope, ontology: Ontology) -> exp.Expr:
         ])
     if not dimension.null_label and not unlinked:
         return value
-    if not isinstance(dimension, CategoryDimension) and not ref.bins:
-        raise NotCompiledYet("문자열이 아닌 차원의 null_label")
+    if not _named_in_sql(ref, ontology):
+        return value
     if dimension.null_label:
         value = exp.Coalesce(this=value, expressions=[exp.Literal.string(dimension.null_label)])
     if unlinked:
@@ -454,14 +476,17 @@ def _dimension_condition(condition: DimensionFilter, scope: _Scope, ontology: On
         wanted = [labels[value] if isinstance(value, bool) else value for value in values]
         test = _shown(ref, scope, ontology).isin(*(exp.convert(value) for value in wanted))
         return exp.not_(test) if negative else test
-    null_labels = ontology.null_labels(ref.id) if ref.id is not None else set()
-    if null_labels.intersection(value for value in values if isinstance(value, str)):
-        raise NotCompiledYet("문자열이 아닌 차원의 null_label")
+    empty_names = ontology.null_labels(ref.id) if ref.id is not None else set()
+    listed = [value for value in values if value not in empty_names]
     value = _value(ref, scope, ontology)
-    test = value.isin(*(exp.convert(value) for value in values))
+    tests: list[exp.Expr] = [value.isin(*(exp.convert(item) for item in listed))] if listed else []
+    if len(listed) < len(values):
+        tests.append(value.is_(exp.null()))
+    test = exp.or_(*tests)
     if not negative:
         return test
-    return exp.or_(exp.not_(test), value.is_(exp.null())) if null_labels else exp.not_(test)
+    apart = exp.not_(exp.paren(test))
+    return exp.or_(apart, value.is_(exp.null())) if empty_names and len(listed) == len(values) else apart
 
 
 def _exists(item: ExistsFilter, outer: _Scope, ontology: Ontology, lenient: bool = False) -> exp.Expr:
