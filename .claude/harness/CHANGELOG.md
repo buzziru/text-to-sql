@@ -115,3 +115,4 @@
 | 2026-12-24 | 보완 | quality | `src/CLAUDE.md` | 모델 객체를 넘기고, 규칙을 enum, 모델, `Ontology` 가운데 어디에 둘지 적음 | 온톨로지를 dict로 풀어 읽는 코드와 집계별 규칙의 사본이 파일마다 있었음 | 장치 없음: pyright가 dict 접근을 막고, 둘 자리는 검토에서 봄 | 요청: 2026-12-24 |
 | 2026-12-24 | 보완 | quality | `src/CLAUDE.md` | 잘못을 예외로 낼 때와 문제 목록으로 낼 때, IR 검사를 모을 곳을 적음 | 잘못을 알리는 꼴이 다섯 가지였고 검사 목록이 하네스와 테스트에 따로 있어, fan-out 거절을 빠뜨린 IR이 검증을 통과했음 | `validate`, tests/test_validate.py | 요청: 2026-12-24 |
 | 2026-12-24 | 보완 | domain-fact | `ontology/CLAUDE.md` | 조건 하나가 서로 다른 fan-out 관계 둘에 걸리면 거절한다고 적음 | 조인 계획이 이런 조건을 거절하는데 필터를 거는 규칙에는 없었음(PR 전 검토 1라운드) | `plan_joins`, tests/test_joins.py | 요청: 2026-12-24 |
+| 2026-12-24 | 보완 | domain-fact | `ontology/CLAUDE.md` | 관계의 `type`과 `null_label`이 각각 말하는 것과, 차원을 붙이는 조인이 `LEFT JOIN`임을 적음 | 이어진 행이 없을 수 있는지를 어디에 적는지 정하지 않아, `null_label`이 없는 것이 늘 있다는 뜻인지 빠뜨린 것인지 가릴 수 없었음(사용자 지적) | tests/test_joins_db.py가 관계마다 DB와 대조함 | 요청: 2026-12-24 |
