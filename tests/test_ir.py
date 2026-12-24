@@ -819,6 +819,10 @@ VALID: dict[str, Item] = {
              "output": "difference"}]}],
         "dimensions": [MONTH]},
     "차원값의 평균을 지표로 나눈다": {"metrics": [AVERAGE_DAYS | {"calc": [divide("average_delivery_days")]}]},
+    "조합 조건에 맞는 적이 없는 고객만 남긴다": {
+        "metrics": [{"id": "order_count"}],
+        "filters": [HAS_ORDER | {"op": "=", "value": 0, "filters": [
+            HAS_ORDER | {"per": ["customer", "seller"], "value": 2}]}]},
 }
 
 

@@ -124,7 +124,7 @@ OPTIONAL: dict[str, set[str]] = {
         "required_relationships",
     },
     "domain_knowledges": {"applies_to", "related_terms"},
-    "ambiguous_terms": {"options.metric"},
+    "ambiguous_terms": {"options.metric", "options.rule"},
     "reference_dates": set(),
     "parameters": {"max_days_between"},
     "excluded_columns": set(),

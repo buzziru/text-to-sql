@@ -259,6 +259,7 @@ class Parameter(_Model):
 class TermOption(_Model):
     label: Text
     metric: Text | None = None
+    rule: Text | None = None
 
 
 class ExcludedColumns(_Model):
@@ -477,6 +478,7 @@ def _missing_references(ontology: Ontology, checks: Path) -> Iterator[str]:
 
     options = [option for term in ontology.ambiguous_terms.values() for option in term["options"]]
     yield from missing("glossary", [option["metric"] for option in options if "metric" in option], ontology.metrics)
+    yield from missing("glossary", [option["rule"] for option in options if "rule" in option], ontology.rules)
 
     names = [
         alias["text"] if isinstance(alias, dict) else alias

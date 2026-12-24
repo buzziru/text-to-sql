@@ -37,7 +37,7 @@ attributes:
   - id: rfm_monetary
     name: RFM Monetary
     description: >
-      배송 완료 주문을 한 날 하루에 쓴 평균 상품 금액. 주문 금액이나 고객당 평균 매출과 다르다.
+      배송 완료 주문을 한 날 하루에 쓴 평균 상품 금액. 주문 금액이나 고객당 평균 상품 매출과 다르다.
     source:
       table: gold.customer_rfm
       column: monetary
