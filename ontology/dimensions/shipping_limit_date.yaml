@@ -9,7 +9,7 @@ aliases:
 
 source:
   concept: order_item
-  attribute: shipping_limit_date
+  attribute: shipping_limit_at
 
 data_type: timestamp
 

@@ -36,7 +36,7 @@ attributes:
       column: order_status
     data_type: string
 
-  - id: purchase_timestamp
+  - id: purchased_at
     name: Purchase Timestamp
     aliases:
       - 주문 생성 시점
@@ -58,7 +58,7 @@ attributes:
       column: approved_at
     data_type: timestamp
 
-  - id: delivered_carrier_date
+  - id: handed_to_carrier_at
     name: Delivered Carrier Date
     aliases:
       - 배송업체 전달 시점
@@ -68,7 +68,7 @@ attributes:
       column: handed_to_carrier_at
     data_type: timestamp
 
-  - id: delivered_customer_date
+  - id: delivered_at
     name: Delivered Customer Date
     aliases:
       - 고객 배송 시점

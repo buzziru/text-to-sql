@@ -13,7 +13,7 @@ description: >
 
 source:
   concept: order
-  attribute: purchase_timestamp
+  attribute: purchased_at
 
 data_type: timestamp
 

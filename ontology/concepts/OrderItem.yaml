@@ -56,7 +56,7 @@ attributes:
       column: seller_id
     data_type: string
 
-  - id: shipping_limit_date
+  - id: shipping_limit_at
     name: Shipping Limit Date
     description:
       판매자가 상품을 배송업체에 인계해야 하는 기한

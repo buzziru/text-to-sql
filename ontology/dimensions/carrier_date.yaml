@@ -9,7 +9,7 @@ aliases:
 
 source:
   concept: order
-  attribute: delivered_carrier_date
+  attribute: handed_to_carrier_at
 
 data_type: timestamp
 

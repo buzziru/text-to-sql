@@ -9,7 +9,7 @@ aliases:
 
 source:
   concept: order
-  attribute: delivered_customer_date
+  attribute: delivered_at
 
 data_type: timestamp
 
