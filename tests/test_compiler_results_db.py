@@ -739,6 +739,12 @@ ORDERS = {"id": "order_count"}
 BY_WEEK = {"metrics": [ORDERS], "dimensions": [{"id": "purchase_date", "grain": "week"}]}
 WEEKLY = {"metrics": [{**ORDERS, "each": {"id": "purchase_date", "grain": "week", "stat": "avg"}}]}
 CUT_LAST_WEEK = "2018-08-27에 시작하는 주는 2018-08-31까지의 값이라 한 주가 다 차지 않았다."
+
+
+def month_is(op: str, value: str | list[str]) -> dict[str, Any]:
+    return {"kind": "dimension", "dimension": MONTH, "op": op, "value": value}
+
+
 CUT_MARCH = [
     "2018-02-26에 시작하는 주는 2018-03-01부터의 값이라 한 주가 다 차지 않았다.",
     "2018-03-26에 시작하는 주는 2018-03-31까지의 값이라 한 주가 다 차지 않았다.",
@@ -754,12 +760,23 @@ WEEK_CASES = {
         BY_WEEK, [during("2018-03-01", "2018-04-01", "delivered_date")], [],
     ),
     "weeks_of_a_month": WeekCase(
-        BY_WEEK, [{"kind": "dimension", "dimension": MONTH, "op": "=", "value": "2018-03-01"}], CUT_MARCH,
+        BY_WEEK, [month_is("=", "2018-03-01")], CUT_MARCH,
     ),
-    "weeks_of_two_months": WeekCase(
-        BY_WEEK,
-        [{"kind": "dimension", "dimension": MONTH, "op": "in", "value": ["2018-01-01", "2018-03-01"]}], [],
-    ),
+    "weeks_of_two_months": WeekCase(BY_WEEK, [month_is("in", ["2018-01-01", "2018-03-01"])], [
+        "2018-01-29에 시작하는 주는 2018-01-31까지의 값이라 한 주가 다 차지 않았다.", *CUT_MARCH,
+    ]),
+    "weeks_of_months_in_a_row": WeekCase(BY_WEEK, [month_is("in", ["2018-03-01", "2018-02-01"])], [
+        "2018-01-29에 시작하는 주는 2018-02-01부터의 값이라 한 주가 다 차지 않았다.", CUT_MARCH[1],
+    ]),
+    "weeks_from_a_month": WeekCase(BY_WEEK, [month_is(">=", "2018-02-10")], [CUT_MARCH[0], CUT_LAST_WEEK]),
+    "weeks_after_a_month": WeekCase(BY_WEEK, [month_is(">", "2018-02-01")], [CUT_MARCH[0], CUT_LAST_WEEK]),
+    "weeks_to_a_month": WeekCase(BY_WEEK, [month_is("<=", "2018-03-01")], [CUT_MARCH[1]]),
+    "weeks_before_a_month": WeekCase(BY_WEEK, [month_is("<", "2018-04-01")], [CUT_MARCH[1]]),
+    "weeks_between_months": WeekCase(BY_WEEK, [month_is("between", ["2018-03-01", "2018-03-15"])], CUT_MARCH),
+    "weeks_without_a_month": WeekCase(BY_WEEK, [month_is("!=", "2018-08-01")], []),
+    "mondays_of_weeks": WeekCase(BY_WEEK, [
+        {"kind": "dimension", "dimension": {"id": "purchase_date", "grain": "day_of_week"}, "op": "=", "value": 1},
+    ], []),
     "weeks_of_a_state": WeekCase(
         BY_WEEK, [{"kind": "dimension", "dimension": {"id": "customer_state"}, "op": "=", "value": "SP"}],
         [CUT_LAST_WEEK],
@@ -771,6 +788,16 @@ WEEK_CASES = {
     ),
     "rows_of_early_weeks": WeekCase(
         {**BY_WEEK, "having": [{"dimension": "purchase_date", "op": "<", "value": "2018-03-01"}]}, [], [],
+    ),
+    "last_weeks_without_the_last_row": WeekCase(
+        {**BY_WEEK, "having": [{"dimension": "purchase_date", "op": "<", "value": "2018-08-27"}]}, [LAST_WEEKS], [],
+    ),
+    "rows_after_the_first_week": WeekCase(
+        {**BY_WEEK, "having": [{"dimension": "purchase_date", "op": ">=", "value": "2018-03-05"}]},
+        [MARCH], [CUT_MARCH[1]],
+    ),
+    "last_weeks_of_another_time": WeekCase(
+        BY_WEEK, [LAST_WEEKS, during("2018-08-01", "2018-08-15", "approved_date")], [],
     ),
     "period_after_the_data": WeekCase(BY_WEEK, [during("2018-09-01", "2018-10-01")], []),
     "no_period": WeekCase(BY_WEEK, [], [CUT_LAST_WEEK]),
