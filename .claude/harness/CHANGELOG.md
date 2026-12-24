@@ -113,3 +113,4 @@
 | 2026-12-24 | 보완 | boundary | `.claude/hooks/agent_reads.py`, `.claude/agents/question-reviewer.md` | `question-reviewer`가 `src/text_to_sql/values.py`도 읽게 함 | `Grain`의 뜻이 `ir.py`에서 `values.py`로 옮겨 가 판정 근거를 읽지 못하게 됐음 | tests/test_agent_reads.py | 요청: 2026-12-24 |
 | 2026-12-24 | 보완 | domain-fact | `ontology/CLAUDE.md` | 직접 관계의 경로가 하나여야 하고 `applies_when`이 순환하면 안 된다고 적음 | 로더가 새로 거절하는데 개념과 관계를 더하는 사람이 볼 규약에 없었음(PR 전 검토 1라운드) | `load_ontology`, tests/test_ontology_models.py | 요청: 2026-12-24 |
 | 2026-12-24 | 보완 | quality | `src/CLAUDE.md` | 모델 객체를 넘기고, 규칙을 enum, 모델, `Ontology` 가운데 어디에 둘지 적음 | 온톨로지를 dict로 풀어 읽는 코드와 집계별 규칙의 사본이 파일마다 있었음 | 장치 없음: pyright가 dict 접근을 막고, 둘 자리는 검토에서 봄 | 요청: 2026-12-24 |
+| 2026-12-24 | 보완 | quality | `src/CLAUDE.md` | 잘못을 예외로 낼 때와 문제 목록으로 낼 때, IR 검사를 모을 곳을 적음 | 잘못을 알리는 꼴이 다섯 가지였고 검사 목록이 하네스와 테스트에 따로 있어, fan-out 거절을 빠뜨린 IR이 검증을 통과했음 | `validate`, tests/test_validate.py | 요청: 2026-12-24 |
