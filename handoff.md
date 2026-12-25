@@ -24,7 +24,7 @@
 5. 다음은 4단계다. `docs/plan.md`의 4단계와 "4단계에서 할 일"을 보고, 시작할 때 범위를 사용자와 정한다.
    - 1번(LLM 연결)은 https://github.com/buzziru/text-to-sql/pull/60 으로 병합됐다. 모델은 Gemma 4 31B(OpenRouter의 PrimeIntellect)로 정했다(사용자 결정). Claude는 재지 않는다.
    - Gemma 4 31B는 이 클라우드 환경에서 부를 수 있다. Doppler의 `OPENROUTER_API`를 `api.doppler.com`에서 받아 그 명령에만 넘긴다(Doppler 토큰은 환경의 Network secrets, `openrouter.ai`는 허용 도메인). 키 값은 출력하지 않는다.
-   - 2번(평가 실행기)은 https://github.com/buzziru/text-to-sql/pull/61 로 열었다. 병합을 기다린다.
+   - 2번(평가 실행기)은 https://github.com/buzziru/text-to-sql/pull/61 로 병합됐다. 최종 측정 때 함께 잴 첫 측정의 코드는 커밋 `86b4fb8`이다. 다음은 3번(개선)이고, 범위를 사용자와 정한 뒤 시작한다.
    - 사용자 결정: IR 방식은 세 번씩 잰다. 기준선은 테이블 구조만 받는 SQL(`--methods schema`)이다. 평가 문장을 고친 `86b4fb8` 뒤의 측정으로 기준선과 정의까지 준 SQL(`sql`)을 고정하고 다시 재지 않는다. IR이나 온톨로지를 고치면 IR 방식만 재고 `--baseline`에 그 결과 파일을 준다.
    - 3번(개선)에서 볼 것: 세 번 모두 틀린 D15(날짜 조건 `>`), D26(`split_by`를 쓰지 못함), D27(`per`로 고른 개체에 기간을 빠뜨림), D29(그달에 처음 판 판매자), D30(`each`의 꼴). `dimension`이 `DimensionFilter`에서는 객체, `TimeRangeFilter`에서는 문자열이다.
    - 평가 문장은 D10, D13, D26, D28, D30과 T34, T45, T52를 사용자 확인을 받아 고쳤다. 정답은 그대로다.
