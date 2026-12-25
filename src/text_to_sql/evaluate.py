@@ -10,7 +10,7 @@ from pydantic import BaseModel, ConfigDict
 
 from text_to_sql.baseline import SqlAnswer
 from text_to_sql.compare import Row, ir_key, same_answer
-from text_to_sql.compiler import compile_ir
+from text_to_sql.compiler import TOTAL, compile_ir
 from text_to_sql.grouped import with_grouped
 from text_to_sql.ir import IR, PairDimension
 from text_to_sql.ontology import Ontology
@@ -74,10 +74,11 @@ def confidence(right: int, total: int) -> tuple[float, float]:
 
 
 def _is_right(question: Question, rows: Sequence[Row], run: Run, ontology: Ontology) -> bool:
+    blanks = {TOTAL}.union(*(ontology.null_labels(id_) for id_ in ontology.dimensions))
     for ir, sql in zip(question.ir, question.sql, strict=True):
         dimensions = with_grouped(ir.dimensions, ontology)
         ranges = [i for i, item in enumerate(dimensions) if not isinstance(item, PairDimension) and item.bins]
-        if same_answer(run(sql), rows, len(dimensions), _asked_order(ir, len(dimensions)), ranges):
+        if same_answer(run(sql), rows, len(dimensions), _asked_order(ir, len(dimensions)), ranges, blanks):
             return True
     return False
 

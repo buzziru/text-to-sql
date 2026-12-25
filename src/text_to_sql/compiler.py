@@ -60,7 +60,7 @@ _KEYS = "keys"
 _PERIOD = "__period"
 _SHOWN = "shown"
 _IS_TOTAL = "__is_total"
-_TOTAL = "합계"
+TOTAL = "합계"
 _NO_DATA = "(데이터 없음)"
 _IS_EMPTY = "__is_empty"
 
@@ -615,7 +615,7 @@ def _total(ir: IR, table: _Table, ontology: Ontology) -> exp.Select:
             for metric in ir.metrics
         )).from_("shown")
     keys = [
-        (exp.Literal.string(_TOTAL) if is_text(ref, ontology) else exp.null()).as_(ref.ref, quoted=True)
+        (exp.Literal.string(TOTAL) if is_text(ref, ontology) else exp.null()).as_(ref.ref, quoted=True)
         for ref in table.dimensions
     ]
     return exp.select(*keys, *(_output(metric.ref) for metric in ir.metrics)).from_(query.subquery("total"))

@@ -3,7 +3,7 @@
 import json
 import math
 from collections import defaultdict
-from collections.abc import Iterable, Sequence
+from collections.abc import Collection, Iterable, Sequence
 from datetime import datetime, time
 from decimal import Decimal
 from itertools import product
@@ -44,17 +44,21 @@ def same_answer(
     keys: int,
     sort_columns: Sequence[int] = (),
     unnamed: Sequence[int] = (),
+    blanks: Collection[object] = (),
 ) -> bool:
     """LLM이 낸 답을 정답과 비교한다. 열은 값으로 맞추므로 이름과 순서를 보지 않고, 더 붙은 열은 넘어간다.
 
     앞의 `keys`개 열은 차원이다. 모든 행에서 값이 같은 차원 열은 답에 없어도 된다. `sort_columns`는
     질문이 순서를 지시한 열의 위치다. 비면 행 순서를 보지 않는다. `unnamed`는 답마다 이름을 달리 지을 수
-    있어 보지 않는 열의 위치다.
+    있어 보지 않는 열의 위치다. `blanks`는 빈 값을 부르는 이름이고 NULL과 같게 본다.
     """
     if len(expected) != len(actual):
         return False
     if not expected:
         return True
+    expected, actual = (
+        [tuple(None if value in blanks else value for value in row) for row in rows] for rows in (expected, actual)
+    )
     needed = [
         i
         for i in range(len(expected[0]))

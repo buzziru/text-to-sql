@@ -92,3 +92,8 @@ def test_unnamed_column_is_not_compared() -> None:
     expected: list[Row] = [("2 미만", 3), ("2 이상", 1)]
     assert same_answer(expected, [("1개", 3), ("2개 이상", 1)], 1, unnamed=[0])
     assert not same_answer(expected, [("1개", 1), ("2개 이상", 2)], 1, unnamed=[0])
+
+
+def test_name_of_a_blank_equals_null() -> None:
+    assert same_answer([("카테고리 없음", 3), ("a", 1)], [(None, 3), ("a", 1)], 1, blanks={"카테고리 없음"})
+    assert not same_answer([("카테고리 없음", 3), ("a", 1)], [(None, 3), ("a", 1)], 1)
