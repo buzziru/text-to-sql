@@ -1,0 +1,8 @@
+{"task": "claude/optimistic-faraday-mmlhfk", "round": 2, "commit": "df7cecc4fab872061bd163b1aa606f59e442f01b", "date": "2026-12-25",
+ "evaluator": "code-evaluator", "rubric": ".claude/rubrics/code.md",
+ "inputs": ["eval/dev.jsonl", "eval/test.jsonl", "eval/runs/dev-gemma-4-31b-it-86b4fb8.jsonl", "scripts/ask.py", "scripts/evaluate.py", "src/text_to_sql/ask.py", "src/text_to_sql/baseline.py", "src/text_to_sql/catalog.py", "src/text_to_sql/compare.py", "src/text_to_sql/compiler.py", "src/text_to_sql/evaluate.py", "src/text_to_sql/llm.py", "src/text_to_sql/response.py", "tests/test_compare.py", "tests/test_eval_set.py", "tests/test_evaluate.py", "tests/test_measurements.py"],
+ "findings": [
+  {"id": "F1", "item": "new", "severity": "should", "file": "scripts/evaluate.py", "line": 78, "summary": "grade는 LLM의 SQL과 정답 SQL을 함께 실행하므로, 정답 SQL이 오류나 30초 제한에 걸려도 여기서 잡혀 LLM이 틀린 것으로 집계되고, 이 경우는 기록의 stopped에만 남고 요약에는 드러나지 않는다."},
+  {"id": "F2", "item": "R2", "severity": "should", "file": "scripts/evaluate.py", "line": 78, "summary": "채점 중 DB 오류를 틀린 답으로 돌리는 분기와 이미 있는 결과 파일에서 멈추는 분기(42행)를 실행하는 테스트가 없는데, 729b27e의 표시는 오류 처리의 기대값이 있는 것처럼 적었다."},
+  {"id": "F3", "item": "new", "severity": "should", "file": "scripts/evaluate.py", "line": 41, "summary": "파일 이름에 --rounds와 --every-sentence가 없고 기록에도 따로 남지 않아, 같은 커밋에서 이 둘만 바꿔 재려 하면 재지 않은 설정인데도 '이미 쟀다'며 멈춘다(앞 기록을 덮어쓰지는 않는다)."}
+ ]}
