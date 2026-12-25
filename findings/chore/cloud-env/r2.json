@@ -1,0 +1,8 @@
+{"task": "chore/cloud-env", "round": 2, "commit": "6404d616446008384fd352f0cc8fbda8be932fcb", "date": "2026-12-25",
+ "evaluator": "code-evaluator", "rubric": ".claude/rubrics/code.md",
+ "inputs": ["tests/test_records.py", "tests/test_open_pr.py", "tests/test_hook_settings.py", "tests/unchanged.py", "tests/test_build.py", "tests/test_ontology_models.py"],
+ "findings": [
+  {"id": "F1", "item": "R2", "severity": "should", "file": "tests/test_hook_settings.py", "line": 72, "summary": "settings.json 91줄은 입력에 `pulls`가 있을 때만 pr_path를 띄우므로 `gh api graphql ... createPullRequest`는 pr_path에 닿지 않고 통과하는데, LAUNCHES에 graphql 사례가 없어 이를 놓치고 test_open_pr.py 25줄은 bypasses만 불러 막힌다고 본다."},
+  {"id": "F2", "item": "R2", "severity": "should", "file": "tests/test_open_pr.py", "line": 25, "summary": "GRAPHQL 정규식은 `gh api` 바로 뒤에 graphql이 올 때만 맞아 `gh api -f query='mutation {createPullRequest...}' graphql`처럼 인자가 앞에 온 꼴을 놓친다. REST 쪽은 이번에 같은 꼴을 고쳤다."},
+  {"id": "F3", "item": "R2", "severity": "should", "file": "tests/test_records.py", "line": 211, "summary": "records.main을 stop으로만 불러, start와 create에서 안내를 표준 출력에 쓰고 비밀 값과 충돌은 0, 원격 오류는 1로 끝나는 분기(records.py 218~220줄)를 실행하는 사례가 없다."}
+ ]}
