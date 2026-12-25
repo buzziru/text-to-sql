@@ -11,6 +11,7 @@ from text_to_sql.compare import same_result
 from text_to_sql.compiler import Compiled, compile_ir
 from text_to_sql.config import DB_PATH
 from text_to_sql.ir import IR
+from text_to_sql.notes import SAME_DAY_NOTE
 from text_to_sql.validate import Problems, validate
 
 FACTS = """
@@ -1296,6 +1297,29 @@ def test_times_recorded_out_of_order_are_noted(case: OrderCase) -> None:
     notes = compiled({"metrics": [{"id": case.metric}], "dimensions": [case.dimension]}).notes
     found = [note for note in notes if "순서" in note]
     assert found == ([f"{case.names}: 기록된 순서가 뒤바뀐 경우가 섞여 있을 수 있다."] if case.names else [])
+
+
+class SameDayCase(NamedTuple):
+    query: dict[str, Any]
+    noted: bool
+
+
+FIRST_PURCHASE = {"kind": "dimension", "dimension": "purchase_number", "op": "=", "value": 1}
+SAME_DAY_CASES = [
+    SameDayCase({"metrics": [{"id": "repeat_customer_rate"}]}, True),
+    SameDayCase({"metrics": [{"id": "median_days_to_second_purchase"}]}, True),
+    SameDayCase({"metrics": [{"id": "customer_count"}], "dimensions": [{"id": "purchase_date_count"}]}, True),
+    SameDayCase({"metrics": [{"id": "product_amount"}], "filters": [FIRST_PURCHASE]}, True),
+    SameDayCase(
+        {"metrics": [{"id": "customer_count"}], "dimensions": [{"id": "first_purchase_date", "grain": "month"}]}, False
+    ),
+    SameDayCase({"metrics": [{"id": "order_count"}]}, False),
+]
+
+
+@pytest.mark.parametrize("case", SAME_DAY_CASES)
+def test_merging_orders_of_a_day_is_noted(case: SameDayCase) -> None:
+    assert (SAME_DAY_NOTE in compiled(case.query).notes) == case.noted
 
 
 def test_notes_of_the_dimension_are_shown_once() -> None:

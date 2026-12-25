@@ -698,7 +698,7 @@ N05의 `after_month`가 경과 기간 차원이다.
 ```json
 {"id": "Q49", "needs": [], "ir": {
   "metrics": [{"id": "repeat_rate_within", "params": {"days": 180}}],
-  "dimensions": [{"id": "first_order_late"}]
+  "dimensions": [{"id": "first_purchase_late"}]
 }}
 ```
 
@@ -754,8 +754,8 @@ Q29는 관측 기간과 관계없이 재구매한 고객 수를 세므로 Q29의
 ```json
 {"id": "Q57", "needs": [], "ir": {
   "metrics": [{"id": "repeat_rate_within", "params": {"days": 180}}],
-  "dimensions": [{"id": "first_order_review_score", "bins": [4, 5]}],
-  "order_by": [{"by": "first_order_review_score"}]
+  "dimensions": [{"id": "first_purchase_review_score", "bins": [4, 5]}],
+  "order_by": [{"by": "first_purchase_review_score"}]
 }}
 ```
 

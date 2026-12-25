@@ -72,6 +72,7 @@ class Attribute(_Model):
     data_type: DataType
     aliases: list[Text] = []
     value_domain: list[DomainValue] = []
+    merges_same_day: bool = False
 
 
 class Concept(_Model):

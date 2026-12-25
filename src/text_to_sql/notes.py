@@ -1,5 +1,6 @@
 """결과와 함께 보여 줄 안내를 IR과 온톨로지에서 구한다."""
 
+import re
 from datetime import date, timedelta
 
 from text_to_sql.copies import gold_copies
@@ -103,8 +104,12 @@ def _is_computed(dimension: str, ontology: Ontology) -> bool:
     return column.table.startswith("gold.") and (column.table, column.column) not in copied
 
 
+SAME_DAY_NOTE = "같은 날의 배송 완료 주문은 한 번의 구매로 묶고, 다른 날의 주문을 다음 구매로 셌다."
+
+
 def notes_of(ir: IR, ontology: Ontology) -> list[str]:
-    kinds = (_overlap_notes, _dimension_notes, _disordered_notes, _month_end_notes, _cut_week_notes)
+    kinds = (_overlap_notes, _dimension_notes, _disordered_notes, _month_end_notes, _cut_week_notes,
+             _same_day_notes)
     return [note for notes in kinds for note in notes(ir, ontology)]
 
 
@@ -131,6 +136,33 @@ def _overlap_notes(ir: IR, ontology: Ontology) -> list[str]:
         if any(ontology.counts_again(item, node.concept) for node in nodes):
             names[label_of(item)] = None
     return [f"{name}: 한 대상을 여러 행에서 셀 수 있어, 행의 합이 전체보다 클 수 있다." for name in names]
+
+
+def _same_day_notes(ir: IR, ontology: Ontology) -> list[str]:
+    """같은 날의 주문을 구매 하나로 묶은 값(`merges_same_day`)을 차원, 지표, 규칙 가운데 하나라도 읽으면 붙는 안내."""
+    refs = referenced_ids(ir)
+    rules = {id_ for kind, id_ in refs if kind == "rule"}
+    read: set[tuple[str, str]] = set()
+    for kind, id_ in refs:
+        if kind == "metric":
+            for metric in ontology.base_metrics(id_):
+                rules |= {item.rule for item in metric.default_filters}
+                read |= {(metric.source.table, column) for column in metric.source.columns}
+        elif kind == "dimension":
+            source = ontology.dimensions[id_].source
+            if isinstance(source, RuleRef):
+                rules.add(source.rule)
+            else:
+                column = ontology.concepts[source.concept].attribute(source.attribute).source
+                read.add((column.table, column.column))
+    for id_ in rules:
+        rule = ontology.rules[id_]
+        read |= {(rule.scope.table, name) for name in re.findall(r"[a-z_]+", rule.condition)}
+    merged = {
+        (item.source.table, item.source.column)
+        for concept in ontology.concepts.values() for item in concept.attributes if item.merges_same_day
+    }
+    return [SAME_DAY_NOTE] if read & merged else []
 
 
 def _dimension_notes(ir: IR, ontology: Ontology) -> list[str]:
