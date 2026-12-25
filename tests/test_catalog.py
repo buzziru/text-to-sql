@@ -29,10 +29,28 @@ def test_every_item_is_in_the_prompt() -> None:
         "차원": ONTOLOGY.dimensions,
         "업무 규칙": ONTOLOGY.rules,
         "개체": ONTOLOGY.concepts,
+        "파라미터": ONTOLOGY.parameters,
+        "기준일": ONTOLOGY.reference_dates,
     }.items():
         shown = section(prompt, title)
         assert isinstance(shown, list)
         assert [item["id"] for item in shown] == list(items)
+    for title, items in {
+        "되물을 말": ONTOLOGY.ambiguous_terms,
+        "뜻을 정한 말": ONTOLOGY.defined_terms,
+        "분석에 쓰지 않는 컬럼": ONTOLOGY.excluded_columns,
+    }.items():
+        shown = section(prompt, title)
+        assert isinstance(shown, list)
+        assert len(shown) == len(items) > 0
+
+
+def test_names_of_blank_values_are_shown() -> None:
+    shown = section(system_prompt(ONTOLOGY, {}), "차원")
+    assert isinstance(shown, list)
+    assert {item["id"]: set(item["null_labels"]) for item in shown} == {
+        id_: ONTOLOGY.null_labels(id_) for id_ in ONTOLOGY.dimensions
+    }
 
 
 def test_items_come_with_what_they_refer_to() -> None:
@@ -50,4 +68,7 @@ def test_values_of_dimensions_with_few_values_are_listed(con: duckdb.DuckDBPyCon
     assert values["customer_state"] == [state for (state,) in states]
     assert "customer_city" not in values
     assert max(map(len, values.values())) <= MOST_VALUES
-    assert section(system_prompt(ONTOLOGY, values), "차원의 값") == values
+    shown = section(system_prompt(ONTOLOGY, values), "차원의 값")
+    assert isinstance(shown, dict)
+    assert {id_: shown[id_] for id_ in values} == values
+    assert "customer_city" in shown

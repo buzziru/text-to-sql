@@ -8,7 +8,7 @@ from text_to_sql.llm import LLM, InvalidResponse, Message
 from text_to_sql.ontology import Ontology
 from text_to_sql.response import Response, validate_response
 
-RESPONSE: TypeAdapter[Response] = TypeAdapter(Response)
+_RESPONSE: TypeAdapter[Response] = TypeAdapter(Response)
 
 
 @dataclass(frozen=True)
@@ -46,9 +46,9 @@ def ask(question: str, system: str, llm: LLM, ontology: Ontology) -> Reply:
 
 def _attempt(messages: list[Message], llm: LLM, ontology: Ontology) -> Attempt:
     try:
-        response = llm.generate_response(messages, RESPONSE)
+        response = llm.generate_response(messages, _RESPONSE)
     except InvalidResponse as error:
         return Attempt(error.text, None, error.problems)
     found = validate_response(response, ontology)
     problems = [f"온톨로지에 없는 id: {reference}" for reference in found.missing] + found.rejected
-    return Attempt(RESPONSE.dump_json(response, exclude_defaults=True).decode(), response, problems)
+    return Attempt(_RESPONSE.dump_json(response, exclude_defaults=True).decode(), response, problems)

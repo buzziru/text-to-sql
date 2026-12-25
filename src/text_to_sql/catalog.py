@@ -6,7 +6,7 @@ import duckdb
 import yaml
 from pydantic import BaseModel
 
-from text_to_sql.ontology import BaseMetric, Dimension, Ontology, RatioMetric, RuleRef
+from text_to_sql.ontology import BaseMetric, Column, Dimension, Ontology, RatioMetric, RuleRef
 
 type Source = tuple[str, str | None]
 type Values = Mapping[str, list[str]]
@@ -18,8 +18,8 @@ _INSTRUCTIONS = """\
 컴파일러가 `answer`의 `ir`을 SQL로 바꿔 실행한다. 응답의 모양은 응답 스키마를 따른다.
 
 - `answer`: 질문의 뜻이 하나로 정해지고 아래 온톨로지의 지표와 차원으로 적을 수 있을 때.
-- `clarify`: 뜻이 갈리는 말이 있을 때. "되물을 말"에 있는 말은 `source: glossary`로 그 말만 적는다. 별칭,
-  "뜻을 정한 말", "되물을 말" 어디에도 없어 뜻을 짐작해야 하는 말은 `source: new`로 질문과 선택지를 적는다.
+- `clarify`: 뜻이 갈리는 말이 있을 때. "되물을 말"에 있는 말은 `source: glossary`로 그 말만 적는다. 그 밖에
+  뜻을 짐작해야 하는 말은 `source: new`로 질문과 선택지를 적는다.
   질문의 나머지 부분이 뜻을 정해 주면 되묻지 않는다.
 - `reject`: 묻는 것이 데이터나 온톨로지에 없거나 IR로 적을 수 없을 때.
 
@@ -29,7 +29,9 @@ _INSTRUCTIONS = """\
   있으면 그것도 적는다.
 - 질문에 없는 조건, 정렬, 행 수를 더하지 않는다. 질문에 있는 조건은 빠뜨리지 않는다.
 - 지표의 `default_filters`는 컴파일러가 건다. IR의 `filters`에 다시 적지 않는다.
-- 필터의 값은 "차원의 값"에 적힌 표기 그대로 쓴다.
+- 필터의 값은 "차원의 값"에 적힌 표기 그대로 쓴다. 값이 많아 목록을 뺀 차원은 `refers_to`의 설명에 적힌 표기를 따른다.
+- `labels`가 있는 차원의 값은 이름이 아니라 `true`나 `false`로 적는다.
+- 값이 비어 있는 행은 차원의 `null_labels`에 있는 이름을 값으로 적어 고른다.
 - JSON 말고 다른 글은 쓰지 않는다.
 """
 
@@ -65,13 +67,18 @@ def sources(item: Dimension | BaseMetric | RatioMetric, ontology: Ontology) -> I
         yield f"{item.source.concept}.{attribute.id}", attribute.description
 
 
+def _listable(ontology: Ontology) -> dict[str, Column]:
+    return {
+        id_: ontology.concepts[item.source.concept].attribute(item.source.attribute).source
+        for id_, item in ontology.dimensions.items()
+        if item.data_type == "string" and not isinstance(item.source, RuleRef)
+    }
+
+
 def dimension_values(con: duckdb.DuckDBPyConnection, ontology: Ontology) -> dict[str, list[str]]:
     """문자열 차원이 DB에서 갖는 값. 값이 `MOST_VALUES`개를 넘는 차원은 뺀다."""
     found = {}
-    for id_, dimension in ontology.dimensions.items():
-        if dimension.data_type != "string" or isinstance(dimension.source, RuleRef):
-            continue
-        source = ontology.concepts[dimension.source.concept].attribute(dimension.source.attribute).source
+    for id_, source in _listable(ontology).items():
         rows = con.execute(
             f"SELECT DISTINCT {source.column} FROM {source.table} WHERE {source.column} IS NOT NULL "
             f"ORDER BY 1 LIMIT {MOST_VALUES + 1}"
@@ -85,8 +92,11 @@ def system_prompt(ontology: Ontology, values: Values) -> str:
     """질문을 응답으로 옮기는 지시와 온톨로지. 같은 온톨로지와 값에서는 늘 같은 글이 나온다."""
     sections = {
         "지표": [_with_sources(item, ontology) for item in ontology.metrics.values()],
-        "차원": [_with_sources(item, ontology) for item in ontology.dimensions.values()],
-        "차원의 값": dict(values),
+        "차원": [
+            _with_sources(item, ontology) | {"null_labels": sorted(ontology.null_labels(id_))}
+            for id_, item in ontology.dimensions.items()
+        ],
+        "차원의 값": dict(values) | {id_: "값이 많아 목록을 뺐다" for id_ in _listable(ontology) if id_ not in values},
         "업무 규칙": [_plain(item, "condition", "scope") for item in ontology.rules.values()],
         "개체": [_plain(item, "identity", "attributes") for item in ontology.concepts.values()],
         "파라미터": [_plain(item) for item in ontology.parameters.values()],
@@ -100,7 +110,7 @@ def system_prompt(ontology: Ontology, values: Values) -> str:
 
 def _with_sources(item: Dimension | BaseMetric | RatioMetric, ontology: Ontology) -> dict[str, object]:
     refers_to = {name: (text or "").strip() for name, text in sources(item, ontology)}
-    return _plain(item, "source") | {"refers_to": refers_to}
+    return _plain(item, "source", "null_label") | {"refers_to": refers_to}
 
 
 def _plain(item: BaseModel, *without: str) -> dict[str, object]:
