@@ -24,7 +24,12 @@
       "Bash(git add .)",
       "PowerShell(git add .)",
       "Bash(git add ./)",
-      "PowerShell(git add ./)"
+      "PowerShell(git add ./)",
+      "mcp__Context7",
+      "mcp__Google_Drive",
+      "mcp__Hugging_Face",
+      "mcp__Mermaid_Chart",
+      "mcp__Vercel"
     ]
   },
   "hooks": {

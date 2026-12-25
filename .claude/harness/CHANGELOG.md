@@ -152,3 +152,4 @@
 | 2026-12-25 | 보완 | workflow | `.claude/rules/common/`, `.claude/rules/workflow.md`, `.claude/rules/reading.md` | 전역 규칙을 저장소에 옮겨 두고, 메모리에만 있던 지침 둘(산출물 위치, 반복 지시)을 규칙으로 옮김 | 전역 규칙과 메모리는 클라우드에서 읽히지 않음 | `.claude/cloud/start.sh`(PC에서 전역 규칙과 다르면 알림) | 요청: 2026-12-25 |
 | 2026-12-25 | 보완 | boundary | `.claude/hooks/pr_path.py`, `.claude/settings.json` | GraphQL로 PR을 여는 명령에서도 hook이 뜨고, `gh api`와 `graphql` 사이에 인자가 있어도 막음 | 막는 코드를 더했지만 hook 조건이 `pulls`가 든 명령만 보아 불리지 않았음 | tests/test_hook_settings.py, tests/test_open_pr.py | #56 남은 지적 |
 | 2026-12-25 | 보완 | workflow | `.claude/rules/docs.md` | 작업 기록의 삭제는 옮기지 않으며 원격에서 없애려면 `records` 브랜치에서 지운다고 적음 | PC에서 지워도 공개 저장소에 남는다는 것이 규칙에 없었음 | 장치 없음: 문서 규칙 | #56 남은 지적 |
+| 2026-12-25 | 보완 | boundary | `.claude/settings.json`, `docs/plan.md` | 쓰지 않는 커넥터 다섯의 도구를 `permissions.deny`로 막음 | PC에서 끈 설정이 클라우드로 옮겨지지 않아 세션에 연결됨 | `permissions.deny` | 요청: 2026-12-25 |
