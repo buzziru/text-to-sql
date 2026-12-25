@@ -753,6 +753,51 @@ def test_empty_values_are_not_counted_and_repeated_rows_count_once(con: duckdb.D
     assert any(None in values for values in found.values())
 
 
+class EmptyCase(NamedTuple):
+    label: str
+    ir: dict[str, Any]
+    per: str
+    sql: str
+
+
+EMPTY_ITEMS = (
+    "SELECT COUNT(*) FROM silver.order_items JOIN silver.orders USING (order_id)"
+    " JOIN silver.products USING (product_id) WHERE product_category_name IS NULL AND order_status = 'delivered'"
+)
+IN_2017 = " AND purchased_at >= '2017-01-01' AND purchased_at < '2018-01-01'"
+BY_ITEM = counted("product_category", "order_item")
+OF_ITEMS = {"type": "divide", "metric": {key: value for key, value in BY_ITEM.items() if key != "name"}}
+EMPTY_CASES = [
+    EmptyCase(
+        "상품 전체", {"metrics": [counted("product_category", "product")]}, "product",
+        "SELECT COUNT(*) FROM silver.products WHERE product_category_name IS NULL",
+    ),
+    EmptyCase("팔린 상품 항목", {"metrics": [BY_ITEM]}, "order_item", EMPTY_ITEMS),
+    EmptyCase(
+        "달마다 나눠도 전체에서 한 번",
+        {
+            "metrics": [BY_ITEM], "dimensions": [{"id": "purchase_date", "grain": "month"}],
+            "filters": [during("2017-01-01", "2018-01-01")],
+        },
+        "order_item", EMPTY_ITEMS + IN_2017,
+    ),
+    EmptyCase("나눌 가짓수", {"metrics": [{"id": "order_count", "calc": [OF_ITEMS]}]}, "order_item", EMPTY_ITEMS),
+]
+
+
+@pytest.mark.parametrize("case", EMPTY_CASES, ids=lambda case: case.label)
+def test_entities_without_the_counted_value_are_reported(case: EmptyCase, con: duckdb.DuckDBPyConnection) -> None:
+    (empty,) = compiled(case.ir).without_values
+    ((expected,),) = con.execute(case.sql).fetchall()
+    assert (empty.label, empty.per) == ("카테고리 없음", case.per)
+    assert con.sql(empty.query.sql(dialect="duckdb")).fetchall() == [(expected,)]
+    assert expected > 0
+
+
+def test_values_that_are_never_empty_are_not_reported() -> None:
+    assert compiled({"metrics": [counted("customer_city", "order")]}).without_values == []
+
+
 @pytest.mark.parametrize("dimension", [
     "customer_state", "first_purchase_date", "late_delivery_status", "payment_type", "product_category",
     "purchase_date", "review_record_score", "seller_state",

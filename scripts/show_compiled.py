@@ -8,6 +8,7 @@ import sys
 
 import duckdb
 
+from text_to_sql.aggregate import DIALECT
 from text_to_sql.compiler import compile_ir
 from text_to_sql.config import DB_PATH, PROJECT_ROOT
 from text_to_sql.ir import IR
@@ -25,11 +26,14 @@ def main(ids: list[str]) -> None:
                 if row["id"] not in ids:
                     continue
                 for raw, sql in zip(row["ir"], row["sql"], strict=True):
-                    compiled = compile_ir(IR.model_validate(raw), ontology).sql()
+                    result = compile_ir(IR.model_validate(raw), ontology)
+                    compiled = result.sql()
                     print(f"== {row['id']} {json.dumps(raw, ensure_ascii=False)}")
                     print(f"-- 정답 SQL\n{sql}\n-- 컴파일한 SQL\n{compiled}")
                     print("정답:", con.sql(sql).fetchall()[:SHOWN_ROWS])
                     print("컴파일:", con.sql(compiled).fetchall()[:SHOWN_ROWS])
+                    for empty in result.without_values:
+                        print(f"{empty.label}({empty.per}):", con.sql(empty.query.sql(dialect=DIALECT)).fetchall())
 
 
 if __name__ == "__main__":

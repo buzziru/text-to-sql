@@ -3,6 +3,7 @@
 import re
 from calendar import monthrange
 from collections.abc import Sequence
+from dataclasses import replace
 from datetime import date, timedelta
 
 import sqlglot
@@ -23,6 +24,8 @@ from text_to_sql.ir import (
     SecondOfPair,
     SegmentFilter,
     TimeRangeFilter,
+    ValueAggregate,
+    ValueCount,
     per_concepts,
 )
 from text_to_sql.joins import (
@@ -200,6 +203,19 @@ def aggregate(
             collect(exp.column(VALUE)).as_(use.name, quoted=True),
         ).from_(once.subquery("once"))
     return query.group_by(*(exp.Literal.number(i + 1) for i in range(len(names))))
+
+
+def without_value(value: ValueAggregate | ValueCount, use: MetricUse, ontology: Ontology) -> exp.Select:
+    """결과를 나누지 않고, `use`가 세는 범위에서 `value.of`가 빈 `value.per` 개체의 수를 한 행으로 낸다."""
+    plan = _plan_of(replace(use, dimensions=[]), ontology)
+    scope = _Scope(plan.base, plan.joins)
+    conditions = [_condition(condition, scope, ontology) for condition in plan.row_filters]
+    conditions += [_exists(item, scope, ontology) for item in plan.exists_filters]
+    conditions.append(_value(value.of, scope, ontology).is_(exp.null()))
+    keys: list[exp.Expr] = [scope.column(plan.base, name) for name in ontology.concepts[value.per].identity_columns]
+    entity = keys[0] if len(keys) == 1 else exp.Tuple(expressions=keys)
+    count = _AGGREGATES[Aggregation.COUNT_DISTINCT](entity)
+    return scope.rows().where(*conditions).select(count.as_(VALUE, quoted=True))
 
 
 def _entities(per: Per | None, ontology: Ontology) -> list[Node]:
