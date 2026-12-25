@@ -25,5 +25,5 @@
 - `look.py`는 `uv run --no-sync python .claude/harness/look.py <경로> --find <정규식>`과 `--show <이름이나 셀 번호>`로 부른다. 메서드는 `클래스.메서드`로 적는다. 노트북을 푸는 코드를 그때마다 새로 쓰지 않는다. 같은 조회를 되풀이하는데 이 스크립트로 되지 않으면 스크립트를 넓힌다.
 - 검색 결과를 추려야 하면 스크립트로 걸러 필요한 줄만 출력한다.
 - 웹 조사는 `reader`의 요약 파일로 판단하고 메인이 다시 검색하지 않는다. 되돌리기 어려운 결정이 그 사실에 걸리거나, 출처가 서로 다르거나, 근거 문장이 결론을 받치지 못할 때만 적힌 URL을 연다.
-- 저장소와 로컬 파일, 웹의 읽기 위임은 전역 `delegation.md`의 opencode worker 대신 `reader`가 맡는다.
+- 저장소와 로컬 파일, 웹의 읽기 위임은 `reader`가 맡는다.
 - 셸 출력의 상한은 `.claude/settings.json`의 `bashOutputMaxChars`이고, 메인의 Read에도 `.claude/hooks/read_limit.py`가 같은 값을 쓴다.
