@@ -4,7 +4,7 @@ from typing import NamedTuple
 
 import pytest
 
-from text_to_sql.compare import Row, same_result
+from text_to_sql.compare import Row, same_answer, same_result
 
 EXPECTED: list[Row] = [("SP", 10, 2.5), ("RJ", 7, None), ("MG", 7, 1.0)]
 
@@ -46,3 +46,43 @@ def test_midnight_timestamp_equals_date() -> None:
 def test_rows_without_dimensions_compare_by_value() -> None:
     assert same_result([(3, 1.5)], [(3, 1.5)], keys=0)
     assert not same_result([(3, 1.5)], [(4, 1.5)], keys=0)
+
+
+BY_STATE: list[Row] = [("SP", 3, 0.5), ("RJ", 1, 0.25)]
+
+
+class Reply(NamedTuple):
+    label: str
+    rows: list[Row]
+    right: bool
+
+
+REPLIES = [
+    Reply("행 순서만 다름", [("RJ", 1, 0.25), ("SP", 3, 0.5)], True),
+    Reply("열 순서만 다름", [(0.5, "SP", 3), (0.25, "RJ", 1)], True),
+    Reply("열이 더 붙음", [("SP", "상파울루", 3, 0.5), ("RJ", "리우", 1, 0.25)], True),
+    Reply("지표가 빠짐", [("SP", 3), ("RJ", 1)], False),
+    Reply("값이 다른 행에 붙음", [("SP", 1, 0.5), ("RJ", 3, 0.25)], False),
+    Reply("행이 빠짐", [("SP", 3, 0.5)], False),
+]
+
+
+@pytest.mark.parametrize("reply", REPLIES, ids=lambda reply: reply.label)
+def test_answer_columns_are_matched_by_value(reply: Reply) -> None:
+    assert same_answer(BY_STATE, reply.rows, 1) == reply.right
+
+
+def test_answer_order_counts_only_when_asked() -> None:
+    assert same_answer(BY_STATE, BY_STATE[::-1], 1)
+    assert not same_answer(BY_STATE, BY_STATE[::-1], 1, [1])
+
+
+def test_dimension_with_one_value_can_be_left_out() -> None:
+    assert same_answer([(True, 0.65)], [(0.65,)], 1)
+    assert same_answer([("SP", "a", 1), ("SP", "b", 2)], [("a", 1), ("b", 2)], 2)
+    assert not same_answer([("2017-11", 5)], [(5,)], 1)
+    assert not same_answer([("a", 1), ("b", 1)], [("a",), ("b",)], 1)
+
+
+def test_two_equal_columns_need_two_columns() -> None:
+    assert not same_answer([("a", 1, 1)], [("a", 1)], 1)

@@ -4,17 +4,15 @@ Claude는 `ANTHROPIC_API_KEY`, Gemma는 `OPENROUTER_API` 환경 변수의 키로
 """
 
 import argparse
-import os
 from typing import get_args
 
-import anthropic
 import duckdb
 
 from text_to_sql.ask import ask
 from text_to_sql.catalog import dimension_values, system_prompt
 from text_to_sql.compiler import compile_ir
 from text_to_sql.config import DB_PATH
-from text_to_sql.llm import GEMMA, PRICES, AnthropicLLM, Effort, gemma
+from text_to_sql.llm import PRICES, Effort, connect
 from text_to_sql.ontology import load_ontology
 from text_to_sql.response import Answer
 
@@ -23,10 +21,7 @@ SHOWN_ROWS = 20
 
 def main(question: str, model: str, effort: Effort) -> None:
     ontology = load_ontology()
-    if model == GEMMA:
-        llm = gemma(os.environ["OPENROUTER_API"])
-    else:
-        llm = AnthropicLLM(anthropic.Anthropic(), model, effort)
+    llm = connect(model, effort)
     with duckdb.connect(str(DB_PATH), read_only=True) as con:
         reply = ask(question, system_prompt(ontology, dimension_values(con, ontology)), llm, ontology)
         for attempt in reply.attempts:

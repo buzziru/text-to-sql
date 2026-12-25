@@ -88,6 +88,12 @@ def validate_response(response: Response, ontology: Ontology) -> Problems:
             return Problems([], [])
 
 
+def response_problems(response: Response, ontology: Ontology) -> list[str]:
+    """`validate_response`가 찾은 문제를 LLM에 알려 줄 문장으로 적는다."""
+    found = validate_response(response, ontology)
+    return [f"온톨로지에 없는 id: {reference}" for reference in found.missing] + found.rejected
+
+
 def _term_problems(clarification: Clarification, ontology: Ontology) -> Iterator[str]:
     settled = _settled_terms(ontology)
     for item in clarification.terms:

@@ -1,6 +1,7 @@
 """LLM 제공자를 부르는 어댑터."""
 
 import json
+import os
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Literal, Protocol
@@ -53,6 +54,8 @@ class Price:
     cache_write: float
     cache_read: float
 
+
+_RETRIES = 5
 
 GEMMA = "google/gemma-4-31b-it"
 
@@ -174,9 +177,16 @@ class OpenAICompatibleLLM:
         return parse(choice.message.content or "", response_schema)
 
 
-def gemma(api_key: str) -> OpenAICompatibleLLM:
+def connect(model: str, effort: Effort = "medium") -> AnthropicLLM | OpenAICompatibleLLM:
+    """`PRICES`에 있는 모델. Claude는 `ANTHROPIC_API_KEY`, Gemma는 `OPENROUTER_API` 환경 변수의 키로 부른다."""
+    if model == GEMMA:
+        return _gemma(os.environ["OPENROUTER_API"])
+    return AnthropicLLM(anthropic.Anthropic(max_retries=_RETRIES), model, effort)
+
+
+def _gemma(api_key: str) -> OpenAICompatibleLLM:
     """OpenRouter의 Gemma 4 31B. 제공사마다 양자화와 가격이 달라 하나로 고정한다."""
-    client = openai.OpenAI(api_key=api_key, base_url="https://openrouter.ai/api/v1")
+    client = openai.OpenAI(api_key=api_key, base_url="https://openrouter.ai/api/v1", max_retries=_RETRIES)
     provider = {"only": ["PrimeIntellect"], "allow_fallbacks": False}
     return OpenAICompatibleLLM(client, GEMMA, extra_body={"reasoning": {"enabled": True}, "provider": provider})
 
