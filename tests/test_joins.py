@@ -4,6 +4,7 @@ from datetime import date
 from typing import NamedTuple
 
 import pytest
+from rule_sql import LOADED as ONTOLOGY
 
 from text_to_sql.ir import (
     DimensionFilter,
@@ -19,10 +20,9 @@ from text_to_sql.ir import (
     TimeRangeFilter,
 )
 from text_to_sql.joins import VALID_ORDER, Join, JoinPlan, Rejection, SplitCondition, plan_joins
-from text_to_sql.ontology import BaseMetric, DirectMapping, load_ontology
+from text_to_sql.ontology import BaseMetric, DirectMapping
 from text_to_sql.values import Aggregation, Op, Params
 
-ONTOLOGY = load_ontology()
 ITEM = "order_contains_order_item"
 
 

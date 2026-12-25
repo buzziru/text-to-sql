@@ -1,10 +1,12 @@
 from collections.abc import Callable, Iterable, Iterator
 from dataclasses import replace
+from functools import cache
 from itertools import chain
 from typing import NamedTuple
 
 import duckdb
 import pytest
+from rule_sql import LOADED as ONTOLOGY
 from rule_sql import REFERENCE_DATES, SAMPLE_PARAMS, resolve
 
 from text_to_sql.config import DB_PATH
@@ -34,12 +36,12 @@ from text_to_sql.joins import (
     plan_joins,
     releases_orders,
 )
-from text_to_sql.ontology import AttributeRef, BaseMetric, DirectMapping, Ontology, RatioMetric, RuleRef, load_ontology
+from text_to_sql.ontology import AttributeRef, BaseMetric, DirectMapping, Ontology, RatioMetric, RuleRef
 from text_to_sql.values import Op
 
 type RowCount = Callable[[str], int]
+type Route = tuple[Node, tuple[Join, ...]]
 
-ONTOLOGY = load_ontology()
 
 
 @pytest.fixture(scope="module")
@@ -149,9 +151,13 @@ def joins_to(node: Node, plan: JoinPlan) -> tuple[Join, ...]:
     return tuple(reversed(found))
 
 
-def differing_columns(copies: Copies) -> set[tuple[str, str, str]]:
+@cache
+def every_route() -> set[Route]:
+    return {(plan.base, joins_to(join.right, plan)) for plan in every_plan() for join in plan.joins}
+
+
+def differing_columns(copies: Copies, routes: set[Route]) -> set[tuple[str, str, str]]:
     """조인해서 읽은 값과 `nearest_column`이 고른 컬럼의 값이 다른 행이 있는 (바탕 테이블, 조인한 테이블, 컬럼)."""
-    routes = {(plan.base, joins_to(join.right, plan)) for plan in every_plan() for join in plan.joins}
     different = set()
     with duckdb.connect(str(DB_PATH), read_only=True) as con:
         for base, joins in routes:
@@ -171,13 +177,14 @@ def differing_columns(copies: Copies) -> set[tuple[str, str, str]]:
 
 
 def test_columns_read_without_joining_have_the_joined_value() -> None:
-    assert differing_columns(gold_copies()) == set()
+    assert differing_columns(gold_copies(), every_route()) == set()
 
 
 def test_wrong_copy_is_found() -> None:
     wrong = {("gold.fact_order_items", ("gold.fact_orders", "customer_city")): "customer_state"}
+    from_items = {(base, joins) for base, joins in every_route() if base.table == "gold.fact_order_items"}
     assert ("gold.fact_order_items", "gold.fact_orders", "customer_city") in differing_columns(
-        gold_copies() | wrong
+        gold_copies() | wrong, from_items
     )
 
 

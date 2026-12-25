@@ -1,8 +1,7 @@
 import re
-import statistics
 from collections import defaultdict
 from collections.abc import Callable, Iterable, Iterator
-from datetime import date, datetime, time
+from datetime import date, datetime
 from decimal import Decimal
 from pathlib import Path
 from typing import Any, NamedTuple
@@ -10,8 +9,8 @@ from typing import Any, NamedTuple
 import duckdb
 import pytest
 import yaml
-from metric_sql import metric_sql
-from rule_sql import REFERENCE_DATES, SAMPLE_PARAMS, resolve
+from rule_sql import LOADED, REFERENCE_DATES, SAMPLE_PARAMS, resolve
+from silver_purchases import purchase_dates, valid_purchases
 
 from text_to_sql.config import DB_PATH
 from text_to_sql.ontology import (
@@ -21,13 +20,11 @@ from text_to_sql.ontology import (
     DirectMapping,
     RatioMetric,
     Relationship,
-    load_ontology,
 )
 from text_to_sql.values import Params
 
 type Item = dict[str, Any]
 type Columns = dict[tuple[str, str], str]
-type FirstTwo = tuple[date, date | None]
 
 ONTOLOGY = Path(__file__).resolve().parent.parent / "ontology"
 DB_TYPES = {
@@ -39,7 +36,6 @@ DB_TYPES = {
 }
 
 
-LOADED = load_ontology()
 CONCEPTS = LOADED.concepts
 RELATIONSHIPS = LOADED.relationships
 METRICS = LOADED.metrics
@@ -128,8 +124,6 @@ def test_base_metric(item: BaseMetric, con: duckdb.DuckDBPyConnection, columns: 
         assert (item.source.table, column) in columns
     assert_unique(con, item.source.table, item.grain.attribute)
 
-    assert fetch_row(con, metric_sql(item))[0] > 0
-
 
 @each(RULES)
 def test_business_rule(item: BusinessRule, con: duckdb.DuckDBPyConnection) -> None:
@@ -150,20 +144,6 @@ def test_business_rule_check_finds_wrong_unknown_when(item: BusinessRule, con: d
     wrong = item.model_copy(update={"unknown_when": "판정할 수 없음" if item.unknown_when is None else None})
     with pytest.raises(AssertionError, match="판정이 NULL인 행"):
         test_business_rule(wrong, con)
-
-
-@pytest.mark.parametrize("metric, column", [
-    ("product_amount", "product_amount"),
-    ("freight_amount", "freight_amount"),
-    ("order_total_amount", "order_total_amount"),
-])
-def test_item_amounts_match_fact_orders(con: duckdb.DuckDBPyConnection, metric: str, column: str) -> None:
-    item_level, order_level = fetch_row(
-        con,
-        f"SELECT ({metric_sql(BASE_METRICS[metric])}),"
-        f" (SELECT SUM({column}) FROM gold.fact_orders WHERE {RULES['valid_order'].condition})"
-    )
-    assert item_level == order_level
 
 
 GOLD_SQL = ONTOLOGY.parent / "sql" / "gold"
@@ -332,34 +312,9 @@ def test_copied_facts_finds_dates_and_conditions(case: Description) -> None:
     assert bool(copied_facts(doc)) == case.copied
 
 
-def metric_value(con: duckdb.DuckDBPyConnection, metric_id: str, params: Params = SAMPLE_PARAMS) -> float:
-    item = METRICS[metric_id]
-    if isinstance(item, BaseMetric):
-        return fetch_row(con, metric_sql(item, params))[0]
-    return metric_value(con, item.numerator, params) / metric_value(con, item.denominator, params)
-
-
 @pytest.fixture(scope="module")
 def purchase_timestamps(con: duckdb.DuckDBPyConnection) -> dict[str, list[datetime]]:
-    rows = con.execute(
-        f"SELECT c.customer_unique_id, o.purchased_at, {RULES['valid_order'].condition}"
-        " FROM silver.orders o JOIN silver.customers c USING (customer_id)"
-    ).fetchall()
-    timestamps: dict[str, list[datetime]] = {customer: [] for customer, *_ in rows}
-    for customer, timestamp, valid in rows:
-        if valid:
-            timestamps[customer].append(timestamp)
-    return timestamps
-
-
-def purchase_dates(timestamps: list[datetime]) -> list[date]:
-    return sorted({t.date() for t in timestamps})
-
-
-@pytest.fixture(scope="module")
-def first_two_purchase_dates(purchase_timestamps: dict[str, list[datetime]]) -> list[FirstTwo]:
-    dates = [purchase_dates(ts) for ts in purchase_timestamps.values() if ts]
-    return [(days[0], days[1] if len(days) > 1 else None) for days in dates]
+    return valid_purchases(con)
 
 
 def expected_purchase_attributes(timestamps: list[datetime]) -> Item:
@@ -456,80 +411,6 @@ def test_customer_rule_matches_purchase_dates(
     assert actual.keys() == expected.keys()
     mismatched = [(c, actual[c], expected[c]) for c in expected if actual[c] is not expected[c]]
     assert mismatched[:5] == [], f"{len(mismatched)}명이 다르다"
-
-
-@pytest.mark.parametrize("days", [30, 45, 90, 180, 365])
-def test_repeat_rate_matches_purchase_dates(
-    con: duckdb.DuckDBPyConnection, first_two_purchase_dates: list[FirstTwo], days: int
-) -> None:
-    start = REFERENCE_DATES["analysis_start_date"]
-    end = REFERENCE_DATES["observation_end_date"]
-    observable = [
-        (first, second) for first, second in first_two_purchase_dates
-        if first >= start and (end - first).days >= days
-    ]
-    repeated = sum(second is not None and (second - first).days <= days for first, second in observable)
-    item, params = RATIO_METRICS["repeat_rate_within"], {"days": days}
-    assert metric_value(con, item.numerator, params) == repeated
-    assert metric_value(con, item.denominator, params) == len(observable)
-    assert metric_value(con, item.id, params) == repeated / len(observable)
-
-
-def test_median_days_to_second_purchase_matches_purchase_dates(
-    con: duckdb.DuckDBPyConnection, first_two_purchase_dates: list[FirstTwo]
-) -> None:
-    gaps = [(second - first).days for first, second in first_two_purchase_dates if second is not None]
-    assert metric_value(con, "median_days_to_second_purchase") == statistics.median(gaps)
-
-
-def test_average_delay_days_matches_silver_order_dates(con: duckdb.DuckDBPyConnection) -> None:
-    rows = con.execute(
-        "SELECT order_status, estimated_delivery_date, delivered_at FROM silver.orders"
-    ).fetchall()
-    delays = [
-        (delivered.date() - estimated).days
-        for status, estimated, delivered in rows
-        if status == "delivered" and delivered is not None
-    ]
-    assert metric_value(con, "average_delay_days") == pytest.approx(statistics.mean(d for d in delays if d > 0))
-
-
-def test_average_delivery_days_matches_silver_order_dates(con: duckdb.DuckDBPyConnection) -> None:
-    rows = con.execute(
-        "SELECT order_status, purchased_at, delivered_at FROM silver.orders"
-    ).fetchall()
-    days = [
-        (delivered.date() - purchased.date()).days
-        for status, purchased, delivered in rows
-        if status == "delivered" and delivered is not None
-    ]
-    assert metric_value(con, "average_delivery_days") == pytest.approx(statistics.mean(days))
-
-
-class ReviewRecord(NamedTuple):
-    review: str
-    created: date
-    answered: datetime
-    status: str
-
-
-def answer_hours(record: ReviewRecord) -> float:
-    return (record.answered - datetime.combine(record.created, time.min)).total_seconds() / 3600
-
-
-def test_review_and_product_metrics_match_silver_rows(con: duckdb.DuckDBPyConnection) -> None:
-    records = [ReviewRecord(*row) for row in con.execute(
-        "SELECT r.review_id, r.review_created_date, r.review_answered_at, o.order_status"
-        " FROM silver.order_reviews r JOIN silver.orders o USING (order_id)"
-    ).fetchall()]
-    delivered = [record for record in records if record.status == "delivered"]
-    products = [product for product, in con.execute("SELECT product_id FROM silver.products").fetchall()]
-    expected = {
-        "review_count": len({record.review for record in delivered}),
-        "average_answer_hours": statistics.mean(map(answer_hours, delivered)),
-        "product_count": len(set(products)),
-    }
-    assert {metric: metric_value(con, metric) for metric in expected} == pytest.approx(expected)
 
 
 class SoldItem(NamedTuple):

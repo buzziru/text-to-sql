@@ -7,6 +7,7 @@ from typing import Any, NamedTuple
 
 import pytest
 from pydantic import BaseModel, TypeAdapter
+from rule_sql import LOADED as ONTOLOGY
 
 from text_to_sql.config import ONTOLOGY_DIR, PROJECT_ROOT
 from text_to_sql.ontology import SECTIONS, Ontology, RuleRef, chained_type, load_ontology, reference_problems
@@ -36,7 +37,6 @@ class Definition(NamedTuple):
     item: Item
 
 
-ONTOLOGY = load_ontology()
 CHECKS = PROJECT_ROOT / "sql" / "checks"
 
 

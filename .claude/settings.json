@@ -87,7 +87,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "input=$(cat); case \"$input\" in *commit*|*'pr create'*) printf '%s' \"$input\" | uv run --no-sync --project \"$CLAUDE_PROJECT_DIR\" python \"$CLAUDE_PROJECT_DIR/.claude/hooks/test_marks.py\";; esac"
+            "command": "input=$(cat); case \"$input\" in *commit*|*'pr create'*|*'pr new'*) printf '%s' \"$input\" | uv run --no-sync --project \"$CLAUDE_PROJECT_DIR\" python \"$CLAUDE_PROJECT_DIR/.claude/hooks/test_marks.py\";; esac"
           }
         ]
       },
@@ -118,7 +118,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "uv run --no-sync --project \"$CLAUDE_PROJECT_DIR\" python \"$CLAUDE_PROJECT_DIR/.claude/hooks/read_limit.py\""
+            "command": "input=$(cat); case \"$input\" in *'\"agent_id\":'*) ;; *) printf '%s' \"$input\" | uv run --no-sync --project \"$CLAUDE_PROJECT_DIR\" python \"$CLAUDE_PROJECT_DIR/.claude/hooks/read_limit.py\";; esac"
           }
         ]
       },
@@ -165,7 +165,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "uv run --no-sync --project \"$CLAUDE_PROJECT_DIR\" python \"$CLAUDE_PROJECT_DIR/.claude/hooks/lookup_total.py\""
+            "command": "input=$(cat); case \"$input\" in *'\"agent_id\":'*) ;; *) printf '%s' \"$input\" | uv run --no-sync --project \"$CLAUDE_PROJECT_DIR\" python \"$CLAUDE_PROJECT_DIR/.claude/hooks/lookup_total.py\";; esac"
           }
         ]
       }

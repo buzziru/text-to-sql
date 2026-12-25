@@ -98,7 +98,7 @@ def test_reviewer_writes_an_expectation_for_every_marked_test(repo: Repo, case: 
     assert bool(hook.check(event | {"agent_type": "pr-reviewer"})) is case.blocked
     assert not hook.check(event | {"agent_type": "code-evaluator"})
 
-    assert send(repo, "PreToolUse", "Bash", command="gh pr create --head feat/topic")
+    assert send(repo, "PreToolUse", "Bash", command="gh pr new --head feat/topic")
     file.parent.mkdir(parents=True)
     file.write_text(content, encoding="utf-8")
     assert bool(send(repo, "PreToolUse", "Bash", command="gh pr create --head feat/topic")) is case.blocked

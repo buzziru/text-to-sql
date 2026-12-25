@@ -4,6 +4,7 @@ from datetime import date
 from typing import Any, Literal, NamedTuple
 
 import pytest
+from rule_sql import LOADED as ONTOLOGY
 
 from text_to_sql.ir import (
     IR,
@@ -31,7 +32,6 @@ from text_to_sql.ir import (
     ValueAggregate,
     ValueCount,
 )
-from text_to_sql.ontology import load_ontology
 from text_to_sql.validate import (
     Problems,
     ir_calc_problems,
@@ -42,8 +42,6 @@ from text_to_sql.validate import (
     validate,
 )
 from text_to_sql.values import Grain, Op, Params, Scalar
-
-ONTOLOGY = load_ontology()
 
 START: date = ONTOLOGY.reference_dates["analysis_start_date"].value
 END: date = ONTOLOGY.reference_dates["observation_end_date"].value

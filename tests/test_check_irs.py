@@ -4,11 +4,10 @@ from typing import Any, NamedTuple
 import duckdb
 import pytest
 from check_irs import report, result_problems
+from rule_sql import LOADED as ONTOLOGY
 
 from text_to_sql.config import DB_PATH
-from text_to_sql.ontology import load_ontology
 
-ONTOLOGY = load_ontology()
 FITS = {"metrics": [{"id": "order_count"}]}
 UNKNOWN = {"metrics": [{"id": "no_such_metric"}]}
 MALFORMED = {"metrics": []}

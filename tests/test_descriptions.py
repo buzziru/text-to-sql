@@ -1,6 +1,5 @@
 import descriptions
-
-from text_to_sql.ontology import load_ontology
+from rule_sql import LOADED
 
 METRICS = "ontology/metrics/a.yaml"
 
@@ -20,12 +19,11 @@ def test_changed_ids_are_items_not_files() -> None:
 
 
 def test_every_kind_of_source_is_shown() -> None:
-    ontology = load_ontology()
-    lines = descriptions.report({*ontology.dimensions, *ontology.metrics}, ontology)
+    lines = descriptions.report({*LOADED.dimensions, *LOADED.metrics}, LOADED)
     assert not [line for line in lines if "찾지 못함" in line]
     shown = {
-        id_: [name for name, _ in descriptions.sources(item, ontology)]
-        for id_, item in {**ontology.dimensions, **ontology.metrics}.items()
+        id_: [name for name, _ in descriptions.sources(item, LOADED)]
+        for id_, item in {**LOADED.dimensions, **LOADED.metrics}.items()
     }
     assert shown["item_price"] == ["order_item.price"]
     assert shown["late_delivery_status"] == ["late_delivery"]

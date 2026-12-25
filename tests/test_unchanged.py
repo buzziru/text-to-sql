@@ -5,7 +5,9 @@ import pytest
 import unchanged
 
 FILES = {
-    "tests/conftest.py": "",
+    "tests/conftest.py": "import opened\n",
+    "tests/opened.py": "",
+    "tests/startup/sitecustomize.py": "",
     "tests/test_sql.py": "from text_to_sql import build\n",
     "tests/test_hook.py": "import guard\nimport helper\n",
     "tests/helper.py": "",
@@ -15,8 +17,12 @@ FILES = {
     "tests/test_free.py": "",
     "tests/test_db.py": "from text_to_sql.config import DB_PATH\nimport helper\n",
     "tests/test_answers.py": "from text_to_sql.config import DB_PATH\nimport eval_set\nimport ir_checks\n",
+    "tests/test_terms.py": "from text_to_sql.config import DB_PATH\nimport text_to_sql.ontology\n",
+    "tests/test_setting.py": "import read_limit\n",
+    "tests/test_shell_guard.py": "import guard\n",
     "tests/eval_set.py": "",
     "tests/ir_checks.py": "",
+    "src/text_to_sql/__init__.py": "",
     "src/text_to_sql/config.py": "",
     "ontology/metrics/a.yaml": "id: a",
     "eval/dev.jsonl": "{}",
@@ -25,7 +31,10 @@ FILES = {
     "src/text_to_sql/build.py": "from text_to_sql.database import x\n",
     "src/text_to_sql/database.py": "x = 1\n",
     "src/text_to_sql/ir.py": "",
+    "src/text_to_sql/ontology.py": "",
     ".claude/hooks/guard.py": "",
+    ".claude/hooks/read_limit.py": "",
+    ".claude/githooks/pre-commit": "",
     ".claude/harness/check.py": "import text_to_sql.ir\n",
     ".claude/settings.json": "{}",
     ".claude/rules/a.md": "",
@@ -46,35 +55,51 @@ def write(file: Path, text: str) -> None:
     file.write_text(text, encoding="utf-8")
 
 
+DATABASE_TESTS = {"test_db", "test_answers", "test_terms"}
+HOOK_TESTS = {"test_hook", "test_setting", "test_shell_guard"}
+SKIPPABLE = {"test_sql", *DATABASE_TESTS, *HOOK_TESTS}
+
+
 class Change(NamedTuple):
     path: str
     run_again: set[str]
 
 
 @pytest.mark.parametrize("change", [
-    Change("sql/gold/a.sql", {"test_sql", "test_db", "test_answers"}),
-    Change("data/database.duckdb", {"test_sql", "test_db", "test_answers"}),
-    Change("ontology/metrics/a.yaml", {"test_db", "test_answers"}),
+    Change("sql/gold/a.sql", {"test_sql", *DATABASE_TESTS}),
+    Change("data/database.duckdb", {"test_sql", *DATABASE_TESTS}),
+    Change("ontology/metrics/a.yaml", {"test_terms"}),
     Change("eval/dev.jsonl", {"test_answers"}),
     Change("docs/ir_questions.md", {"test_answers"}),
     Change("docs/plan.md", set()),
-    Change("src/text_to_sql/config.py", {"test_db", "test_answers"}),
+    Change("src/text_to_sql/config.py", DATABASE_TESTS),
+    Change("src/text_to_sql/__init__.py", {"test_sql", *DATABASE_TESTS}),
     Change("src/text_to_sql/build.py", {"test_sql"}),
     Change("src/text_to_sql/database.py", {"test_sql"}),
     Change("src/text_to_sql/ir.py", set()),
-    Change(".claude/hooks/guard.py", {"test_hook"}),
-    Change(".claude/settings.json", {"test_hook"}),
+    Change(".claude/hooks/guard.py", {"test_hook", "test_shell_guard"}),
+    Change(".claude/settings.json", {"test_setting"}),
+    Change(".claude/githooks/pre-commit", {"test_shell_guard"}),
     Change(".claude/rules/a.md", set()),
     Change("tests/test_hook.py", {"test_hook"}),
     Change("tests/helper.py", {"test_hook", "test_db"}),
-    Change("tests/conftest.py", {"test_sql", "test_hook", "test_db", "test_answers"}),
+    Change("tests/conftest.py", SKIPPABLE),
+    Change("tests/opened.py", SKIPPABLE),
+    Change("tests/startup/sitecustomize.py", SKIPPABLE),
 ])
 def test_only_tests_that_use_the_changed_file_run_again(project: Path, change: Change) -> None:
-    before = unchanged.fingerprints(project)
-    assert before.keys() == {"test_sql", "test_hook", "test_db", "test_answers"}
+    before = unchanged.fingerprints(project, unchanged.all_inputs(project))
+    assert before.keys() == SKIPPABLE
     write(project / change.path, FILES[change.path] + "\n# changed\n")
-    after = unchanged.fingerprints(project)
+    after = unchanged.fingerprints(project, unchanged.all_inputs(project))
     assert {test for test in before if before[test] != after[test]} == change.run_again
+
+
+def test_line_to_add_has_a_key_that_the_test_reaches() -> None:
+    known, repository = {"tests/helper.py", "a.yaml"}, {"a.yaml", "b.yaml", "c.yaml"}
+    opened = {"a.yaml": "tests/helper.py", "b.yaml": "tests/helper.py", "c.yaml": "scripts/tool.py", "cache": ""}
+    lines = ['"tests/helper.py": ("b.yaml",),', '"tests/test_x.py": ("c.yaml",),']
+    assert unchanged.unlisted("tests/test_x.py", opened, known, repository) == lines
 
 
 def test_only_passed_tests_are_skipped_until_their_files_change() -> None:
@@ -104,7 +129,9 @@ def test_skipped_tests_and_collected_files_leave_the_failure_record() -> None:
         "tests/test_sql.py::test_a": True,
         "tests/test_sql.py::test_b": True,
         "tests/test_hook.py": True,
+        "gw1": True,
     }
     ran, skipped = {"tests/test_sql.py::test_a"}, {"tests/test_sql.py::test_b"}
     kept = {"tests/test_sql.py::test_a": True, "tests/test_hook.py": True}
     assert unchanged.still_failed(failed, ran, skipped) == kept
+    assert unchanged.still_failed({"gw1": True}, set(), set()) == {"gw1": True}
