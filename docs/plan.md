@@ -43,7 +43,7 @@
 
 ## LLM
 
-- 모델은 Claude Sonnet 5.5(`claude-sonnet-5-5`)다. Claude Console API 키로 부르고, 비용은 Max 구독에 딸린 Console 크레딧에서 낸다.
+- 모델은 Claude Haiku 5.5(`claude-haiku-5-5`)와 Sonnet 5.6(`claude-sonnet-5-6`)을 개발용 문항으로 비교해 고른다. Claude Console API 키로 부르고, 비용은 Max 구독에 딸린 Console 크레딧에서 낸다.
 - 제공자는 바꿀 수 있게 만든다. Pydantic 응답 모델을 계약으로 두고, `generate_response(messages, response_schema) -> Response` 하나만 가진 어댑터를 제공자마다 둔다. 처음에는 Anthropic SDK 어댑터만 구현한다.
 
 ## 평가
