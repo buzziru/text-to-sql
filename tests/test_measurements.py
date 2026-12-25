@@ -1,5 +1,6 @@
 import json
 from pathlib import Path
+from typing import Any, NamedTuple
 
 import duckdb
 import pytest
@@ -42,18 +43,26 @@ def test_rounds_are_averaged_and_compared_question_by_question() -> None:
     assert "IR 방식이 더 맞힘 1, 덜 맞힘 1, 같음 0" in text
 
 
-@pytest.mark.parametrize(("change", "silent"), [
-    ({}, True),
-    ({"right": True}, False),
-    ({"got": "reject"}, False),
-    ({"got": None, "attempts": []}, False),
-    ({"stopped": "시간이 넘음"}, False),
-    ({"attempts": [{"problems": ["없는 id"]}]}, False),
-    ({"attempts": [{"problems": ["없는 id"]}, {"problems": []}]}, True),
-    ({"expected": "ambiguous"}, True),
-])
-def test_only_wrong_answers_shown_as_normal_are_silent(change: Row, silent: bool) -> None:
-    assert is_silently_wrong(row("ir", "D01", 1, False) | change) is silent
+class Wrong(NamedTuple):
+    change: dict[str, Any]
+    silent: bool
+
+
+WRONG = {
+    "틀린 숫자": Wrong({}, True),
+    "맞은 답": Wrong({"right": True}, False),
+    "잘못 거절함": Wrong({"got": "reject"}, False),
+    "응답이 없음": Wrong({"got": None, "attempts": []}, False),
+    "실행하다 멈춤": Wrong({"stopped": "시간이 넘음"}, False),
+    "검증에 걸린 채 끝남": Wrong({"attempts": [{"problems": ["없는 id"]}]}, False),
+    "다시 받아 통과함": Wrong({"attempts": [{"problems": ["없는 id"]}, {"problems": []}]}, True),
+    "되물을 질문에 답함": Wrong({"expected": "ambiguous"}, True),
+}
+
+
+@pytest.mark.parametrize("case", WRONG.values(), ids=WRONG.keys())
+def test_only_wrong_answers_shown_as_normal_are_silent(case: Wrong) -> None:
+    assert is_silently_wrong(row("ir", "D01", 1, False) | case.change) is case.silent
 
 
 def test_silently_wrong_answers_are_reported() -> None:
