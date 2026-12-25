@@ -11,7 +11,7 @@ description: 막힌 업무 질문을 근거로 온톨로지나 IR에서 무엇�
 
 | 파일 | 한 줄에 적는 것 |
 | --- | --- |
-| `questions.jsonl` | `id`, `source`, `question`, `calc`(계산 방법과 기준), `columns`(결과 열), `settled`(온톨로지에 맞춰 바꾼 기준. 있을 때만) |
+| `questions.jsonl` | `id`, `source`, `goal`(업무 목표), `decision`(답을 보고 정할 것), `question`, `calc`(계산 방법과 기준), `columns`(결과 열), `settled`(온톨로지에 맞춰 바꾼 기준. 있을 때만) |
 | `judgements.jsonl` | 질문마다 판정 하나. 2단계와 3단계에 적는다 |
 | `answers.jsonl` | `id`, `sql`, `notes`. `sql-writer`의 답 그대로 |
 
