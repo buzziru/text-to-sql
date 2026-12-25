@@ -5,7 +5,9 @@ from dataclasses import dataclass
 
 from text_to_sql.grouped import with_grouped
 from text_to_sql.ir import (
+    BLANK_IN_TOTALS,
     IR,
+    Aggregated,
     Change,
     Dimension,
     DimensionFilter,
@@ -20,14 +22,12 @@ from text_to_sql.ir import (
     MetricRef,
     MetricUse,
     Minus,
-    MovingAverage,
     PairDimension,
     ResultMetric,
     RunningTotal,
     SegmentFilter,
     TimeRangeFilter,
     ValueAggregate,
-    ValueCount,
     compared_time,
     per_concepts,
 )
@@ -59,7 +59,6 @@ from text_to_sql.values import Op, Scalar, is_number
 
 type Reference = tuple[str, str]
 
-_BLANK_IN_TOTALS = (RunningTotal, MovingAverage, Change)
 
 
 @dataclass(frozen=True)
@@ -119,7 +118,7 @@ def referenced_ids(ir: IR) -> set[Reference]:
             for inner in item.filters:
                 condition(inner)
 
-    def source(metric: str | ValueAggregate | ValueCount) -> None:
+    def source(metric: Aggregated) -> None:
         if isinstance(metric, str):
             refs.add(("metric", metric))
         else:
@@ -384,7 +383,7 @@ def ir_calc_problems(ir: IR, ontology: Ontology) -> Iterator[str]:
                     yield f"{metric.ref}: {calc.along}은 순서가 있는 차원이 아니라 누적하지 못한다"
             if isinstance(calc, Change):
                 yield from _change_problems(metric, calc, ir, ontology)
-        if ir.totals == "shown" and not any(isinstance(calc, _BLANK_IN_TOTALS) for calc in metric.calc):
+        if ir.totals == "shown" and not any(isinstance(calc, BLANK_IN_TOTALS) for calc in metric.calc):
             yield from _shown_total_problems(metric, ontology)
 
 
@@ -394,10 +393,7 @@ def _change_problems(metric: ResultMetric, change: Change, ir: IR, ontology: Ont
         is_time = isinstance(ontology.dimensions[id_], TimeDimension)
         return is_time and in_one_order(ontology.dimension_concept(id_), ontology)
 
-    column = next((
-        ref.ref for ref in metric.split(ir.dimensions)
-        if isinstance(ref, DimensionRef) and ref.id == change.time_dimension
-    ), None)
+    column = next((ref.ref for ref in change.compared_in(metric.split(ir.dimensions))), None)
     for measure in (metric, *(calc for calc in metric.calc if isinstance(calc, (Minus, Divide)))):
         dimensions = measure.split(ir.dimensions)
         moved = compared_time(change, column, dimensions)

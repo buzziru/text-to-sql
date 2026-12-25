@@ -501,6 +501,13 @@ class Ontology:
             return []
         return [item.value for item in self.concepts[source.concept].attribute(source.attribute).value_domain]
 
+    def dimension_table(self, dimension: str) -> str:
+        """차원의 원천 테이블. 규칙을 원천으로 쓰면 규칙의 테이블이다."""
+        source = self.dimensions[dimension].source
+        if isinstance(source, RuleRef):
+            return self.rules[source.rule].scope.table
+        return self.concepts[source.concept].attribute(source.attribute).source.table
+
     def dimension_concept(self, dimension: str) -> str:
         """차원이 속한 개념. 규칙을 원천으로 쓰면 규칙의 개념이다."""
         source = self.dimensions[dimension].source
@@ -531,6 +538,8 @@ class _Section:
 DELIVERED_RULE = "valid_order"
 ORDER_STATUS = "order_status"
 DELIVERED = "delivered"
+ORDER_ITEM = "order_item"
+AS_OF_DATE = "as_of_date"
 
 SECTIONS = {
     "concepts": _Section("concepts/*.yaml", Concept),
@@ -770,9 +779,11 @@ def _missing_in_terms(ontology: Ontology) -> Iterator[str]:
 
 
 def _missing_in_code(ontology: Ontology) -> Iterator[str]:
-    """코드가 이름으로 가리키는 배송 완료 규칙과 주문 상태 차원이 있고, 규칙의 조건이 그 상태를 고르는지 본다."""
+    """코드가 이름으로 가리키는 항목이 있고, 배송 완료 규칙의 조건이 그 상태를 고르는지 본다."""
     yield from _missing("코드", [DELIVERED_RULE], ontology.rules)
     yield from _missing("코드", [ORDER_STATUS], ontology.dimensions)
+    yield from _missing("코드", [ORDER_ITEM], ontology.concepts)
+    yield from _missing("코드", [AS_OF_DATE], ontology.reference_dates)
     rule = ontology.rules.get(DELIVERED_RULE)
     if rule is not None and f"'{DELIVERED}'" not in rule.condition:
         yield f"코드: {DELIVERED_RULE}의 조건에 없는 이름 {DELIVERED}"
