@@ -166,3 +166,4 @@
 | 2026-12-25 | 보완 | domain-fact | `.claude/harness/check_irs.py`, `extend-ontology-ir` 스킬 | 숨긴 정렬 기준은 순서를 비교하지 않게 하고, 스킬에서 이미 규칙이 정한 문장을 지움 | 숨긴 지표로 정렬한 IR을 결과가 같아도 문제로 냈음 | `tests/test_check_irs.py` | 앞 PR 검토의 should |
 | 2026-12-25 | 추가 | workflow | `run-evaluation` 스킬 | 개발용은 검토 없이 재고 테스트용은 검토를 마친 뒤 재게 함. 잰 뒤 바뀐 것에 따라 다시 잴지 정하는 표를 둠 | 지적이 없을 때까지 검토한 뒤 재는 것은 비효율적이고, 개발용은 다시 재는 비용이 작음 | 다음 측정 | 요청: 2026-12-25 |
 | 2026-12-25 | 추가 | domain-fact | `eval/CLAUDE.md` | LLM에 넘기는 설명과 예시 IR에 테스트용 문항과 같은 계산을 쓰지 않게 함 | IR 설명의 예시 넷이 테스트용 문항과 같았음 | 다음 PR 전 검토 | PR 전 검토의 should |
+| 2026-12-25 | 추가 | domain-fact | `.claude/rules/docs.md` | 기록 층에 `docs/evaluation_notes.md`를 더함 | 측정 결과의 해석과 외부 자료 비교를 둘 자리가 없었음 | 다음 측정 보고 | 요청: 2026-12-25(정리해서 기록) |
