@@ -5,7 +5,9 @@ import pytest
 import unchanged
 
 FILES = {
-    "tests/conftest.py": "",
+    "tests/conftest.py": "import opened\n",
+    "tests/opened.py": "",
+    "tests/startup/sitecustomize.py": "",
     "tests/test_sql.py": "from text_to_sql import build\n",
     "tests/test_hook.py": "import guard\nimport helper\n",
     "tests/helper.py": "",
@@ -82,6 +84,8 @@ class Change(NamedTuple):
     Change("tests/test_hook.py", {"test_hook"}),
     Change("tests/helper.py", {"test_hook", "test_db"}),
     Change("tests/conftest.py", SKIPPABLE),
+    Change("tests/opened.py", SKIPPABLE),
+    Change("tests/startup/sitecustomize.py", SKIPPABLE),
 ])
 def test_only_tests_that_use_the_changed_file_run_again(project: Path, change: Change) -> None:
     before = unchanged.fingerprints(project, unchanged.all_inputs(project))
@@ -89,6 +93,13 @@ def test_only_tests_that_use_the_changed_file_run_again(project: Path, change: C
     write(project / change.path, FILES[change.path] + "\n# changed\n")
     after = unchanged.fingerprints(project, unchanged.all_inputs(project))
     assert {test for test in before if before[test] != after[test]} == change.run_again
+
+
+def test_line_to_add_has_a_key_that_the_test_reaches() -> None:
+    known, repository = {"tests/helper.py", "a.yaml"}, {"a.yaml", "b.yaml", "c.yaml"}
+    opened = {"a.yaml": "tests/helper.py", "b.yaml": "tests/helper.py", "c.yaml": "scripts/tool.py", "cache": ""}
+    lines = ['"tests/helper.py": ("b.yaml",),', '"tests/test_x.py": ("c.yaml",),']
+    assert unchanged.unlisted("tests/test_x.py", opened, known, repository) == lines
 
 
 def test_only_passed_tests_are_skipped_until_their_files_change() -> None:

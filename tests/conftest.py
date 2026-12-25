@@ -46,8 +46,10 @@ def pytest_runtest_teardown(item: pytest.Item) -> Generator[None]:
     yield
     found = opened_on_import.pop(item.path.stem, {}) | opened.take()
     if (paths := item.config.stash[inputs].get(item.path.stem)) is not None:
-        known = {path.relative_to(item.config.rootpath).as_posix() for path in paths}
-        if lines := unchanged.unlisted(found, known, item.config.stash[repository]):
+        root = item.config.rootpath
+        known = {path.relative_to(root).as_posix() for path in paths}
+        test = item.path.relative_to(root).as_posix()
+        if lines := unchanged.unlisted(test, found, known, item.config.stash[repository]):
             reason = "바뀌어도 다시 돌지 않는 파일을 열었다. tests/unchanged.py의 READ_BY에 더한다:"
             pytest.fail("\n".join([reason, *lines]), pytrace=False)
 

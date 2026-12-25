@@ -5,7 +5,8 @@ from collections.abc import Collection, Container
 from pathlib import Path
 
 MODULE_ROOTS = ("src", ".claude/hooks", ".claude/harness", "scripts", "tests")
-COMMON = ("tests/conftest.py", "tests/unchanged.py", "uv.lock")
+CONFTEST = "tests/conftest.py"
+COMMON = (CONFTEST, "tests/startup/*.py", "uv.lock")
 SQL = "sql/**/*.sql"
 READ_BY = {
     "src/text_to_sql/ontology.py": ("ontology/**/*.yaml",),
@@ -55,7 +56,7 @@ def inputs(root: Path, test: Path, known: dict[Path, set[Path]]) -> set[Path] | 
         patterns = [*COMMON]
     else:
         return None
-    files = {test, *modules}
+    files = {test, *modules, *imported(root, root / CONFTEST, known)}
     patterns += [pattern for reader, read in READ_BY.items() if root / reader in files for pattern in read]
     return files | {path for pattern in patterns for path in root.glob(pattern)}
 
@@ -74,10 +75,13 @@ def repository_files(root: Path) -> set[str]:
     return set(listed.stdout.decode("utf-8").split("\0")) - {""}
 
 
-def unlisted(opened: dict[str, str], known: Container[str], repository: Container[str]) -> list[str]:
-    """테스트가 열었지만 바뀌어도 다시 돌지 않는 파일을 `READ_BY`에 더할 줄로 낸다."""
+def unlisted(test: str, opened: dict[str, str], known: Container[str], repository: Container[str]) -> list[str]:
+    """`test`가 열었지만 바뀌어도 다시 돌지 않는 파일을 `READ_BY`에 더할 줄로 낸다.
+
+    연 코드가 `test`의 import로 닿지 않으면 `READ_BY`의 키로 쓸 수 없어 `test`를 키로 낸다.
+    """
     return [
-        f'"{opener}": ("{file}",),'
+        f'"{opener if opener in known else test}": ("{file}",),'
         for file, opener in sorted(opened.items()) if file in repository and file not in known
     ]
 
