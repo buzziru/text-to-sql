@@ -1,0 +1,11 @@
+{"task": "chore/cloud-env", "round": 1, "commit": "385d92860bd7b335f4494b875a3d1f4387f011ca", "date": "2026-12-25",
+ "evaluator": "code-evaluator", "rubric": ".claude/rubrics/code.md",
+ "inputs": ["tests/test_records.py", "tests/test_open_pr.py", "tests/test_hook_settings.py", "tests/unchanged.py", "tests/test_build.py", "tests/test_ontology_models.py"],
+ "findings": [
+  {"id": "F1", "item": "R2", "severity": "should", "file": "tests/test_records.py", "line": 101, "summary": "원격 기록이 지워지지 않는지는 기준 ref(refs/records/base)가 없는 새 폴더로만 본다. 기준 ref가 있는데 _workspace나 handoff.md가 통째로 없어지면(git clean -fdx 등) sync가 모두 의도한 삭제로 읽어 Stop에서 원격 최신 트리의 기록을 지우고 다른 컴퓨터에서도 지우는데, 이를 막는 코드도 사례도 없다(옛 커밋에는 남는다)."},
+  {"id": "F2", "item": "R2", "severity": "should", "file": "tests/test_records.py", "line": 72, "summary": "한쪽이 지우고 다른 쪽이 고친 파일을 남기는 분기(records.py 147줄 `blob = here or there`)를 실행하는 사례가 없어, 이 분기가 고친 기록을 버리게 바뀌어도 테스트가 통과한다. 지금 사례는 다른 쪽이 바꾸지 않은 파일의 삭제만 본다."},
+  {"id": "F3", "item": "R2", "severity": "should", "file": "tests/test_records.py", "line": 72, "summary": "sync가 처음에 읽은 관찰 기록으로 원격과 통신한 뒤 queue.jsonl을 통째로 다시 쓰므로(records.py 155, 175줄), 원격의 queue도 바뀐 때에 그 사이 다른 세션이나 hook이 덧붙인 관찰 줄이 사라지는데, 이를 보는 사례가 없다. 다시 읽는 것은 check-pass 줄뿐이다."},
+  {"id": "F4", "item": "R2", "severity": "should", "file": "tests/test_records.py", "line": 120, "summary": "records.main을 부르는 테스트가 없어 비밀 값과 충돌을 Stop에서 끝 코드 2로 알리는 분기, stop_hook_active면 그만두는 분기, 원격 오류(push 거절 포함)에 파일을 그대로 두고 1로 끝나는 분기가 한 번도 실행되지 않는다."},
+  {"id": "F5", "item": "R2", "severity": "should", "file": "tests/test_open_pr.py", "line": 20, "summary": "pr_path는 검사를 거치지 않는 PR 생성을 막는다고 적었지만 `gh api graphql`의 createPullRequest, curl로 부르는 REST API, 경로 앞 인자에 &·;·|가 든 `gh api -f title='A & B' repos/o/r/pulls`를 통과시키며, 사례에도 이 꼴들이 없다."},
+  {"id": "F6", "item": "R2", "severity": "should", "file": "tests/test_open_pr.py", "line": 57, "summary": "검사가 고장 나면 PR을 막는지를 끝 코드 2를 내는 가짜 검사로만 본다. 실제 guard.mjs는 내부 오류를 삼키고 출력 없이 0으로 끝나므로(265줄) refusal이 None을 돌려 검사를 마치지 못한 채 PR이 열린다."}
+ ]}
