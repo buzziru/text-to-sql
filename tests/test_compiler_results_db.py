@@ -789,6 +789,9 @@ def test_total_row_comes_last_and_is_reported(totals: str, con: duckdb.DuckDBPyC
 def test_empty_group_of_entities_is_named() -> None:
     raw = {"metrics": [{"id": "order_count"}], "dimensions": [per_seller("order_count", {"ntile": 4})]}
     assert compiled(raw).null_labels == {"group": "값 없음"}
+    amount = {"metric": "product_amount", "per": "product", "orders": "all", "name": "amount"}
+    raw = {"metrics": [{"id": "order_count", "orders": "all"}], "dimensions": [amount]}
+    assert compiled(raw).null_labels == {"amount": "값 없음"}
 
 
 def test_order_without_products_keeps_an_empty_count_with_its_name(con: duckdb.DuckDBPyConnection) -> None:
@@ -919,6 +922,7 @@ def test_entities_without_the_counted_value_are_reported(case: EmptyCase, con: d
     assert [empty.change is not None for empty in found] == [False, True][: len(queries)]
     assert {(empty.name, empty.label, empty.per) for empty in found} == {(case.name, "카테고리 없음", case.per)}
     assert all(rows[0][0] > 0 for rows in expected)
+    assert len({rows[0][0] for rows in expected}) == len(expected)
 
 
 def test_counts_with_the_same_name_are_told_apart_by_their_column() -> None:
