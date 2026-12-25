@@ -86,3 +86,9 @@ def test_dimension_with_one_value_can_be_left_out() -> None:
 
 def test_two_equal_columns_need_two_columns() -> None:
     assert not same_answer([("a", 1, 1)], [("a", 1)], 1)
+
+
+def test_unnamed_column_is_not_compared() -> None:
+    expected: list[Row] = [("2 미만", 3), ("2 이상", 1)]
+    assert same_answer(expected, [("1개", 3), ("2개 이상", 1)], 1, unnamed=[0])
+    assert not same_answer(expected, [("1개", 1), ("2개 이상", 2)], 1, unnamed=[0])

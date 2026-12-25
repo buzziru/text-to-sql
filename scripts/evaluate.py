@@ -26,7 +26,7 @@ from text_to_sql.ontology import load_ontology
 
 EVAL = Path(__file__).resolve().parent.parent / "eval"
 METHODS = {"ir": "IR 방식", "sql": "기준선"}
-AT_ONCE = 8
+AT_ONCE = 16
 
 type Record = dict[str, object]
 

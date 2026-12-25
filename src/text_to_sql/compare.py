@@ -39,18 +39,27 @@ def same_result(
 
 
 def same_answer(
-    expected: Sequence[Row], actual: Sequence[Row], keys: int, sort_columns: Sequence[int] = ()
+    expected: Sequence[Row],
+    actual: Sequence[Row],
+    keys: int,
+    sort_columns: Sequence[int] = (),
+    unnamed: Sequence[int] = (),
 ) -> bool:
     """LLM이 낸 답을 정답과 비교한다. 열은 값으로 맞추므로 이름과 순서를 보지 않고, 더 붙은 열은 넘어간다.
 
     앞의 `keys`개 열은 차원이다. 모든 행에서 값이 같은 차원 열은 답에 없어도 된다. `sort_columns`는
-    질문이 순서를 지시한 열의 위치다. 비면 행 순서를 보지 않는다.
+    질문이 순서를 지시한 열의 위치다. 비면 행 순서를 보지 않는다. `unnamed`는 답마다 이름을 달리 지을 수
+    있어 보지 않는 열의 위치다.
     """
     if len(expected) != len(actual):
         return False
     if not expected:
         return True
-    needed = [i for i in range(len(expected[0])) if i >= keys or not _is_dispensable([row[i] for row in expected])]
+    needed = [
+        i
+        for i in range(len(expected[0]))
+        if i not in unnamed and (i >= keys or not _is_dispensable([row[i] for row in expected]))
+    ]
     choices = [
         [j for j in range(len(actual[0])) if _same_rows([(row[i],) for row in expected], [(row[j],) for row in actual])]
         for i in needed
