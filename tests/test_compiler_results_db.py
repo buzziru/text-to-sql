@@ -147,6 +147,17 @@ SPLIT_CASES = [
         "seller_state", "customer_state",
     ),
     Case(
+        "split_city_beside_its_named_state",
+        {"metrics": [
+            {"id": "order_count"}, {**SOLD, "split_by": {"customer_city": "seller_city", "st": "seller_state"}},
+        ], "dimensions": [{"id": "customer_city"}, {"id": "customer_state", "name": "st"}]},
+        """, b AS (SELECT customer_city AS c, customer_state AS s, COUNT(*) AS n FROM d GROUP BY 1, 2),
+        t AS (SELECT seller_city AS c, {} AS s, COUNT(DISTINCT order_id) AS n FROM i GROUP BY 1, 2)
+        SELECT COALESCE(b.c, t.c), COALESCE(b.s, t.s), COALESCE(b.n, 0), COALESCE(t.n, 0)
+        FROM b FULL JOIN t ON b.c = t.c AND b.s = t.s""",
+        "seller_state", "customer_state",
+    ),
+    Case(
         "undivided_city_drops_its_state_too",
         {"metrics": [{"id": "order_count"}, {**SOLD, "split_by": {"customer_city": None}}],
          "dimensions": [{"id": "customer_city"}]},
@@ -157,6 +168,16 @@ SPLIT_CASES = [
         "share_within_a_city_keeps_its_state",
         {"metrics": [{"id": "order_count", "calc": [{**SHARE, "within": ["customer_city"]}]}],
          "dimensions": [{"id": "customer_city"}, {"id": "purchase_date", "grain": "year"}]},
+        """SELECT customer_city, customer_state, DATE_TRUNC('year', purchased_at)::DATE,
+        COUNT(*) / SUM(COUNT(*)) OVER (PARTITION BY {}) FROM d GROUP BY 1, 2, 3""",
+        "customer_city, customer_state", "customer_city",
+    ),
+    Case(
+        "share_within_a_city_keeps_its_named_state",
+        {"metrics": [{"id": "order_count", "calc": [{**SHARE, "within": ["customer_city"]}]}],
+         "dimensions": [
+             {"id": "customer_city"}, {"id": "customer_state", "name": "st"}, {"id": "purchase_date", "grain": "year"},
+         ]},
         """SELECT customer_city, customer_state, DATE_TRUNC('year', purchased_at)::DATE,
         COUNT(*) / SUM(COUNT(*)) OVER (PARTITION BY {}) FROM d GROUP BY 1, 2, 3""",
         "customer_city, customer_state", "customer_city",

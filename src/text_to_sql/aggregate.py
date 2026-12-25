@@ -32,13 +32,24 @@ from text_to_sql.joins import (
     Join,
     JoinPlan,
     Node,
+    aggregation_of,
+    dimension_node,
     dimension_nodes,
+    identity_node,
     nearest_column,
     pair_joins,
     plan_joins,
     value_dimensions,
 )
-from text_to_sql.ontology import AttributeRef, BaseMetric, CategoryDimension, MetricSource, Ontology, RatioMetric
+from text_to_sql.ontology import (
+    AS_OF_DATE,
+    AttributeRef,
+    BaseMetric,
+    CategoryDimension,
+    MetricSource,
+    Ontology,
+    RatioMetric,
+)
 from text_to_sql.values import Aggregation, Grain, Op, Params, Scalar
 
 DIALECT = "duckdb"
@@ -46,7 +57,6 @@ VALUE = "__value"
 _SECOND_VALUE = "__second_value"
 _PAIR = "pair"
 _NO_VALUE = "값 없음"
-AS_OF_DATE = "as_of_date"
 
 
 def ratio(numerator: exp.Expr, denominator: exp.Expr) -> exp.Expr:
@@ -65,12 +75,6 @@ def compare_value(value: exp.Expr, op: Op, operands: Sequence[Scalar]) -> exp.Ex
         return exp.Between(this=value, low=exp.convert(operands[0]), high=exp.convert(operands[1]))
     compare = {Op.EQ: exp.EQ, Op.NE: exp.NEQ, Op.GT: exp.GT, Op.GTE: exp.GTE, Op.LT: exp.LT, Op.LTE: exp.LTE}[op]
     return compare(this=value, expression=exp.convert(operands[0]))
-
-
-def aggregation_of(use: MetricUse, ontology: Ontology) -> Aggregation:
-    if isinstance(use.metric, str):
-        return ontology.base_metrics(use.metric)[0].aggregation
-    return Aggregation(use.metric.aggregate.upper())
 
 
 class _Scope:
@@ -167,7 +171,7 @@ def aggregate(
         ids = [scope.column(*key).as_(name) for key, name in zip(identity, _id_names(use.per, ontology), strict=True)]
         dimensions = [*ids, *dimensions]
     names = [column.alias for column in dimensions]
-    aggregation = aggregation_of(use, ontology)
+    aggregation = aggregation_of(use.metric, ontology)
     if isinstance(use.metric, str):
         value = _source_value(ontology.base_metrics(use.metric)[0].source, plan.base, scope)
     else:
@@ -222,7 +226,7 @@ def without_value(value: ValueAggregate | ValueCount, use: MetricUse, ontology: 
 
 def _entities(per: Per | None, ontology: Ontology) -> list[Node]:
     concepts = per_concepts(per) if per is not None else []
-    return [Node(concept, ontology.concepts[concept].identity_table) for concept in concepts]
+    return [identity_node(concept, ontology) for concept in concepts]
 
 
 def _identity(entity: Node, ontology: Ontology) -> tuple[str, ...]:
@@ -330,19 +334,11 @@ def _date_diff(unit: str, start: exp.Expr, end: exp.Expr) -> exp.Expr:
     return exp.func("DATE_DIFF", exp.Literal.string(unit), start, end, dialect=DIALECT)
 
 
-def _dimension_node(dimension: str, ontology: Ontology) -> Node:
-    source = ontology.dimensions[dimension].source
-    if isinstance(source, AttributeRef):
-        return Node(source.concept, ontology.concepts[source.concept].attribute(source.attribute).source.table)
-    rule = ontology.rules[source.rule]
-    return Node(rule.scope.concept, rule.scope.table)
-
-
 def _raw(dimension: str, scope: _Scope, ontology: Ontology) -> exp.Expr:
     source = ontology.dimensions[dimension].source
     if isinstance(source, AttributeRef):
         column = ontology.concepts[source.concept].attribute(source.attribute).source.column
-        return scope.column(_dimension_node(dimension, ontology), column)
+        return scope.column(dimension_node(dimension, ontology), column)
     return _verdict(source.rule, {}, scope, ontology)
 
 
@@ -442,7 +438,7 @@ def _empty_states(ref: Dimension, scope: _Scope, ontology: Ontology) -> list[tup
         return [] if _counts_missing_as_zero(ref, ontology) else [(empty, _NO_VALUE)]
     if isinstance(ref, PairDimension) or ref.id is None:
         return []
-    unlinked = scope.unlinked(_dimension_node(ref.id, ontology), ontology)
+    unlinked = scope.unlinked(dimension_node(ref.id, ontology), ontology)
     own = ontology.dimensions[ref.id].null_label
     if own is None:
         return unlinked
@@ -530,7 +526,7 @@ def days_meeting(filters: list[Filter], dimension: str, ontology: Ontology) -> t
     bounds = [time_bounds(item, ontology) for item in conditions if isinstance(item, TimeRangeFilter)]
     first = max(start for start, _ in bounds if start is not None)
     last = min(end for _, end in bounds if end is not None) - timedelta(days=1)
-    scope = _Scope(_dimension_node(dimension, ontology), [])
+    scope = _Scope(dimension_node(dimension, ontology), [])
     day = _raw(dimension, scope, ontology)
     assert isinstance(day, exp.Column)
     step = exp.Interval(this=exp.Literal.string("1"), unit=exp.var("DAY"))

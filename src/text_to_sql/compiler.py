@@ -7,11 +7,9 @@ from datetime import date, datetime, time, timedelta
 from sqlglot import exp
 
 from text_to_sql.aggregate import (
-    AS_OF_DATE,
     DIALECT,
     VALUE,
     aggregate,
-    aggregation_of,
     compare_value,
     days_meeting,
     empty_names,
@@ -28,7 +26,9 @@ from text_to_sql.aggregate import (
 )
 from text_to_sql.grouped import grouped_names, grouped_split, with_grouped
 from text_to_sql.ir import (
+    BLANK_IN_TOTALS,
     IR,
+    Aggregated,
     Calc,
     Change,
     ColumnHaving,
@@ -51,12 +51,11 @@ from text_to_sql.ir import (
     Share,
     TimeRangeFilter,
     ValueAggregate,
-    ValueCount,
     compared_time,
     divisor_of,
 )
-from text_to_sql.joins import dimension_nodes, value_dimensions
-from text_to_sql.ontology import CategoryDimension, Metric, Ontology, RatioMetric, TimeDimension
+from text_to_sql.joins import aggregation_of, dimension_nodes, value_dimensions
+from text_to_sql.ontology import AS_OF_DATE, CategoryDimension, Metric, Ontology, RatioMetric, TimeDimension
 from text_to_sql.validate import referenced_ids
 from text_to_sql.values import Grain, Op, Scalar
 
@@ -191,7 +190,7 @@ class _Table:
         return self._calculated(source, metric, metric.calc, None)
 
     def value(
-        self, metric: str | ValueAggregate | ValueCount, measure: Measure, before: _Before | None = None,
+        self, metric: Aggregated, measure: Measure, before: _Before | None = None,
         within: list[str] | None = None,
     ) -> exp.Expr:
         """계산을 하지 않은 지표 값. `before`가 있으면 비교 기간의 값, `within`이 있으면 그 차원으로만 나눈 값이다.
@@ -280,21 +279,18 @@ class _Table:
         return found
 
     def _calculated(
-        self, metric: str | ValueAggregate | ValueCount, measure: Measure, calcs: list[Calc], before: _Before | None
+        self, metric: Aggregated, measure: Measure, calcs: list[Calc], before: _Before | None
     ) -> exp.Expr:
         """`calcs`를 차례로 한 값. `before`가 있으면 같은 계산을 비교 기간에서 한다."""
         if not calcs:
             return self.value(metric, measure, before)
         *earlier, calc = calcs
-        if self._is_total and isinstance(calc, (RunningTotal, MovingAverage, Change)):
+        if self._is_total and isinstance(calc, BLANK_IN_TOTALS):
             return exp.null()
         if self._is_total and isinstance(calc, Share):
             return exp.Literal.number(1)
         if isinstance(calc, Change):
-            column = next((
-                ref.ref for ref in measure.split(self.dimensions)
-                if isinstance(ref, DimensionRef) and ref.id == calc.time_dimension
-            ), None)
+            column = next((ref.ref for ref in calc.compared_in(measure.split(self.dimensions))), None)
             now = self._calculated(metric, measure, earlier, None)
             return _changed(now, self._calculated(metric, measure, earlier, _Before(calc, column)), calc)
         if isinstance(calc, Minus):
@@ -340,7 +336,7 @@ class _Table:
     def _is_filled(self, use: MetricUse) -> bool:
         """값이 없는 행을 0으로 채우는 지표인지 본다."""
         is_ratio = isinstance(use.metric, str) and isinstance(self._ontology.metrics[use.metric], RatioMetric)
-        return not is_ratio and aggregation_of(use, self._ontology).adds_up
+        return not is_ratio and aggregation_of(use.metric, self._ontology).adds_up
 
     def _bases(self, use: MetricUse) -> list[MetricUse]:
         """비율 지표를 분자와 분모의 집계로 푼다."""
@@ -484,10 +480,7 @@ def _month_end_notes(ir: IR, ontology: Ontology) -> list[str]:
         for change in metric.calc:
             if not isinstance(change, Change) or change.unit in (PeriodUnit.DAY, PeriodUnit.WEEK):
                 continue
-            grains = [
-                ref.grain for ref in metric.split(ir.dimensions)
-                if isinstance(ref, DimensionRef) and ref.id == change.time_dimension
-            ]
+            grains = [ref.grain for ref in change.compared_in(metric.split(ir.dimensions))]
             bounds = [
                 time_bounds(item, ontology) for item in (*ir.filters, *metric.filters)
                 if isinstance(item, TimeRangeFilter) and item.dimension == change.time_dimension
@@ -743,10 +736,9 @@ def _total(ir: IR, table: _Table, ontology: Ontology) -> exp.Select:
         whole = _Table(ir, ontology, is_total=True)
         query = whole.query({metric.ref: whole.metric(metric) for metric in ir.metrics}, [])
     else:
-        blank = (RunningTotal, MovingAverage, Change)
+        blank = {metric.ref for metric in ir.metrics if any(isinstance(calc, BLANK_IN_TOTALS) for calc in metric.calc)}
         query = exp.select(*(
-            (exp.null() if any(isinstance(calc, blank) for calc in metric.calc) else exp.Sum(this=_output(metric.ref)))
-            .as_(metric.ref, quoted=True)
+            (exp.null() if metric.ref in blank else exp.Sum(this=_output(metric.ref))).as_(metric.ref, quoted=True)
             for metric in ir.metrics
         )).from_("shown")
     keys = [

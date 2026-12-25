@@ -643,6 +643,14 @@ DIVIDE_BY_DELIVERED = {
     "type": "divide", "metric": "order_count", "split_by": {"purchase_date": "delivered_date"}}
 FIRST_HALF = {"kind": "time_range", "dimension": "purchase_date", "start": "2018-01-01", "end": "2018-07-01"}
 PAIR = {"pair": "product_category", "name": "category"}
+
+def by_city(split_by: dict[str, str | None], state: str = "customer_state") -> dict[str, Any]:
+    return {
+        "metrics": [*ORDERS, {"id": "order_count", "name": "other", "split_by": split_by}],
+        "dimensions": [{"id": "customer_city"}, {"id": "customer_state", "name": state}],
+    }
+
+
 UNFIT = [
     *(
         Unfit(f"짝으로 나눈 {metric}", {"metrics": [{"id": metric}], "dimensions": [PAIR]}, reason)
@@ -733,6 +741,33 @@ UNFIT = [
         **matching(REVIEW_TO_SHIPPING, ">", 3), "metrics": [{"id": "product_amount"}]}, "판정할 행이 정해지지 않는다"),
     Unfit("조건 한쪽의 fan-out을 결과 차원이 이미 지남", {
         **matching(REVIEW_TO_SHIPPING, ">", 3), "dimensions": SELLER_STATES}, "판정할 행이 정해지지 않는다"),
+    Unfit("조건 양쪽의 fan-out을 결과 차원이 모두 지남", {
+        **matching(REVIEW_TO_SHIPPING, ">", 3), "dimensions": [{"id": "review_record_score"}, *SELLER_STATES]},
+        "판정할 행이 정해지지 않는다"),
+    Unfit("도시만 바꿈", by_city({"customer_city": "seller_city"}), "'customer_state'를 seller_state로"),
+    Unfit("주만 바꿈", by_city({"customer_state": "seller_state"}), "'customer_state'를 customer_state로"),
+    Unfit("주만 뺌", by_city({"customer_state": None}), "'customer_state'를 customer_state로"),
+    Unfit("도시를 바꾸고 주를 뺌", by_city({"customer_city": "seller_city", "customer_state": None}),
+          "'customer_state'를 seller_state로"),
+    Unfit("이름을 붙인 주를 두고 도시만 바꿈", by_city({"customer_city": "seller_city"}, "st"),
+          "'st'를 seller_state로"),
+    Unfit("뺄 지표를 나눌 지표에서 주만 뺌", {
+        "dimensions": [{"id": "customer_city", "name": "city"}, {"id": "customer_state", "name": "st"}],
+        "metrics": [{"id": "order_count", "calc": [
+            {"type": "divide", "metric": "order_count", "split_by": {"city": None, "st": None}},
+            {"type": "minus", "metric": "order_count", "split_by": {"city": "customer_city"}},
+        ]}]}, "'st'를 customer_state로"),
+    Unfit("바꾼 도시에 붙는 주가 이미 있음", {
+        "metrics": [*ORDERS, {"id": "order_count", "name": "other", "split_by": {"customer_city": "seller_city"}}],
+        "dimensions": [{"id": "customer_city"}, {"id": "seller_state"}]}, "내용이 같은 차원이 두 번 생긴다"),
+    Unfit("수치 차원을 범주 차원으로 바꿈", {
+        "metrics": [*ORDERS, {"id": "order_count", "name": "other", "split_by": {"review_score": "customer_state"}}],
+        "dimensions": [{"id": "review_score"}]}, "review_score'와 customer_state은 값의 종류가 달라"),
+    Unfit("붙일 주와 이름이 같은 다른 차원", {"metrics": ORDERS, "dimensions": [
+        {"id": "customer_city"}, {"id": "seller_state", "name": "customer_state"}]}, "이름이 겹친다"),
+    Unfit("붙일 주와 이름이 같은 지표", {
+        "metrics": [{"id": "order_count", "name": "customer_state"}], "dimensions": [{"id": "customer_city"}]},
+        "이름이 겹친다"),
 ]
 
 
@@ -777,6 +812,9 @@ FIT = [
     Fit("달 중간 날짜와 크기 비교", matching(PURCHASE_MONTH, ">=", "2018-05-15")),
     Fit("있는 결제 수단", matching("payment_type", "!=", "boleto")),
     Fit("수치 차원의 구간", {"metrics": PAYMENTS, "dimensions": [{"id": "payment_installments", "bins": [2, 6]}]}),
+    Fit("도시와 주를 함께 바꿈", by_city({"customer_city": "seller_city", "customer_state": "seller_state"})),
+    Fit("도시와 주를 함께 뺌", by_city({"customer_city": None, "customer_state": None})),
+    Fit("도시만 뺌", by_city({"customer_city": None})),
     Fit("중복 없이 세는 지표는 fan-out 차원으로도 나눔", {"metrics": ORDERS, "dimensions": SELLER_STATES}),
 ]
 

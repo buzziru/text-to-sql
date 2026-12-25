@@ -9,6 +9,7 @@ from dataclasses import dataclass
 
 from text_to_sql.copies import Copies
 from text_to_sql.ir import (
+    Aggregated,
     Dimension,
     DimensionFilter,
     DimensionRef,
@@ -24,11 +25,10 @@ from text_to_sql.ir import (
     ValueCount,
     per_concepts,
 )
-from text_to_sql.ontology import DELIVERED_RULE, Ontology, RuleRef, Step
+from text_to_sql.ontology import DELIVERED_RULE, ORDER_ITEM, Ontology, RuleRef, Step
 from text_to_sql.values import Aggregation, Op, Params
 
 VALID_ORDER = SegmentFilter(kind="segment", rule=DELIVERED_RULE)
-_ITEM = "order_item"
 _POSITIVE_OPS = {Op.NE: Op.EQ, Op.NOT_IN: Op.IN}
 
 
@@ -183,28 +183,37 @@ def value_dimensions(metric: ValueAggregate | ValueCount, ontology: Ontology) ->
     return [metric.of, *(DimensionRef(id=id_) for id_ in ontology.dimensions[metric.of.id].group_with)]
 
 
-def _aggregate(metric: str | ValueAggregate | ValueCount, ontology: Ontology) -> _Aggregate:
+def aggregation_of(metric: Aggregated, ontology: Ontology) -> Aggregation:
+    """비율이 아닌 지표나 차원값의 집계 방식."""
+    if not isinstance(metric, str):
+        return Aggregation(metric.aggregate.upper())
+    (item,) = ontology.base_metrics(metric)
+    return item.aggregation
+
+
+def _aggregate(metric: Aggregated, ontology: Ontology) -> _Aggregate:
     """개체가 주문 하나에 속하면 차원값의 집계도 배송 완료 주문만 세는 것이 기본이다."""
     if not isinstance(metric, str):
         return _Aggregate(
             name=metric.ref,
-            aggregation=Aggregation(metric.aggregate.upper()),
-            base=_identity_node(metric.per, ontology),
+            aggregation=aggregation_of(metric, ontology),
+            base=identity_node(metric.per, ontology),
             key=ontology.concepts[metric.per].identity_columns,
             default_rules=[VALID_ORDER.rule] if in_one_order(metric.per, ontology) else [],
         )
     (item,) = ontology.base_metrics(metric)
+    concept = ontology.concepts[item.grain.concept]
     return _Aggregate(
         name=metric,
-        aggregation=item.aggregation,
+        aggregation=aggregation_of(metric, ontology),
         base=Node(item.grain.concept, item.source.table),
-        key=item.grain.attribute,
+        key=tuple(concept.attribute(id_).source.column for id_ in item.grain.attribute),
         default_rules=[ref.rule for ref in item.default_filters],
     )
 
 
 def plan_joins(
-    metric: str | ValueAggregate | ValueCount,
+    metric: Aggregated,
     dimensions: Iterable[Dimension],
     filters: Iterable[Filter],
     ontology: Ontology,
@@ -219,11 +228,13 @@ def plan_joins(
     `params`는 지표가 받는 파라미터의 값이고, 그 파라미터를 받는 `default_filters`에 넘긴다.
     `orders`가 `all`이면 `default_filters`에서 배송 완료 조건을 뺀다. `releases_orders`인 지표에만 쓴다.
     차원값의 집계에 적힌 `filters`와 `orders`는 읽지 않으므로 지표처럼 인자로 넘긴다.
+
+    조건을 걸 수 있는지는 `dimensions`와 `per` 없이 판정한다. 그래서 받은 계획은 차원을 줄여도 받는다.
     """
     item = _aggregate(metric, ontology)
     grouped = [(ref.ref, dimension_nodes(ref, ontology)) for ref in dimensions]
     if per is not None:
-        grouped += [(concept, [_identity_node(concept, ontology)]) for concept in per_concepts(per)]
+        grouped += [(concept, [identity_node(concept, ontology)]) for concept in per_concepts(per)]
 
     fan_outs: dict[str, tuple[str, ...]] = {}
     for name, nodes in grouped:
@@ -252,8 +263,10 @@ def plan_joins(
         if orders == "delivered" or rule != VALID_ORDER.rule
     ]
     to_orders = frozenset(ontology.graph.fan_outs(item.base.concept, _order_concept(ontology)))
+    conditions = [*defaults, *filters]
     try:
-        row_filters, exists_filters = _place_filters([*defaults, *filters], outer, to_orders, ontology)
+        _place_filters(conditions, _Joins(item.base, ontology), to_orders, ontology)
+        row_filters, exists_filters = _place_filters(conditions, outer, to_orders, ontology)
     except _SplitConditionError as split:
         return SplitCondition(item.name, split.condition, split.relationships)
 
@@ -344,7 +357,7 @@ class _Joins:
         if node not in self._nodes:
             left = next(joined for joined in self._order() if joined.concept == node.concept)
             key = self._ontology.concepts[node.concept].identity_columns
-            self._add(Join(left, key, node, key, node == _identity_node(node.concept, self._ontology)))
+            self._add(Join(left, key, node, key, node == identity_node(node.concept, self._ontology)))
         return node
 
     def _order(self) -> list[Node]:
@@ -357,7 +370,7 @@ class _Joins:
 
 def pair_joins(ref: PairDimension, ontology: Ontology) -> tuple[Node, list[Join]]:
     """상품 항목에서 주문과 짝을 이룰 값까지의 조인."""
-    joins = _Joins(_identity_node(_ITEM, ontology), ontology)
+    joins = _Joins(identity_node(ORDER_ITEM, ontology), ontology)
     for node in (*dimension_nodes(ref, ontology), *_source_nodes(ref.pair, ontology)):
         joins.reach(node)
     return joins.base, joins.joins
@@ -365,10 +378,10 @@ def pair_joins(ref: PairDimension, ontology: Ontology) -> tuple[Node, list[Join]
 
 def comes_from_items(node: Node, ontology: Ontology) -> bool:
     """주문에서 상품 항목을 거쳐야 정해지는 개념인지 본다."""
-    return any(step.target == _ITEM for step in ontology.graph.path(_order_concept(ontology), node.concept))
+    return any(step.target == ORDER_ITEM for step in ontology.graph.path(_order_concept(ontology), node.concept))
 
 
-def _identity_node(concept: str, ontology: Ontology) -> Node:
+def identity_node(concept: str, ontology: Ontology) -> Node:
     return Node(concept, ontology.concepts[concept].identity_table)
 
 
@@ -376,18 +389,22 @@ def _rule_nodes(rule: str, ontology: Ontology) -> list[Node]:
     return [Node(item.scope.concept, item.scope.table) for item in ontology.rule_chain(rule)]
 
 
+def dimension_node(dimension: str, ontology: Ontology) -> Node:
+    return Node(ontology.dimension_concept(dimension), ontology.dimension_table(dimension))
+
+
 def _source_nodes(dimension: str, ontology: Ontology) -> list[Node]:
     source = ontology.dimensions[dimension].source
     if isinstance(source, RuleRef):
         return _rule_nodes(source.rule, ontology)
-    return [Node(source.concept, ontology.concepts[source.concept].attribute(source.attribute).source.table)]
+    return [dimension_node(dimension, ontology)]
 
 
 def dimension_nodes(ref: Dimension, ontology: Ontology) -> list[Node]:
     if isinstance(ref, EntityDimension):
-        return [_identity_node(concept, ontology) for concept in per_concepts(ref.per)]
+        return [identity_node(concept, ontology) for concept in per_concepts(ref.per)]
     if isinstance(ref, PairDimension):
-        return [_identity_node(_order_concept(ontology), ontology)]
+        return [identity_node(_order_concept(ontology), ontology)]
     ids = [ref.id] if ref.elapsed is None else [ref.elapsed.start, ref.elapsed.end]
     return [node for dimension in ids if dimension is not None for node in _source_nodes(dimension, ontology)]
 
@@ -410,4 +427,4 @@ def filter_nodes(condition: Filter, ontology: Ontology) -> list[Node]:
         case SegmentFilter():
             return _rule_nodes(condition.rule, ontology)
         case MetricFilter():
-            return [_identity_node(concept, ontology) for concept in per_concepts(condition.per)]
+            return [identity_node(concept, ontology) for concept in per_concepts(condition.per)]

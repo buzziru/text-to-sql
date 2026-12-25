@@ -3,9 +3,11 @@
 from collections.abc import Iterator
 from dataclasses import dataclass
 
-from text_to_sql.grouped import split_mismatches
+from text_to_sql.grouped import grouped_split, with_grouped
 from text_to_sql.ir import (
+    BLANK_IN_TOTALS,
     IR,
+    Aggregated,
     Change,
     Dimension,
     DimensionFilter,
@@ -20,16 +22,15 @@ from text_to_sql.ir import (
     MetricRef,
     MetricUse,
     Minus,
-    MovingAverage,
     PairDimension,
     ResultMetric,
     RunningTotal,
     SegmentFilter,
     TimeRangeFilter,
     ValueAggregate,
-    ValueCount,
     compared_time,
     per_concepts,
+    repeated_dimensions,
 )
 from text_to_sql.joins import (
     VALID_ORDER,
@@ -59,7 +60,6 @@ from text_to_sql.values import Op, Scalar, is_number
 
 type Reference = tuple[str, str]
 
-_BLANK_IN_TOTALS = (RunningTotal, MovingAverage, Change)
 
 
 @dataclass(frozen=True)
@@ -119,7 +119,7 @@ def referenced_ids(ir: IR) -> set[Reference]:
             for inner in item.filters:
                 condition(inner)
 
-    def source(metric: str | ValueAggregate | ValueCount) -> None:
+    def source(metric: Aggregated) -> None:
         if isinstance(metric, str):
             refs.add(("metric", metric))
         else:
@@ -215,9 +215,41 @@ def _dimension_problems(ir: IR, ontology: Ontology) -> Iterator[str]:
     for ref, op, value in conditions:
         yield from _condition_problems(ref, op, value, ontology)
     for measure in (*ir.metrics, *ir.operands()):
-        for name in split_mismatches(measure, ir.dimensions, ontology):
-            target = measure.split_by[name]
-            yield f"split_by의 '{name}'과 {target}은 늘 함께 나누는 차원(group_with)의 짝이 맞지 않아 바꾸지 못한다"
+        yield from _split_problems(measure, ir.dimensions, ontology)
+    names = [*(metric.ref for metric in ir.metrics), *(ref.ref for ref in with_grouped(ir.dimensions, ontology))]
+    if repeated := sorted({name for name in names if names.count(name) > 1}):
+        yield f"늘 함께 나누는 차원(group_with)과 결과 열 이름이 겹친다: {repeated}. 지표나 차원의 name을 바꾼다"
+
+
+def _split_problems(measure: Measure, dimensions: list[Dimension], ontology: Ontology) -> Iterator[str]:
+    """대신 쓸 차원의 값이 원래 차원과 같은 종류인지, 늘 함께 나누는 차원이 바꾼 뒤에도 짝이고 겹치지 않는지 본다."""
+    problems = list(_broken_splits(measure, dimensions, ontology))
+    yield from problems
+    if measure.split_by and not problems:
+        split = measure.model_copy(update={"split_by": grouped_split(measure, dimensions, ontology)})
+        if repeated := repeated_dimensions(split.split(with_grouped(dimensions, ontology))):
+            yield f"split_by로 바꾸면 늘 함께 나누는 차원까지 내용이 같은 차원이 두 번 생긴다: {repeated}"
+
+
+def _broken_splits(measure: Measure, dimensions: list[Dimension], ontology: Ontology) -> Iterator[str]:
+    refs = {ref.id: ref for ref in dimensions if isinstance(ref, DimensionRef)}
+    for ref in dimensions:
+        if not isinstance(ref, DimensionRef) or ref.id is None:
+            continue
+        target = measure.split_by.get(ref.ref, ref.id)
+        if target is None:
+            continue
+        before, after = ontology.dimensions[ref.id], ontology.dimensions[target]
+        if type(before) is not type(after):
+            yield f"split_by의 '{ref.ref}'와 {target}은 값의 종류가 달라 바꾸지 못한다"
+        elif len(before.group_with) != len(after.group_with):
+            yield (
+                f"split_by의 '{ref.ref}'과 {target}은 늘 함께 나누는 차원(group_with)의 짝이 맞지 않아 바꾸지 못한다"
+            )
+        else:
+            for given, wanted in zip(before.group_with, after.group_with, strict=True):
+                if given in refs and measure.split_by.get(refs[given].ref, given) != wanted:
+                    yield f"split_by: '{ref.ref}'와 늘 함께 나누는 '{refs[given].ref}'를 {wanted}로 나눠야 한다"
 
 
 def _pair_problems(ir: IR, ontology: Ontology) -> Iterator[str]:
@@ -361,7 +393,7 @@ def ir_calc_problems(ir: IR, ontology: Ontology) -> Iterator[str]:
                     yield f"{metric.ref}: {calc.along}은 순서가 있는 차원이 아니라 누적하지 못한다"
             if isinstance(calc, Change):
                 yield from _change_problems(metric, calc, ir, ontology)
-        if ir.totals == "shown" and not any(isinstance(calc, _BLANK_IN_TOTALS) for calc in metric.calc):
+        if ir.totals == "shown" and not any(isinstance(calc, BLANK_IN_TOTALS) for calc in metric.calc):
             yield from _shown_total_problems(metric, ontology)
 
 
@@ -371,10 +403,7 @@ def _change_problems(metric: ResultMetric, change: Change, ir: IR, ontology: Ont
         is_time = isinstance(ontology.dimensions[id_], TimeDimension)
         return is_time and in_one_order(ontology.dimension_concept(id_), ontology)
 
-    column = next((
-        ref.ref for ref in metric.split(ir.dimensions)
-        if isinstance(ref, DimensionRef) and ref.id == change.time_dimension
-    ), None)
+    column = next((ref.ref for ref in change.compared_in(metric.split(ir.dimensions))), None)
     for measure in (metric, *(calc for calc in metric.calc if isinstance(calc, (Minus, Divide)))):
         dimensions = measure.split(ir.dimensions)
         moved = compared_time(change, column, dimensions)

@@ -43,10 +43,6 @@ class _Model(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
 
-_TRUNCATING_GRAINS = frozenset(
-    {Grain.DAY, Grain.WEEK, Grain.MONTH, Grain.QUARTER, Grain.YEAR}
-)
-
 _COARSER_GRAINS = {
     Grain.DAY: frozenset(
         {Grain.WEEK, Grain.MONTH, Grain.QUARTER, Grain.YEAR, Grain.DAY_OF_WEEK, Grain.MONTH_OF_YEAR}
@@ -318,12 +314,12 @@ def _flat_filters(filters: Iterable[Filter]) -> Iterator[Filter]:
             yield from _flat_filters(item.filters)
 
 
-type Bound = tuple[float, int]
+type _Bound = tuple[float, int]
 
-_UNBOUNDED: tuple[Bound, Bound] = ((-math.inf, 0), (math.inf, 0))
+_UNBOUNDED: tuple[_Bound, _Bound] = ((-math.inf, 0), (math.inf, 0))
 
 
-def _number_range(op: Op, value: Scalar | list[Scalar]) -> tuple[Bound, Bound]:
+def _number_range(op: Op, value: Scalar | list[Scalar]) -> tuple[_Bound, _Bound]:
     """크기 비교를 만족하는 수의 하한과 상한. 둘째 값은 경계를 뺀 하한이면 1, 뺀 상한이면 -1이다."""
     numbers = [v for v in (value if isinstance(value, list) else [value]) if is_number(v)]
     low, high = _UNBOUNDED
@@ -359,7 +355,7 @@ def _check_conflict(filters: list[Filter]) -> None:
     """
     allowed: dict[str, set[Scalar]] = {}
     excluded: dict[str, set[Scalar]] = {}
-    bounds: dict[str, tuple[Bound, Bound]] = {}
+    bounds: dict[str, tuple[_Bound, _Bound]] = {}
     null_ops: dict[str, set[Op]] = {}
     ranges: dict[str, tuple[date, date]] = {}
     for f in filters:
@@ -413,11 +409,15 @@ def _placed_contents(dimensions: list[Dimension]) -> list[tuple[str, str]]:
     return list(zip([d.ref for d in dimensions], _dimension_contents(dimensions), strict=True))
 
 
+def repeated_dimensions(dimensions: list[Dimension]) -> list[str]:
+    """이름만 다르고 내용이 같은 차원의 이름."""
+    contents = _dimension_contents(dimensions)
+    return [d.ref for d, content in zip(dimensions, contents, strict=True) if contents.count(content) > 1]
+
+
 def _check_distinct(dimensions: list[Dimension]) -> None:
     """이름만 다른 같은 차원을 거절한다. 두 열이 늘 같은 값이라 서로 다른 행의 짝이 되지 않는다."""
-    contents = _dimension_contents(dimensions)
-    repeated = [d.ref for d, content in zip(dimensions, contents, strict=True) if contents.count(content) > 1]
-    if repeated:
+    if repeated := repeated_dimensions(dimensions):
         raise ValueError(f"내용이 같은 차원이 두 번 있다: {repeated}. 한 개체 안의 짝은 IR로 적지 못한다")
 
 
@@ -526,7 +526,8 @@ class Measure(Counted):
 
     `split_by`는 이 지표만 결과의 차원과 다른 차원으로 나눈다. 키는 `dimensions`의 참조 이름이고 값은
     대신 쓸 차원의 id다. `{"customer_state": "seller_state"}`이면 고객 주로 나눈 행에 판매자 주로 나눈
-    값을 놓는다. `grain`과 `bins`는 결과의 차원을 따른다. 값이 `null`이면 그 차원으로 나누지 않은 값을
+    값을 놓는다. `grain`과 `bins`는 결과의 차원을 따르고, 대신 쓸 차원은 값의 종류(시간, 수치, 범주)가 같아야
+    한다. 도시와 주를 `dimensions`에 모두 적었으면 둘을 함께 바꾼다. 값이 `null`이면 그 차원으로 나누지 않은 값을
     모든 행에 놓는다(주별 비율 옆의 전국 비율). IR의 `filters`는 달리 나눈 지표에도 그대로 걸린다. 고객
     주를 SP로 좁히면 판매자 주로 나눈 값도 SP 고객의 주문만 세고, 나누지 않은 비율도 전국이 아니라 SP의 비율이
     된다. 결과 행만 고르려면 `DimensionHaving`을, 한 지표만 좁히려면 그 지표의 `filters`를 쓴다.
@@ -621,6 +622,10 @@ class Change(_Model):
     unit: PeriodUnit
     output: Literal["previous", "difference", "pct_change"]
 
+    def compared_in(self, dimensions: list[Dimension]) -> list[DimensionRef]:
+        """`dimensions` 가운데 비교할 시간 차원."""
+        return [ref for ref in dimensions if isinstance(ref, DimensionRef) and ref.id == self.time_dimension]
+
 
 class Minus(Measure):
     """같은 결과 행에서 다른 지표를 뺀다. 앞에 계산이 있으면 두 지표에 모두 그 계산을 한 뒤 뺀다.
@@ -693,10 +698,13 @@ def _picks_period(condition: DimensionFilter, row_grain: Grain | None) -> bool:
     고른다.
     """
     grain = condition.dimension.grain
-    if condition.value is None or (grain is not None and grain not in _TRUNCATING_GRAINS):
+    if condition.value is None or (grain is not None and grain.is_extracted):
         return False
     leaves_out_days = condition.op.is_negative and grain in (None, Grain.DAY)
     return not leaves_out_days or row_grain is Grain.DAY
+
+
+BLANK_IN_TOTALS = (RunningTotal, MovingAverage, Change)
 
 
 def compared_time(change: Change, column: str | None, dimensions: list[Dimension]) -> str | None:
@@ -782,7 +790,10 @@ class ValueAggregate(Measure, _EntityValue):
         return self.name
 
 
-def _source_of(metric: str | ValueAggregate | ValueCount) -> str | tuple[str, str, DimensionRef]:
+type Aggregated = str | ValueAggregate | ValueCount
+
+
+def _source_of(metric: Aggregated) -> str | tuple[str, str, DimensionRef]:
     """무엇을 집계하는지 견줄 값. 차원값의 집계는 이름과 조건을 뺀다."""
     return metric if isinstance(metric, str) else (metric.aggregate, metric.per, metric.of)
 
@@ -886,7 +897,7 @@ class MetricUse:
     """지표나 차원값의 집계를 한 번 집계하는 자리와, 그 집계에 걸리는 것."""
 
     name: str
-    metric: str | ValueAggregate | ValueCount
+    metric: Aggregated
     params: Params
     orders: OrderScope
     dimensions: list[Dimension]
@@ -979,8 +990,15 @@ class IR(_Model):
             raise ValueError("짝으로 나눌 때는 totals와 개체별 집계 차원을 쓰지 않는다")
 
     def operands(self) -> list[Minus | Divide]:
-        """지표 열에서 빼거나 나눌 지표들."""
-        return [calc for metric in self.metrics for calc in metric.calc if isinstance(calc, (Minus, Divide))]
+        """지표 열에서 빼거나 나눌 지표들. `divide` 뒤에 `minus`가 있으면 뺄 지표를 나눌 지표도 낸다."""
+        found: list[Minus | Divide] = []
+        for metric in self.metrics:
+            for calc in metric.calc:
+                if isinstance(calc, (Minus, Divide)):
+                    found.append(calc)
+                if isinstance(calc, Minus) and isinstance(first := metric.calc[0], Divide):
+                    found.append(divisor_of(calc, first))
+        return found
 
     def all_filters(self) -> Iterator[Filter]:
         """IR, 지표와 피연산자, 개체별 집계 차원에 걸린 조건을 안쪽 조건까지 모두 낸다."""
@@ -991,12 +1009,9 @@ class IR(_Model):
     def metric_uses(self) -> Iterator[MetricUse]:
         """지표를 집계하는 자리를 모두 낸다. `each`가 있으면 그 기간도 나누는 차원에 넣는다."""
         for metric in self.metrics:
-            yield self.measure_use(metric.ref, metric if isinstance(metric, ValueAggregate) else metric.id, metric)
-            for calc in metric.calc:
-                if isinstance(calc, Minus) and isinstance(first := metric.calc[0], Divide):
-                    yield self.measure_use(_name_of(first.metric), first.metric, divisor_of(calc, first))
+            yield self._measure_use(metric.ref, metric if isinstance(metric, ValueAggregate) else metric.id, metric)
         for operand in self.operands():
-            yield self.measure_use(_name_of(operand.metric), operand.metric, operand)
+            yield self._measure_use(_name_of(operand.metric), operand.metric, operand)
         for having in self.having:
             if isinstance(having, Having):
                 yield MetricUse(
@@ -1011,7 +1026,7 @@ class IR(_Model):
             for part in parts:
                 yield MetricUse(part.metric, part.metric, part.params, entity.orders, [], entity.filters, entity.per)
 
-    def measure_use(self, name: str, metric: str | ValueAggregate | ValueCount, measure: Measure) -> MetricUse:
+    def _measure_use(self, name: str, metric: Aggregated, measure: Measure) -> MetricUse:
         dimensions = measure.split(self.dimensions)
         if measure.each is not None:
             dimensions.append(DimensionRef(id=measure.each.id, grain=measure.each.grain))
@@ -1050,13 +1065,7 @@ class IR(_Model):
         """결과 행을 만들 지표가 있는지, `each`를 쓸 수 있는지, 조건이 서로 어긋나지 않는지 본다."""
         if self.dimensions and all(None in metric.split_by.values() for metric in self.metrics):
             raise ValueError("결과의 모든 차원으로 나누는 지표가 하나는 있어야 한다")
-        divisors = [
-            divisor_of(calc, first)
-            for metric in self.metrics
-            for calc in metric.calc
-            if isinstance(calc, Minus) and isinstance(first := metric.calc[0], Divide)
-        ]
-        for measure in (*self.metrics, *self.operands(), *divisors):
+        for measure in (*self.metrics, *self.operands()):
             _check_distinct(measure.split(self.dimensions))
             _check_conflict([*self.filters, *measure.filters])
             if measure.each is not None:
@@ -1098,15 +1107,12 @@ class IR(_Model):
             raise ValueError(f"{field}에는 IR의 차원 가운데 일부만 적는다")
 
     def _check_change(self, change: Change, metric: ResultMetric) -> None:
-        grouped = [
-            d for d in metric.split(self.dimensions)
-            if isinstance(d, DimensionRef) and d.id == change.time_dimension
-        ]
+        grouped = change.compared_in(metric.split(self.dimensions))
         if len(grouped) > 1:
             raise ValueError("change.time_dimension이 dimensions에 두 번 있어 비교할 행이 정해지지 않는다")
         if grouped:
             grain = grouped[0].grain
-            if grain is None or grain not in _TRUNCATING_GRAINS:
+            if grain is None or grain.is_extracted:
                 raise ValueError("change는 day~year grain으로 나눈 시간 차원에만 쓴다")
             if change.unit not in _CHANGE_UNITS[grain]:
                 raise ValueError(
@@ -1119,9 +1125,7 @@ class IR(_Model):
         column = grouped[0].ref if grouped else None
         for measure in (metric, *(calc for calc in metric.calc if isinstance(calc, (Minus, Divide)))):
             dimensions = measure.split(self.dimensions)
-            if column is None and any(
-                isinstance(d, DimensionRef) and d.id == change.time_dimension for d in dimensions
-            ):
+            if column is None and change.compared_in(dimensions):
                 raise ValueError(
                     "change를 하는 지표를 시간 차원으로 나누지 않았으면 나눌 지표도 그 차원으로 나누지 않는다"
                 )
@@ -1173,5 +1177,5 @@ class IR(_Model):
                 return
             if isinstance(calc, RunningTotal):
                 return
-            if along.elapsed is None and along.grain not in _TRUNCATING_GRAINS:
+            if along.elapsed is None and (along.grain is None or along.grain.is_extracted):
                 raise ValueError(f"{calc.type}.along에 쓸 수 없는 차원이다: {calc.along}")

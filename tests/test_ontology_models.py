@@ -216,6 +216,7 @@ PRODUCT_TO_SELLER = {
     Violation("rules", "observable", {"applies_when": {"rule": "observable"}}, "자기 자신으로 돌아온다"),
     Violation("concepts", "coupon", {**SELLER, "id": "coupon"}, "닿지 않는 개념: ['coupon']"),
     Violation("relationships", "product_to_seller", PRODUCT_TO_SELLER, "고리가 있어"),
+    Violation("dimensions", "customer_city", {"group_with": ["seller_state"]}, "다른 개념의 차원이 있다"),
 ])
 def test_inconsistent_definition_is_reported(case: Violation) -> None:
     problems = list(reference_problems(with_definition(case.section, case.id, with_item(case)), CHECKS))
@@ -225,8 +226,11 @@ def test_inconsistent_definition_is_reported(case: Violation) -> None:
 def test_names_used_in_code_must_exist() -> None:
     rules = {id_: item for id_, item in ONTOLOGY.rules.items() if id_ != "valid_order"}
     dimensions = {id_: item for id_, item in ONTOLOGY.dimensions.items() if id_ != "order_status"}
-    problems = list(reference_problems(replace(ONTOLOGY, rules=rules, dimensions=dimensions), CHECKS))
-    assert {"코드: 없는 이름 valid_order", "코드: 없는 이름 order_status"} <= set(problems)
+    concepts = {id_: item for id_, item in ONTOLOGY.concepts.items() if id_ != "order_item"}
+    dates = {id_: item for id_, item in ONTOLOGY.reference_dates.items() if id_ != "as_of_date"}
+    broken = replace(ONTOLOGY, rules=rules, dimensions=dimensions, concepts=concepts, reference_dates=dates)
+    names = ["valid_order", "order_status", "order_item", "as_of_date"]
+    assert {f"코드: 없는 이름 {name}" for name in names} <= set(reference_problems(broken, CHECKS))
 
 
 def test_boolean_dimension_without_labels_is_reported() -> None:
