@@ -28,7 +28,7 @@
    - Gemma 4 31B는 이 클라우드 환경에서 부를 수 있다. Doppler의 `OPENROUTER_API`를 `api.doppler.com`에서 받아 그 명령에만 넘긴다(Doppler 토큰은 환경의 Network secrets, `openrouter.ai`는 허용 도메인). 키 값은 출력하지 않는다.
    - 클라우드 세션에서는 Doppler의 키를 받아도 Claude API가 403(Access restricted by network policy)으로 거절한다(2026-12-25 확인).
    - 2번(평가 실행기)은 작업 브랜치에 있다(`scripts/evaluate.py`, `src/text_to_sql/evaluate.py`, `baseline.py`). Gemma의 첫 점수는 `eval/runs/dev-gemma-4-31b-it-1d20a1a.jsonl`. 같은 코드의 IR 방식도 돌릴 때마다 29~34개로 달라져, 여러 번 재는 방법을 정해야 한다. 평가, 검토, PR이 남았다.
-   - 사용자 결정: IR 방식은 세 번씩 잰다. 기준선은 1d20a1a의 결과로 고정하고, 평가셋의 오류를 고친 뒤 한 번만 다시 잰다.
+   - 사용자 결정: IR 방식은 세 번씩 잰다. 기준선은 테이블 구조만 받는 SQL(`--methods schema`)이다. 평가셋 문항을 고친 뒤 기준선과 정의까지 준 SQL(`sql`)을 한 번 다시 재어 고정하고, 그 뒤로는 재지 않는다. 문항 다섯의 고칠 안을 보이고 확인을 기다린다.
    - 첫 측정의 IR 오답: 형식이나 규칙에 걸려 끝난 것 D15, D20, D29, D30, D34. `dimension`이 `DimensionFilter`에서는 객체, `TimeRangeFilter`에서는 문자열이라 다시 받으며 반대쪽을 틀린다. D27은 `per`로 고른 판매자에 기간을 빠뜨려 조용히 틀린다. D17, D18은 비교한 원래 값을 내지 않는다. D12, D15는 두 방식 모두 "두 번 이상 주문"을 재구매 규칙(서로 다른 날짜)으로 읽는다.
    - 평가셋에서 볼 것(정답은 사용자 확인): D26 "주별"을 week로 읽음, D28은 묻지 않은 증감률을 요구, D10 누적이 2016년 판매자를 빼는지, D13 할부 0회 두 건이 1회에 듦, D30 결과의 꼴.
    - 사용자 답을 기다리는 것: Claude를 컴퓨터와 GitHub Actions 가운데 어디서 부를지.
