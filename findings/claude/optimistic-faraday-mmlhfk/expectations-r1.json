@@ -1,0 +1,26 @@
+[
+  {
+    "test": "test_order_count_says_it_counts_delivered_orders",
+    "expected": "order_count를 orders 없이 쓰면 배송 완료 주문만 센다. order_count의 default_filters가 valid_order(order_status = 'delivered')이므로 기준은 [\"배송 완료 주문\"] 하나다. 기준은 안내와 따로 내고, 이 질의에는 다른 안내 사유(주로 자르기, 차원, 시점 제약)가 없으므로 notes는 []다.",
+    "canon": "ontology/CLAUDE.md:47, ontology/metrics/order_count.yaml:21-22, docs/plan.md:115",
+    "wrong_reading": "세는 주문의 기준을 안내(notes)에 섞어 내거나, 기본 주문 수를 모든 상태로 본다"
+  },
+  {
+    "test": "test_result_tells_which_orders_were_counted",
+    "expected": "several_metrics: customer_count와 average_order_value는 valid_order, median_days_to_second_purchase는 배송 완료 주문으로만 계산하는 고객 속성을 읽으므로 모두 같아 [배송 완료 주문]. every_status: 두 지표 모두 orders가 all이라 [모든 상태의 주문]. both: 열마다 기준이 달라 열 이름을 붙여 order_count는 모든 상태의 주문, delivered는 배송 완료 주문. minus_another_basis: 모든 상태의 주문 수에서 orders를 적지 않은(배송 완료) 주문 수를 빼므로 한 열에 두 기준. cities_of_orders: 주문마다 고객 도시를 세고 orders를 적지 않아 [배송 완료 주문]. products_in_the_catalog: product_count는 dim_products에서 팔리지 않은 상품도 세고 default_filters가 비어 주문을 읽지 않으므로 []. catalog_beside_orders: 주문을 읽는 열은 order_count뿐이라 그 열만 이름과 함께. products_that_were_ordered: 상품에서 고객 주까지는 주문을 거쳐 조인하고, 한 상품에 주문이 여럿 이어지므로 배송 완료 주문의 행만 써서 [배송 완료 주문]. 열마다 다를 때의 문자열 꼴은 정본 문서에 없어 basis_of의 docstring(열마다 낸다, 피연산자의 기준도 함께 낸다)까지만 근거로 확인했다.",
+    "canon": "ontology/CLAUDE.md:47, ontology/CLAUDE.md:39, ontology/CLAUDE.md:4, src/text_to_sql/ir.py:223, ontology/metrics/product_count.yaml:9-21, ontology/metrics/repeat_customer.yaml:40-48",
+    "wrong_reading": "원천이 주문이 아닌 지표를 늘 기준 없음으로 보거나(주문을 거쳐 나눈 상품 수, 고객 속성), 뺀 지표의 기준을 빠뜨리거나, 열마다 다른 기준을 하나로 합친다"
+  },
+  {
+    "test": "test_weeks_cut_by_the_period_are_noted",
+    "expected": "주는 월요일에 시작하고 기준일은 2018-09-01이다. 새 사례 넷을 달력으로 구했다. 2017-11-20과 2017-12-04는 월요일이라 기간의 양끝은 잘리지 않는다. weeks_without_a_day: 2017-11-24(금)만 빠져 2017-11-20 주에 하루를 뺀 안내 하나. weeks_without_days_in_a_row: 11-23부터 11-24까지를 뺀 안내 하나. weeks_without_a_monday: 주의 첫날이 빠져 11-21부터의 값. last_weeks_of_another_time_without_the_last_month: 배송일 기준 최근 8주는 2018-07-09(월)에 시작하고 잘린 주는 2018-08-27 주뿐인데, 결과를 2018-08-01 전의 달로 걸러 그 주가 결과에 없으므로 []. 고치지 않은 사례도 2018-08-27(월) 주가 08-31에 끝나고, 2018-03-01(목)과 2018-03-31(토)이 잘린 주를 만드는 것과 맞는다.",
+    "canon": "ontology/ontology.yaml:14-19, src/text_to_sql/ir.py:172-176",
+    "wrong_reading": "한 주 안에서 하루가 빠진 것을 앞뒤 두 조각의 '까지'와 '부터' 안내로 내거나, split_by로 바꾼 시각의 결과 조건을 보지 않아 결과에 없는 주를 알린다"
+  },
+  {
+    "test": "test_other_status_filter_needs_all_orders_in_every_place",
+    "expected": "orders가 delivered면 배송 완료가 아닌 상태를 보는 조건(취소, 배송 중 = shipped, 진행 중의 부정 = 취소, 구할 수 없음, 생성 등이 듦)은 자리마다 문제 1건이고, all이면 0건이다. 배송 완료 조건, valid_order 규칙, 배송 완료 주문만 판정하는 late_delivery 규칙은 delivered에서도 0건이다.",
+    "canon": "src/text_to_sql/ir.py:223-231, ontology/business_rules/in_transit.yaml:8-9, ontology/business_rules/in_progress.yaml:8-9, ontology/business_rules/valid_order.yaml:8-9, ontology/business_rules/late_delivery.yaml:17-18",
+    "wrong_reading": "주문 상태를 규칙으로 거는 조건은 검사하지 않아 늘 0건인 질의를 받거나, 규칙이면 모두 거절해 배송 지연까지 막는다"
+  }
+]

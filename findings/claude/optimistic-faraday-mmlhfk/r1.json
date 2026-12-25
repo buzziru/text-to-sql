@@ -1,0 +1,8 @@
+{"task": "claude/optimistic-faraday-mmlhfk", "round": 1, "commit": "3d4814aaa6b77e20ec9b20963d59b7c981587cda", "date": "2026-12-25",
+ "evaluator": "code-evaluator", "rubric": ".claude/rubrics/code.md",
+ "inputs": ["ontology/business_rules/in_progress.yaml", "ontology/business_rules/in_transit.yaml", "ontology/business_rules/valid_order.yaml", "ontology/metrics/order_item_count.yaml", "scripts/show_compiled.py", "src/text_to_sql/compiler.py", "src/text_to_sql/ir.py", "src/text_to_sql/joins.py", "src/text_to_sql/notes.py", "src/text_to_sql/validate.py", "tests/test_compiler_results_db.py", "tests/test_hook_settings.py", "tests/test_open_pr.py", "tests/test_records.py", "tests/test_validate.py"],
+ "findings": [
+  {"id": "F1", "item": "new", "severity": "should", "file": "src/text_to_sql/notes.py", "line": 61, "summary": "배송 완료 주문으로 미리 계산한 값이 개체의 식별자 테이블에 있으면 조인이 없어 기준이 빠진다: 고객의 평균 구매 날짜 수(avg, of purchase_date_count, per customer)와 판매자의 평균 최장 연속 판매 개월 수(avg, of seller_longest_streak, per seller)는 basis가 비는데, customer_rfm에 있는 recency_days의 평균은 같은 고객 단위인데도 배송 완료 주문으로 나온다."},
+  {"id": "F2", "item": "new", "severity": "should", "file": "src/text_to_sql/notes.py", "line": 61, "summary": "MetricFilter와 EntityDimension 안에서만 주문을 읽는 열에 기준이 빠진다: '100개 이상 팔린 상품 수'(product_count, MetricFilter order_item_count >= 100 per product)는 배송 완료 주문의 판매 수량으로 상품을 고르는데, 조건의 노드가 바탕 테이블 gold.dim_products와 같아 joins와 exists_filters가 비므로 basis가 빈 목록이다."},
+  {"id": "F3", "item": "R4", "severity": "should", "file": "src/text_to_sql/joins.py", "line": 163, "summary": "_order_concept을 order_concept으로 바꿨지만 joins.py 밖에서 쓰는 곳이 없어, 파일 안에서만 쓰는 함수에 _를 붙이는 src/CLAUDE.md 규약을 어긴다."}
+ ]}
