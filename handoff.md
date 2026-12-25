@@ -10,7 +10,7 @@
   2. IR과 컴파일러: #54를 병합했다. `READ_BY` 코드 리뷰(`_workspace/findings/code_review/2026-12-25-read-by.md`)의 수정도 들었다. 공용 모듈 둘이 import될 때 같은 파일을 열고 하나만 `READ_BY`에 있는 경우는 해당하는 코드가 없어 두었다.
   3. 기간 비교의 빈 값과 `divide` 확장: #55를 병합했다. 빈 값의 수는 조건에 맞는 전체에서 센다(사용자 결정). src 지적 9는 원천 금액 컬럼에 빈 값이 없어 고치지 않는다.
 - src 지적 5(LLM에 돌려줄 오류 문구)는 4단계를 시작할 때 한다. 테스트와 hook 지적 8, 14, 16, 19는 고치지 않는다.
-- 평가셋에 막힌 문항이 없다. T60(판매자 짝)은 사용자 확인을 기다린다(#50 본문).
+- 평가셋에 막힌 문항이 없다. T60(판매자 짝)은 사용자 확인을 기다린다(#50 본문). 다시 쓴 SQL과 결과가 같다.
 - 평가 전의 전체 검사는 커밋한 뒤 `node .claude/harness/scripts/record.mjs checks` 한 번만 돌린다(`tests/CLAUDE.md`).
 - 평가셋 jsonl에 빈 줄이나 공백을 넣으면 읽기가 깨진다. `_workspace`에 `*_test.py`나 `test_*.py` 이름을 쓰면 전체 pytest가 모아 실행한다.
 
@@ -18,10 +18,11 @@
 
 1. 주문 상태의 뜻과 기준 표시는 PR #57로 병합됐다. "두 번 이상 주문한 고객"도 배송 완료로 센다(사용자 확인 2026-12-25).
 2. 클라우드 전환: 시험을 마쳤고 막는 문제가 없었다(DB 준비, 전체 검사, hook, `records` push, `open_pr.py`). 내장 GitHub 도구가 없는 세션이라 `create_pull_request` matcher만 확인하지 못했다. 로컬은 노트북 작업과 예비용으로 둔다.
-3. 테스트용 정답 SQL을 `sql-writer`로 다시 써 비교했다(`_workspace/findings/eval_answers/2026-12-25-test.md`). 틀린 정답은 나오지 않았다. T37의 "첫 판매일부터 6개월"을 달로 셀지 날짜로 셀지 사용자가 정한다. 정하면 `docs/plan.md`의 "3단계에서 남은 일"에서 이 항목을 지운다.
+3. 테스트용 정답 SQL을 `sql-writer`로 다시 써 비교했다(`_workspace/findings/eval_answers/2026-12-25-test.md`). 고칠 정답은 T37 하나였고, 날짜로 세도록 고쳤다(`full_month`). 쓰지 않는 커넥터 다섯도 막았다. 이 브랜치의 PR이 병합되면 3단계에서 남은 일을 `docs/plan.md`에서 고른다.
 
 ## 다음 작업 PR에 함께 넣을 것
 
+- Databricks 방언을 확인할 때 경과 기간의 `month`를 본다. DuckDB의 `DATE_DIFF`는 달의 경계를 세는데, Databricks의 `DATEDIFF(MONTH, ...)`는 꽉 찬 달을 세는 것으로 안다(문서로 확인하지 않음).
 - 이미 막힌 답에서 난 양쪽 수정을 세션을 시작할 때 알릴지 사용자가 정한다(#56 남은 지적 3).
 - 안내를 조건으로 짐작하지 않고 결과에 나온 주마다 판정하는 방안을 4단계에서 함께 할지 사용자에게 묻는다(#50 첫 댓글).
 - `month_of_year`를 `time_grains`에 더할 때, 1년 단위 `change`에서 다른 시각의 `month_of_year`를 받을지 정한다. 지금은 거절한다.

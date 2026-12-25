@@ -1,0 +1,7 @@
+{"task": "claude/optimistic-faraday-mmlhfk", "round": 1, "commit": "61c929c8b26debd5ed244dbb20367b950e88949a", "date": "2026-12-25",
+ "evaluator": "code-evaluator", "rubric": ".claude/rubrics/code.md",
+ "inputs": ["eval/test.jsonl", "src/text_to_sql/aggregate.py", "src/text_to_sql/ir.py", "tests/test_compiler_db.py"],
+ "findings": [
+  {"id": "F1", "item": "R1", "severity": "should", "file": "src/text_to_sql/aggregate.py", "line": 386, "summary": "`full_month`를 exp.Anonymous DATE_SUB로 내 sqlglot이 함수의 뜻을 모르므로 `sql(dialect=\"databricks\")`에서도 DATE_SUB('month', s, e)가 그대로 나가는데, Databricks의 date_sub는 (날짜, 일수) 두 인자라 docs/plan.md의 'sqlglot으로 Databricks 방언을 낸다'는 결정과 어긋난다(src에서 exp.Anonymous를 쓰는 곳은 여기뿐이다)."},
+  {"id": "F2", "item": "R4", "severity": "should", "file": "src/text_to_sql/ir.py", "line": 113, "summary": "`Elapsed` 설명이 테스트용 T37의 문구 \"첫 판매일부터 6개월 동안\"과 그 정답 조건(`full_month`, < 6)을 그대로 예로 들어, 이 설명이 스키마로 LLM에 들어가면 T37의 답을 알려 주게 되고 eval/CLAUDE.md의 '프롬프트를 고칠 때는 개발용만 본다'와 어긋난다. 테스트용에 없는 개체와 숫자의 예로 바꾸면 된다."}
+ ]}

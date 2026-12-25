@@ -1,0 +1,8 @@
+[
+  {
+    "test": "test_full_months_are_counted_from_the_first_day",
+    "expected": "판매자마다 배송 완료 주문의 구매 시각 중 가장 이른 것을 날짜로 잘라 첫 판매일로 두고, 구매 날짜가 첫 판매일 + 6개월보다 앞선 상품 항목만 남겨 price를 합한다. full_month는 시작 날짜부터 꽉 찬 달 수이므로 < 6은 6개월이 되는 날의 전날까지다(1월 31일 시작이면 7월 30일까지, 8월 31일 시작이면 2월 말일은 6으로 세어 뺀다). 배송 완료 판매가 없는 판매자는 나오지 않는다. 달력 달로 세는 month < 6은 첫 판매 달과 이어진 다섯 달의 말일까지라 결과가 다르다. 수치는 DB에서 실행하지 않고 식으로만 구했다.",
+    "canon": "src/text_to_sql/ir.py:109-114, ontology/concepts/Seller.yaml:50-57, ontology/dimensions/seller/seller_first_sale_date.yaml:13-15, ontology/metrics/product_amount.yaml:8-24",
+    "wrong_reading": "첫 판매 달을 0으로 두고 달력 달로 여섯 달을 세는 해석(month). 첫 판매일의 시각까지 비교해 6개월이 되는 날의 이른 시각 판매를 넣는 해석도 그런 판매가 자료에 있으면 걸러진다"
+  }
+]
