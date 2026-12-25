@@ -9,6 +9,10 @@ description: PR을 열기 전에 평가 에이전트와 PR 전 검토 에이전�
 
 `.claude/rules/workflow.md`대로 합의한 범위를 모두 마친 뒤 부른다. 산출물을 바꾼 작업은 평가와 PR 전 검토를 같은 커밋에서 병렬로 부른다. 산출물을 바꾸지 않은 작업은 평가 없이 PR 전 검토만 받는다. 산출물의 정의와 평가를 건너뛰는 조건은 `.claude/harness/config.json`의 `outputs`와 solo-harness `docs/formats.md` 7-3절을 따른다. 둘 다 저장소에 정해진 검사(`.claude/harness/config.json`의 `check`)를 돌린 뒤 부른다. 검사는 커밋한 뒤 `node .claude/harness/scripts/record.mjs checks`로 돌린다. PR 생성 검사는 검사를 돌리지 않고 이 기록이 head와 같은 트리인지 확인하므로, 기록 뒤에 커밋하면 다시 돌린다.
 
+## LLM 점수를 재기 전
+
+평가셋으로 LLM의 점수를 재기 전에, 평가와 PR 전 검토를 먼저 받을지 사용자에게 제안하고 답을 받는다. 잰 뒤에 지적을 반영해 코드를 고치면 그 점수가 지금 코드의 것이 아니게 된다. 작업이 더 이어지면 검토 없이 잴 수도 있으므로 메인이 정하지 않는다.
+
 ## 테스트 표시
 
 Claude가 `src/`, `sql/`, `ontology/`를 바꾼 커밋의 메시지에는 `테스트:` 줄을 적는다. 정본을 해석해 기대값을 정한 테스트가 있으면 `테스트: test_a, test_b`처럼 이름을, 없으면 `테스트: 없음(이유)`을 적는다. 어떤 테스트가 드는지와 쓰는 방법은 `tests/CLAUDE.md`가 정한다. 폴더 `CLAUDE.md`만 바꾼 커밋과 사용자가 바꾼 것을 대신 커밋할 때는 적지 않는다. `eval/`은 정답을 만들고 확인하는 절차가 `eval/CLAUDE.md`에 따로 있어 넣지 않는다. 줄이 없거나 적은 테스트가 없으면 `.claude/hooks/test_marks.py`가 다음 커밋, 평가와 검토 호출, 답을 마치는 것을 막는다.
