@@ -639,8 +639,34 @@ class Minus(Measure):
     absolute: bool = False
 
 
+class _EntityValue(_Model):
+    """개체마다 하나인 차원값. `per`는 개체의 개념이고 `of`는 그 값이다."""
+
+    per: str
+    of: DimensionRef
+
+    @model_validator(mode="after")
+    def _check_value(self) -> Self:
+        if self.of.bins is not None or self.of.grain is not None:
+            raise ValueError("집계할 값에는 bins와 grain을 쓰지 않는다")
+        return self
+
+
+class ValueCount(_EntityValue):
+    """`divide`로 나눌 차원값의 가짓수. 뜻과 적는 방법은 `ValueAggregate`의 `count_distinct`와 같다."""
+
+    aggregate: Literal["count_distinct"]
+
+    @property
+    def ref(self) -> str:
+        return f"{self.of.id or '경과 기간'}의 가짓수"
+
+
 class Divide(Measure):
     """같은 결과 행에서 다른 지표로 나눈다. 나눌 값이 0이거나 한쪽 값이 비면 결과도 비운다.
+
+    차원값의 가짓수로 나누려면 `metric`에 `ValueCount`를 적는다. 도시 한 곳당 고객 수는 지표가 customer_count이고
+    `metric`이 aggregate count_distinct, of customer_city, per order다.
 
     `filters`, `split_by`, `each`는 `Minus`처럼 나눌 지표에만 걸린다(그날 판매 수를 앞 기간의
     하루 평균으로 나눔). 두 지표의 `filters`와 `split_by`가
@@ -657,7 +683,7 @@ class Divide(Measure):
     """
 
     type: Literal["divide"]
-    metric: str
+    metric: str | ValueCount
 
 
 def _picks_period(condition: DimensionFilter, row_grain: Grain | None) -> bool:
@@ -725,11 +751,13 @@ class MetricRef(Measure):
         return self.name or self.id
 
 
-class ValueAggregate(Measure):
+class ValueAggregate(Measure, _EntityValue):
     """개체마다 하나인 차원값을 집계한 결과의 지표 열.
 
     승인부터 인계까지 걸린 일수의 평균은 per order, of는 approved_date부터 carrier_date까지의 `elapsed`다.
-    `of`에는 수치 차원이나 `elapsed`를 `bins`와 `grain` 없이 적는다. `per`는 값을 한 번씩 셀 개체이고, 그 개체
+    `count_distinct`는 서로 다른 값의 가짓수다. 주문한 고객이 사는 도시의 수는 of customer_city, per order다. 고객,
+    상품처럼 개체를 세는 것은 온톨로지의 개수 지표를 쓴다. `of`에는 `bins`와 `grain` 없이, `count_distinct`면 범주
+    차원을, 나머지는 수치 차원이나 `elapsed`를 적는다. `per`는 값을 한 번씩 셀 개체이고, 그 개체
     하나에 값이 하나로 정해져야 한다. 같은 값도 `per`에 따라 평균이 다르다. 고객의 마지막 구매 후 경과일은 per
     customer면 고객 평균이고 per order면 주문이 많은 고객을 그만큼 더 센 평균이다. `orders`는 `per` 하나가
     주문 하나에 속할 때(상품 항목, 결제, 리뷰 등)만 `all`로 둔다.
@@ -738,16 +766,12 @@ class ValueAggregate(Measure):
     있으면 그 지표를 쓰고, 개체마다 지표를 집계한 값으로 나누거나 거르려면 `EntityDimension`이나 `MetricFilter`를 쓴다.
     """
 
-    aggregate: Literal["avg", "median", "min", "max"]
-    per: str
-    of: DimensionRef
+    aggregate: Literal["avg", "median", "min", "max", "count_distinct"]
     calc: list[Calc] = []
     name: str
 
     @model_validator(mode="after")
     def _check(self) -> Self:
-        if self.of.bins is not None or self.of.grain is not None:
-            raise ValueError("집계할 값에는 bins와 grain을 쓰지 않는다")
         if self.params:
             raise ValueError("차원값의 집계는 파라미터를 받지 않는다")
         return self
@@ -755,6 +779,10 @@ class ValueAggregate(Measure):
     @property
     def ref(self) -> str:
         return self.name
+
+
+def _name_of(metric: str | ValueCount) -> str:
+    return metric if isinstance(metric, str) else metric.ref
 
 
 def _metric_kind(value: object) -> str:
@@ -852,7 +880,7 @@ class MetricUse:
     """지표나 차원값의 집계를 한 번 집계하는 자리와, 그 집계에 걸리는 것."""
 
     name: str
-    metric: str | ValueAggregate
+    metric: str | ValueAggregate | ValueCount
     params: Params
     orders: OrderScope
     dimensions: list[Dimension]
@@ -960,9 +988,9 @@ class IR(_Model):
             yield self.measure_use(metric.ref, metric if isinstance(metric, ValueAggregate) else metric.id, metric)
             for calc in metric.calc:
                 if isinstance(calc, Minus) and isinstance(first := metric.calc[0], Divide):
-                    yield self.measure_use(first.metric, first.metric, divisor_of(calc, first))
+                    yield self.measure_use(_name_of(first.metric), first.metric, divisor_of(calc, first))
         for operand in self.operands():
-            yield self.measure_use(operand.metric, operand.metric, operand)
+            yield self.measure_use(_name_of(operand.metric), operand.metric, operand)
         for having in self.having:
             if isinstance(having, Having):
                 yield MetricUse(
@@ -977,7 +1005,7 @@ class IR(_Model):
             for part in parts:
                 yield MetricUse(part.metric, part.metric, part.params, entity.orders, [], entity.filters, entity.per)
 
-    def measure_use(self, name: str, metric: str | ValueAggregate, measure: Measure) -> MetricUse:
+    def measure_use(self, name: str, metric: str | ValueAggregate | ValueCount, measure: Measure) -> MetricUse:
         dimensions = measure.split(self.dimensions)
         if measure.each is not None:
             dimensions.append(DimensionRef(id=measure.each.id, grain=measure.each.grain))

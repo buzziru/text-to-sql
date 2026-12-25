@@ -21,6 +21,7 @@ from text_to_sql.ir import (
     SegmentFilter,
     TimeRangeFilter,
     ValueAggregate,
+    ValueCount,
     per_concepts,
 )
 from text_to_sql.ontology import DELIVERED_RULE, Ontology, RuleRef, Step
@@ -175,9 +176,16 @@ def releases_orders(metric: str, ontology: Ontology) -> bool:
     )
 
 
-def _aggregate(metric: str | ValueAggregate, ontology: Ontology) -> _Aggregate:
+def value_dimensions(metric: ValueAggregate | ValueCount, ontology: Ontology) -> list[DimensionRef]:
+    """집계할 차원값. 가짓수를 셀 때는 늘 함께 나누는 차원(`group_with`)까지 한 값으로 본다."""
+    if metric.aggregate != "count_distinct" or metric.of.id is None:
+        return [metric.of]
+    return [metric.of, *(DimensionRef(id=id_) for id_ in ontology.dimensions[metric.of.id].group_with)]
+
+
+def _aggregate(metric: str | ValueAggregate | ValueCount, ontology: Ontology) -> _Aggregate:
     """개체가 주문 하나에 속하면 차원값의 집계도 배송 완료 주문만 세는 것이 기본이다."""
-    if isinstance(metric, ValueAggregate):
+    if not isinstance(metric, str):
         return _Aggregate(
             name=metric.ref,
             aggregation=Aggregation(metric.aggregate.upper()),
@@ -196,7 +204,7 @@ def _aggregate(metric: str | ValueAggregate, ontology: Ontology) -> _Aggregate:
 
 
 def plan_joins(
-    metric: str | ValueAggregate,
+    metric: str | ValueAggregate | ValueCount,
     dimensions: Iterable[Dimension],
     filters: Iterable[Filter],
     ontology: Ontology,
@@ -230,9 +238,10 @@ def plan_joins(
         for node in nodes:
             outer.reach(node)
 
-    if isinstance(metric, ValueAggregate):
-        for node in dimension_nodes(metric.of, ontology):
-            outer.reach(node)
+    if not isinstance(metric, str):
+        for ref in value_dimensions(metric, ontology):
+            for node in dimension_nodes(ref, ontology):
+                outer.reach(node)
 
     values = params or {}
     defaults = [

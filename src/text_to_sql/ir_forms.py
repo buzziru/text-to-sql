@@ -19,7 +19,6 @@ from text_to_sql.ir import (
     SegmentFilter,
     Share,
     TimeRangeFilter,
-    ValueAggregate,
     per_concepts,
 )
 
@@ -40,7 +39,7 @@ def ir_forms(ir: IR) -> set[str]:
     refs = dimensions + [f.dimension for f in filters if isinstance(f, DimensionFilter)]
     measures = [*ir.metrics, *ir.operands()]
     forms = set()
-    if any(isinstance(metric, ValueAggregate) for metric in ir.metrics):
+    if any(not isinstance(use.metric, str) for use in ir.metric_uses()):
         forms.add("차원값의 집계")
     counted = [*measures, *ir.having, *ir.dimensions, *filters]
     if any(isinstance(scope, Counted) and scope.orders == "all" for scope in counted):

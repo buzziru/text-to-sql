@@ -506,6 +506,13 @@ class Ontology:
         source = self.dimensions[dimension].source
         return self.rules[source.rule].scope.concept if isinstance(source, RuleRef) else source.concept
 
+    def identifies_entity(self, dimension: str) -> bool:
+        """차원이 개념의 식별자라 값 하나가 개체 하나인지 본다."""
+        source = self.dimensions[dimension].source
+        if isinstance(source, RuleRef):
+            return False
+        return self.concepts[source.concept].identity.attribute == (source.attribute,)
+
 
 @dataclass(frozen=True)
 class _Section:

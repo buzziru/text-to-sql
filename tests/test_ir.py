@@ -724,7 +724,7 @@ INVALID = {
     "지표 id와 aggregate를 함께 쓴다": Invalid(
         ".id\n  Extra inputs are not permitted", {"metrics": [AVERAGE_DAYS | {"id": "order_count"}]}),
     "차원값의 합계": Invalid(
-        ".aggregate\n  Input should be 'avg', 'median', 'min' or 'max'",
+        ".aggregate\n  Input should be 'avg', 'median', 'min', 'max' or 'count_distinct'",
         {"metrics": [AVERAGE_DAYS | {"aggregate": "sum"}]}),
 }
 

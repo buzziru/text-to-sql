@@ -26,6 +26,7 @@ from text_to_sql.ir import (
     SegmentFilter,
     TimeRangeFilter,
     ValueAggregate,
+    ValueCount,
     compared_time,
     per_concepts,
 )
@@ -47,6 +48,7 @@ from text_to_sql.ontology import (
     DELIVERED,
     ORDER_STATUS,
     BaseMetric,
+    CategoryDimension,
     NumberDimension,
     Ontology,
     TimeDimension,
@@ -116,6 +118,13 @@ def referenced_ids(ir: IR) -> set[Reference]:
             for inner in item.filters:
                 condition(inner)
 
+    def source(metric: str | ValueAggregate | ValueCount) -> None:
+        if isinstance(metric, str):
+            refs.add(("metric", metric))
+        else:
+            refs.add(("concept", metric.per))
+            dimension(metric.of)
+
     def measure(item: Measure) -> None:
         for ref in item.split(ir.dimensions):
             dimension(ref)
@@ -125,17 +134,13 @@ def referenced_ids(ir: IR) -> set[Reference]:
             refs.update({("dimension", item.each.id), ("time_grain", f"{item.each.id}/{item.each.grain}")})
 
     for metric in ir.metrics:
-        if isinstance(metric, ValueAggregate):
-            refs.add(("concept", metric.per))
-            dimension(metric.of)
-        else:
-            refs.add(("metric", metric.id))
+        source(metric if isinstance(metric, ValueAggregate) else metric.id)
         measure(metric)
         for calc in metric.calc:
             if isinstance(calc, Change):
                 refs.add(("dimension", calc.time_dimension))
             elif isinstance(calc, (Minus, Divide)):
-                refs.add(("metric", calc.metric))
+                source(calc.metric)
                 measure(calc)
     for ref in ir.dimensions:
         dimension(ref)
@@ -187,7 +192,7 @@ def _dimension_problems(ir: IR, ontology: Ontology) -> Iterator[str]:
     refs = [
         *ir.dimensions,
         *(ref for use in ir.metric_uses() for ref in use.dimensions),
-        *(metric.of for metric in ir.metrics if isinstance(metric, ValueAggregate)),
+        *(use.metric.of for use in ir.metric_uses() if not isinstance(use.metric, str)),
         *(ref for ref, _, _ in conditions),
     ]
     times = [
@@ -268,10 +273,10 @@ def ir_order_problems(ir: IR, ontology: Ontology) -> Iterator[str]:
     """
     for use in ir.metric_uses():
         if use.orders == "all":
-            if isinstance(use.metric, ValueAggregate):
-                releasable = in_one_order(use.metric.per, ontology)
-            else:
+            if isinstance(use.metric, str):
                 releasable = releases_orders(use.metric, ontology)
+            else:
+                releasable = in_one_order(use.metric.per, ontology)
             if not releasable:
                 yield f"{use.name}: 배송 완료 주문으로만 정의된 지표라 orders에 all을 쓰지 못한다"
         elif any(isinstance(ref, DimensionRef) and ref.id == ORDER_STATUS for ref in use.dimensions) or any(
@@ -300,11 +305,17 @@ def _join_problems(ir: IR, ontology: Ontology) -> Iterator[str]:
 
 
 def ir_value_problems(ir: IR, ontology: Ontology) -> Iterator[str]:
-    """집계할 차원값이 수치인지, `per`의 개체마다 하나로 정해지는지 본다."""
-    for metric in ir.metrics:
-        if not isinstance(metric, ValueAggregate):
+    """집계할 차원값이 수치인지, 셀 값이 범주인지, `per`의 개체마다 하나로 정해지는지 본다."""
+    for use in ir.metric_uses():
+        metric = use.metric
+        if isinstance(metric, str):
             continue
-        if metric.of.id is not None:
+        if metric.aggregate == "count_distinct":
+            if metric.of.id is None or not isinstance(ontology.dimensions[metric.of.id], CategoryDimension):
+                yield f"{metric.ref}: 범주 차원이 아니라 가짓수를 세지 못한다"
+            elif ontology.identifies_entity(metric.of.id):
+                yield f"{metric.ref}: {metric.of.id}은 개체라 가짓수로 세지 않는다. 온톨로지의 개수 지표를 쓴다"
+        elif metric.of.id is not None:
             dimension = ontology.dimensions[metric.of.id]
             if not isinstance(dimension, NumberDimension) or not dimension.aggregatable:
                 yield f"{metric.ref}: {metric.of.id}은 크기를 더하거나 평균할 수 있는 값이 아니라 집계하지 못한다"

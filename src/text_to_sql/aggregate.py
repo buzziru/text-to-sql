@@ -23,7 +23,6 @@ from text_to_sql.ir import (
     SecondOfPair,
     SegmentFilter,
     TimeRangeFilter,
-    ValueAggregate,
     per_concepts,
 )
 from text_to_sql.joins import (
@@ -35,6 +34,7 @@ from text_to_sql.joins import (
     nearest_column,
     pair_joins,
     plan_joins,
+    value_dimensions,
 )
 from text_to_sql.ontology import AttributeRef, BaseMetric, CategoryDimension, MetricSource, Ontology, RatioMetric
 from text_to_sql.values import Aggregation, Grain, Op, Params, Scalar
@@ -66,9 +66,9 @@ def compare_value(value: exp.Expr, op: Op, operands: Sequence[Scalar]) -> exp.Ex
 
 
 def aggregation_of(use: MetricUse, ontology: Ontology) -> Aggregation:
-    if isinstance(use.metric, ValueAggregate):
-        return Aggregation(use.metric.aggregate.upper())
-    return ontology.base_metrics(use.metric)[0].aggregation
+    if isinstance(use.metric, str):
+        return ontology.base_metrics(use.metric)[0].aggregation
+    return Aggregation(use.metric.aggregate.upper())
 
 
 class _Scope:
@@ -166,10 +166,13 @@ def aggregate(
         dimensions = [*ids, *dimensions]
     names = [column.alias for column in dimensions]
     aggregation = aggregation_of(use, ontology)
-    if isinstance(use.metric, ValueAggregate):
-        value = _value(use.metric.of, scope, ontology)
-    else:
+    if isinstance(use.metric, str):
         value = _source_value(ontology.base_metrics(use.metric)[0].source, plan.base, scope)
+    else:
+        value, *others = (_value(ref, scope, ontology) for ref in value_dimensions(use.metric, ontology))
+        if others:
+            together = exp.Tuple(expressions=[value, *others])
+            value = exp.Case(ifs=[exp.If(this=exp.not_(value.is_(exp.null())), true=together)])
     collect = _AGGREGATES[aggregation]
     entities = [_entity_values(ref, scope, ontology) for ref in use.dimensions if isinstance(ref, EntityDimension)]
     pairs = [
