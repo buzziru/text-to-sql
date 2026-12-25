@@ -290,6 +290,8 @@ IN_ROWS_OF_YEAR = [
 BY_DELIVERED = """, m AS (
     SELECT CAST(DATE_TRUNC('month', delivered_at) AS DATE) AS k, COUNT(*) AS n FROM d GROUP BY 1)"""
 IN_HALF_BEFORE = "purchased_at >= '2017-01-01' AND purchased_at < '2017-07-01'"
+FREIGHT_PER_ITEM = {"aggregate": "avg", "of": {"id": "item_freight"}, "per": "order_item"}
+SAME_STATE = {"kind": "dimension", "dimension": {"id": "same_state_shipping"}, "op": "=", "value": True}
 CALC_CASES = [
     Case(
         "moving_average_needs_every_month",
@@ -441,6 +443,26 @@ CALC_CASES = [
         BY_STATE + f""", s AS (SELECT seller_state AS k, SUM(price) AS p FROM i WHERE {IN_HALF} GROUP BY 1)
         SELECT COALESCE(m.k, s.k), {{}}(COALESCE(m.p, 0) - COALESCE(s.p, 0)) FROM m FULL JOIN s ON m.k = s.k""",
         "ABS", "",
+    ),
+    Case(
+        "average_divided_by_the_average_of_other_rows",
+        {"metrics": [{**FREIGHT_PER_ITEM, "name": "times", "filters": [SAME_STATE], "calc": [
+            {"type": "divide", "metric": FREIGHT_PER_ITEM, "filters": [{**SAME_STATE, "value": False}]}
+        ]}], "dimensions": [STATE]},
+        """SELECT customer_state, AVG(freight_value) FILTER (customer_state = seller_state)
+        / AVG(freight_value) FILTER ({}) FROM i GROUP BY 1""",
+        "customer_state <> seller_state", "TRUE",
+    ),
+    Case(
+        "amount_divided_by_the_median_and_the_largest",
+        {"metrics": [
+            {"id": "freight_amount", "name": aggregate, "calc": [
+                {"type": "divide", "metric": {**FREIGHT_PER_ITEM, "aggregate": aggregate}}
+            ]} for aggregate in ("median", "max")
+        ], "dimensions": [STATE]},
+        """SELECT customer_state, SUM(freight_value) / {}(freight_value), SUM(freight_value) / MAX(freight_value)
+        FROM i GROUP BY 1""",
+        "MEDIAN", "AVG",
     ),
 ]
 

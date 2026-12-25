@@ -644,9 +644,15 @@ class Minus(Measure):
     absolute: bool = False
 
 
-class _EntityValue(_Model):
-    """개체마다 하나인 차원값. `per`는 개체의 개념이고 `of`는 그 값이다."""
+_VALUE_AGGREGATES = {
+    "avg": "평균", "median": "중앙값", "min": "최솟값", "max": "최댓값", "count_distinct": "가짓수",
+}
 
+
+class _EntityValue(_Model):
+    """개체마다 하나인 차원값의 집계. `per`는 개체의 개념이고 `of`는 그 값이다."""
+
+    aggregate: Literal["avg", "median", "min", "max", "count_distinct"]
     per: str
     of: DimensionRef
 
@@ -657,21 +663,19 @@ class _EntityValue(_Model):
         return self
 
 
-class ValueCount(_EntityValue):
-    """`divide`로 나눌 차원값의 가짓수. 뜻과 적는 방법은 `ValueAggregate`의 `count_distinct`와 같다."""
-
-    aggregate: Literal["count_distinct"]
+class ValueDivisor(_EntityValue):
+    """`divide`로 나눌 차원값의 집계. 뜻과 적는 방법은 `ValueAggregate`와 같다."""
 
     @property
     def ref(self) -> str:
-        return f"{self.of.id or '경과 기간'}의 가짓수"
+        return f"{self.of.id or '경과 기간'}의 {_VALUE_AGGREGATES[self.aggregate]}"
 
 
 class Divide(Measure):
     """같은 결과 행에서 다른 지표로 나눈다. 나눌 값이 0이거나 한쪽 값이 비면 결과도 비운다.
 
-    차원값의 가짓수로 나누려면 `metric`에 `ValueCount`를 적는다. 도시 한 곳당 고객 수는 지표가 customer_count이고
-    `metric`이 aggregate count_distinct, of customer_city, per order다.
+    차원값의 가짓수, 평균, 중앙값, 최솟값, 최댓값으로 나누려면 `metric`에 `ValueDivisor`를 적는다. 도시 한 곳당
+    고객 수는 지표가 customer_count이고 `metric`이 aggregate count_distinct, of customer_city, per order다.
 
     `filters`, `split_by`, `each`는 `Minus`처럼 나눌 지표에만 걸린다(그날 판매 수를 앞 기간의
     하루 평균으로 나눔). 두 지표의 `filters`와 `split_by`가
@@ -688,7 +692,7 @@ class Divide(Measure):
     """
 
     type: Literal["divide"]
-    metric: str | ValueCount
+    metric: str | ValueDivisor
 
 
 def _picks_period(condition: DimensionFilter, row_grain: Grain | None) -> bool:
@@ -775,7 +779,6 @@ class ValueAggregate(Measure, _EntityValue):
     있으면 그 지표를 쓰고, 개체마다 지표를 집계한 값으로 나누거나 거르려면 `EntityDimension`이나 `MetricFilter`를 쓴다.
     """
 
-    aggregate: Literal["avg", "median", "min", "max", "count_distinct"]
     calc: list[Calc] = []
     name: str
 
@@ -790,7 +793,7 @@ class ValueAggregate(Measure, _EntityValue):
         return self.name
 
 
-type Aggregated = str | ValueAggregate | ValueCount
+type Aggregated = str | ValueAggregate | ValueDivisor
 
 
 def _source_of(metric: Aggregated) -> str | tuple[str, str, DimensionRef]:
@@ -798,7 +801,7 @@ def _source_of(metric: Aggregated) -> str | tuple[str, str, DimensionRef]:
     return metric if isinstance(metric, str) else (metric.aggregate, metric.per, metric.of)
 
 
-def _name_of(metric: str | ValueCount) -> str:
+def _name_of(metric: str | ValueDivisor) -> str:
     return metric if isinstance(metric, str) else metric.ref
 
 

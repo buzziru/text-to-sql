@@ -22,7 +22,7 @@ from text_to_sql.ir import (
     SegmentFilter,
     TimeRangeFilter,
     ValueAggregate,
-    ValueCount,
+    ValueDivisor,
     per_concepts,
 )
 from text_to_sql.joins import (
@@ -206,8 +206,8 @@ def aggregate(
     return query.group_by(*(exp.Literal.number(i + 1) for i in range(len(names))))
 
 
-def without_value(value: ValueAggregate | ValueCount, use: MetricUse, ontology: Ontology) -> exp.Select:
-    """`use`의 결과 행에 드는 `value.per` 개체 가운데 `value.of`가 빈 것의 수를 한 행으로 낸다.
+def without_value(value: ValueAggregate | ValueDivisor, use: MetricUse, ontology: Ontology) -> exp.Select:
+    """`use`의 조건에 맞는 `value.per` 개체 가운데 `value.of`가 빈 것의 수를 한 행으로 낸다.
 
     여러 결과 행에 드는 개체도 한 번만 센다.
     """
