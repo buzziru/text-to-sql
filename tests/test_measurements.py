@@ -3,8 +3,9 @@ from pathlib import Path
 
 import duckdb
 import pytest
-from evaluate import grade_or_error, kept_rows, summary, unused
+from evaluate import grade_or_error, kept_rows, right_at_first, summary, unused
 
+from text_to_sql.ask import Attempt, Reply
 from text_to_sql.baseline import SqlAnswer
 from text_to_sql.evaluate import load_questions
 from text_to_sql.ontology import load_ontology
@@ -68,3 +69,12 @@ def test_an_earlier_record_is_not_overwritten(tmp_path: Path) -> None:
     (tmp_path / "old.jsonl").touch()
     with pytest.raises(SystemExit, match="이미 쟀다"):
         unused(tmp_path / "old.jsonl")
+
+
+def test_first_response_counts_even_when_it_was_looked_at_again() -> None:
+    second = Attempt("", "second", [])
+    looked_again = Reply([Attempt("", "first", [], ["되짚을 점"]), second])
+    assert right_at_first(looked_again, lambda response: response == "first")
+    assert not right_at_first(looked_again, lambda response: response == "second")
+    assert not right_at_first(Reply([Attempt("", "first", ["걸린 것"]), second]), lambda _: True)
+    assert not right_at_first(Reply[str]([]), lambda _: True)

@@ -4,7 +4,7 @@ import pytest
 from pydantic import TypeAdapter
 
 from text_to_sql.ask import ask
-from text_to_sql.llm import InvalidResponse, Message, parse
+from text_to_sql.llm import InvalidResponse, Message, StoppedEarly, parse
 from text_to_sql.ontology import load_ontology
 from text_to_sql.response import Answer
 
@@ -84,3 +84,19 @@ def test_dimension_can_be_written_as_an_id_or_an_object() -> None:
     ids, objects = (ask("취소", "지시", Scripted(template % pair), ONTOLOGY) for pair in pairs)
     assert ids.response == objects.response
     assert isinstance(ids.response, Answer)
+
+
+class StopsAfterFirst(Scripted):
+    def generate_response[T](self, messages: Sequence[Message], response_schema: TypeAdapter[T]) -> T:
+        if self.received:
+            raise StoppedEarly("length")
+        return super().generate_response(messages, response_schema)
+
+
+def test_first_answer_is_kept_when_only_the_second_look_stops_early() -> None:
+    ir = '{"metrics": [{"id": "seller_count"}], "dimensions": [{"id": "customer_state"}]}'
+    doubted = f'{{"kind": "answer", "ir": {ir}}}'
+    reply = ask("주별 판매자 수는?", "지시", StopsAfterFirst(doubted), ONTOLOGY)
+    assert isinstance(reply.response, Answer)
+    with pytest.raises(StoppedEarly):
+        ask("주문 수는?", "지시", StopsAfterFirst(UNKNOWN_ID), ONTOLOGY)

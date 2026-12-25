@@ -10,22 +10,23 @@ import json
 import subprocess
 import time
 from collections import defaultdict
-from collections.abc import Collection
+from collections.abc import Callable, Collection
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict
 from pathlib import Path
+from typing import Any
 
 import duckdb
 
 from text_to_sql.ask import Reply, ask, ask_checked
-from text_to_sql.baseline import SQL_RESPONSE, SqlAnswer, run_select, sql_check, table_definitions
+from text_to_sql.baseline import SQL_RESPONSE, SqlAnswer, SqlResponse, run_select, sql_check, table_definitions
 from text_to_sql.catalog import dimension_values, schema_prompt, sql_prompt, system_prompt
 from text_to_sql.config import DB_PATH
 from text_to_sql.evaluate import Grade, Question, Run, confidence, grade, load_questions
 from text_to_sql.ir_forms import ir_forms
 from text_to_sql.llm import PRICES, Effort, StoppedEarly, connect
 from text_to_sql.ontology import Ontology, load_ontology
-from text_to_sql.response import Answer, Clarification, Rejection
+from text_to_sql.response import Answer, Clarification, Rejection, Response
 
 EVAL = Path(__file__).resolve().parent.parent / "eval"
 METHODS = {"ir": "IR 방식", "schema": "기준선(스키마만)", "sql": "정의까지 준 SQL"}
@@ -76,7 +77,11 @@ def main(
             stopped = None
         seconds = time.monotonic() - started
         response = reply.response if reply.attempts else None
-        graded, failed = grade_or_error(question, response, lambda sql: run_select(cursor, sql), ontology)
+
+        def grade_response(response: Response | SqlResponse | None) -> tuple[Grade, str | None]:
+            return grade_or_error(question, response, lambda sql: run_select(cursor, sql), ontology)
+
+        graded, failed = grade_response(response)
         return {
             "id": question.id,
             "method": method,
@@ -87,7 +92,7 @@ def main(
             "expected": question.kind,
             "got": response.kind if response else None,
             "right": graded.result,
-            "right_at_first": graded.result and len(reply.attempts) == 1,
+            "right_at_first": right_at_first(reply, lambda response: grade_response(response)[0].result),
             "ir_right": graded.ir,
             "attempts": [
                 {"text": attempt.text, "problems": attempt.problems, "doubts": attempt.doubts}
@@ -119,13 +124,21 @@ def main(
 def committed() -> str:
     """지금 커밋. 점수를 낸 코드를 되찾을 수 있게, 커밋하지 않은 변경이 있으면 멈춘다."""
     changed = subprocess.run(
-        ["git", "status", "--porcelain", "src", "sql", "ontology", "scripts", "eval/dev.jsonl", "eval/test.jsonl"],
+        ["git", "status", "--porcelain", "src", "sql", "ontology", "scripts", *sorted(map(str, EVAL.glob("*.jsonl")))],
         capture_output=True, text=True, check=True,
     ).stdout  # fmt: skip
     if changed:
         raise SystemExit(f"커밋하지 않은 변경이 있다.\n{changed}")
     head = subprocess.run(["git", "rev-parse", "--short", "HEAD"], capture_output=True, text=True, check=True)
     return head.stdout.strip()
+
+
+def right_at_first(reply: Reply[Any], is_right: Callable[[Any], bool]) -> bool:
+    """다시 받지 않고 첫 응답을 썼어도 맞았는지. 되짚느라 다시 받은 응답도 첫 응답으로 채점한다."""
+    if not reply.attempts:
+        return False
+    first = reply.attempts[0]
+    return first.response is not None and not first.problems and is_right(first.response)
 
 
 def unused(path: Path) -> Path:

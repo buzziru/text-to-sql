@@ -6,7 +6,7 @@ from dataclasses import dataclass, field, replace
 from pydantic import TypeAdapter
 
 from text_to_sql.confirm import points_to_confirm
-from text_to_sql.llm import LLM, InvalidResponse, Message
+from text_to_sql.llm import LLM, InvalidResponse, Message, StoppedEarly
 from text_to_sql.ontology import Ontology
 from text_to_sql.response import Response, response_problems
 
@@ -59,7 +59,7 @@ def ask_checked[T](
 ) -> Reply[T]:
     """`check`의 문제나 `confirm`의 되짚을 점이 있으면 알려 주고 한 번만 다시 받는다.
 
-    되짚을 점은 처음 응답에서만 본다.
+    되짚을 점은 처음 응답에서만 본다. 검증을 통과한 응답을 되짚다가 응답이 끊기면 처음 응답을 쓴다.
     """
     messages = [Message("system", system), Message("user", question)]
     first = _attempt(messages, llm, schema, check)
@@ -75,7 +75,12 @@ def ask_checked[T](
     )
     first = replace(first, doubts=doubts)
     turns = [Message("assistant", first.text)] if first.text else []
-    return Reply([first, _attempt([*messages, *turns, Message("user", again)], llm, schema, check)])
+    try:
+        return Reply([first, _attempt([*messages, *turns, Message("user", again)], llm, schema, check)])
+    except StoppedEarly:
+        if first.problems:
+            raise
+        return Reply([first])
 
 
 def _attempt[T](

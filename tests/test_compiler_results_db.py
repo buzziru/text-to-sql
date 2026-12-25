@@ -707,6 +707,15 @@ HIDDEN_CASES = [
         "top", "m",
     ),
     Case(
+        "hidden_average_can_pick_the_rows_a_total_adds",
+        {"metrics": [{"id": "average_review_score", "hidden": True}, {"id": "order_count"}], "dimensions": [STATE],
+         "totals": "shown", "order_by": [{"by": "average_review_score", "direction": "desc"}], "limit": {"n": 5}},
+        """, s AS (SELECT customer_state, COUNT(*) AS n, AVG(review_score) AS score FROM d GROUP BY 1),
+        top AS (FROM s ORDER BY score DESC, customer_state LIMIT 5)
+        SELECT customer_state, n FROM top UNION ALL SELECT '합계', (SELECT SUM(n) FROM {})""",
+        "top", "s",
+    ),
+    Case(
         "hidden_change_picks_rows_without_being_shown",
         {"metrics": [{"id": "order_count"}, {"id": "order_count", "name": "growth", "hidden": True, "calc": [
             {**CHANGE_BY_MONTH, "output": "difference"}]}],
@@ -1320,9 +1329,9 @@ def test_rows_keep_the_order_of_a_hidden_metric(con: duckdb.DuckDBPyConnection) 
         "metrics": [{"id": "order_count"}, {"id": "customer_count"}], "dimensions": [MONTH], "filters": [YEAR],
         "order_by": [{"by": "order_count", "direction": "desc"}], "limit": {"n": 3},
     }
-    shown = compiled(ir)
     hidden = compiled({**ir, "metrics": [{"id": "order_count", "hidden": True}, {"id": "customer_count"}]})
     assert hidden.columns == ["purchase_date", "customer_count"]
-    assert hidden.conditions == shown.conditions
-    rows = con.sql(shown.sql()).fetchall()
-    assert con.sql(hidden.sql()).fetchall() == [(month, customers) for month, _, customers in rows]
+    assert hidden.conditions == compiled(ir).conditions
+    expected = con.sql(FACTS + f"""SELECT mon, COUNT(DISTINCT customer_unique_id) FROM d WHERE {IN_YEAR}
+        GROUP BY 1 ORDER BY COUNT(*) DESC, mon LIMIT 3""").fetchall()
+    assert con.sql(hidden.sql()).fetchall() == expected

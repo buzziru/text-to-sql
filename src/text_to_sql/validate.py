@@ -407,7 +407,8 @@ def ir_calc_problems(ir: IR, ontology: Ontology) -> Iterator[str]:
                     yield f"{metric.ref}: {calc.along}은 순서가 있는 차원이 아니라 누적하지 못한다"
             if isinstance(calc, Change):
                 yield from _change_problems(metric, calc, ir, ontology)
-        if ir.totals == "shown" and not any(isinstance(calc, BLANK_IN_TOTALS) for calc in metric.calc):
+        blank = metric.hidden or any(isinstance(calc, BLANK_IN_TOTALS) for calc in metric.calc)
+        if ir.totals == "shown" and not blank:
             yield from _shown_total_problems(metric, ontology)
 
 

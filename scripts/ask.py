@@ -28,6 +28,8 @@ def main(question: str, model: str, effort: Effort) -> None:
             print("응답:", attempt.text)
             for problem in attempt.problems:
                 print("  걸린 것:", problem)
+            for doubt in attempt.doubts:
+                print("  되짚은 것:", doubt)
         if isinstance(reply.response, Answer):
             compiled = compile_ir(reply.response.ir, ontology)
             print("SQL:", compiled.sql())

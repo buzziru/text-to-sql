@@ -612,7 +612,10 @@ def _total(ir: IR, table: _Table, ontology: Ontology) -> exp.Select:
         whole = _Table(ir, ontology, is_total=True)
         query = whole.query({metric.ref: whole.metric(metric) for metric in ir.metrics}, [])
     else:
-        blank = {metric.ref for metric in ir.metrics if any(isinstance(calc, BLANK_IN_TOTALS) for calc in metric.calc)}
+        blank = {
+            metric.ref for metric in ir.metrics
+            if metric.hidden or any(isinstance(calc, BLANK_IN_TOTALS) for calc in metric.calc)
+        }
         query = exp.select(*(
             (exp.null() if metric.ref in blank else exp.Sum(this=_output(metric.ref))).as_(metric.ref, quoted=True)
             for metric in ir.metrics
