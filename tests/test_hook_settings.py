@@ -70,6 +70,7 @@ LAUNCHES = [
     Launch("Stop", "test_marks", {"stop_hook_active": False}, True),
     Launch("Stop", "records", {"stop_hook_active": False}, True),
     Launch("PreToolUse", "pr_path", shell("gh api repos/o/r/pulls -f title=x"), True),
+    Launch("PreToolUse", "pr_path", shell("gh api graphql -f query='mutation { createPullRequest }'"), True),
     Launch("PreToolUse", "pr_path", {"tool_name": "mcp__github__create_pull_request"}, True),
     Launch("PreToolUse", "shell_guard", shell("git status"), False),
     Launch("PreToolUse", "test_run_guard", shell("uv run pytest -q"), True),

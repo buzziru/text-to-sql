@@ -7,7 +7,7 @@ from typing import Any
 
 API = re.compile(r"""\bgh\s+api\b(?:"[^"]*"|'[^']*'|[^\n|;&"'])*""")
 PULLS = re.compile(r"/pulls(?=[\"'\s]|$)")
-GRAPHQL = re.compile(r"\bgh\s+api\s+graphql\b.*\bcreatePullRequest\b", re.DOTALL)
+GRAPHQL = re.compile(r"\bgh\s+api\b.*\bgraphql\b.*\bcreatePullRequest\b", re.DOTALL)
 WRITES = re.compile(r"(?:-X|--method)[\s=]*[\"']?POST|\s-[fF]\b|\s--(?:raw-)?field\b|\s--input\b", re.IGNORECASE)
 READS = re.compile(r"(?:-X|--method)[\s=]*[\"']?GET", re.IGNORECASE)
 
