@@ -2,30 +2,33 @@
 
 from datetime import date, timedelta
 
+from text_to_sql.copies import gold_copies
 from text_to_sql.ir import (
     IR,
     Aggregated,
     Change,
+    Dimension,
     DimensionFilter,
     DimensionHaving,
     DimensionRef,
+    EntityDimension,
     Filter,
+    MetricFilter,
     MetricUse,
     OrderScope,
     PairDimension,
     PeriodUnit,
     RunningTotal,
+    SegmentFilter,
     Share,
     TimeRangeFilter,
     ValueAggregate,
 )
 from text_to_sql.joins import JoinPlan, dimension_nodes, in_one_order, plan_joins, value_dimensions
-from text_to_sql.ontology import AS_OF_DATE, Metric, Ontology, RatioMetric, TimeDimension
+from text_to_sql.ontology import AS_OF_DATE, Metric, Ontology, RatioMetric, RuleRef, TimeDimension
 from text_to_sql.periods import Period, common, is_in, moved_back, periods_of, time_bounds, week_start
-from text_to_sql.validate import referenced_ids
+from text_to_sql.validate import looks_beyond_delivered, picks_status, referenced_ids
 from text_to_sql.values import Grain
-
-_SCOPE_NAMES: dict[OrderScope, str] = {"delivered": "배송 완료 주문", "all": "모든 상태의 주문"}
 
 
 def basis_of(ir: IR, ontology: Ontology) -> list[str]:
@@ -35,7 +38,7 @@ def basis_of(ir: IR, ontology: Ontology) -> list[str]:
     """
     found = {
         metric.ref: list(dict.fromkeys(
-            _SCOPE_NAMES[use.orders] for use in ir.column_uses(metric) if _reads_orders(use, ontology)
+            name for use in ir.column_uses(metric) for name in _scopes(use, ontology)
         ))
         for metric in ir.metrics
     }
@@ -45,20 +48,59 @@ def basis_of(ir: IR, ontology: Ontology) -> list[str]:
     return [f"{column}: {'과 '.join(names)}" for column, names in found.items() if names]
 
 
+def _scopes(use: MetricUse, ontology: Ontology) -> list[str]:
+    """집계하는 자리가 세는 주문. 개체를 고르거나 묶는 지표만 주문을 읽으면 그 지표의 것을 낸다."""
+    if _reads_orders(use, ontology):
+        return [_scope(use.orders, use.filters, ontology)]
+    entities = [item for item in (*use.dimensions, *use.filters) if isinstance(item, (EntityDimension, MetricFilter))]
+    return [_scope(item.orders, item.filters, ontology) for item in entities]
+
+
+def _scope(orders: OrderScope, filters: list[Filter], ontology: Ontology) -> str:
+    by_status = [item for item in filters if picks_status(item, ontology)]
+    if orders == "delivered" or not all(looks_beyond_delivered(item, ontology) for item in by_status):
+        return "배송 완료 주문"
+    return "조건으로 고른 상태의 주문" if by_status else "모든 상태의 주문"
+
+
 def _reads_orders(use: MetricUse, ontology: Ontology) -> bool:
+    """주문에 속한 것을 세거나, 주문을 거쳐 조인하거나, 주문으로 미리 계산한 값을 읽는지 본다."""
     if isinstance(use.metric, str):
         items = ontology.base_metrics(use.metric)
         starts_from_orders = any(item.default_filters for item in items)
         metrics: list[Aggregated] = [item.id for item in items]
+        refs: list[Dimension] = []
     else:
         starts_from_orders = in_one_order(use.metric.per, ontology)
         metrics = [use.metric]
-    if starts_from_orders:
+        refs = [*value_dimensions(use.metric, ontology)]
+    if starts_from_orders or any(isinstance(item, SegmentFilter) for item in use.filters):
+        return True
+    refs += [*use.dimensions, *(item.dimension for item in use.filters if isinstance(item, DimensionFilter))]
+    ids = [id_ for ref in refs if isinstance(ref, DimensionRef) for id_ in _dimension_ids(ref)]
+    ids += [item.dimension for item in use.filters if isinstance(item, TimeRangeFilter)]
+    if any(_is_computed(id_, ontology) for id_ in ids):
         return True
     plans = [
         plan_joins(metric, use.dimensions, use.filters, ontology, use.per, use.params, use.orders) for metric in metrics
     ]
     return any(isinstance(plan, JoinPlan) and bool(plan.joins or plan.exists_filters) for plan in plans)
+
+
+def _dimension_ids(ref: DimensionRef) -> list[str]:
+    if ref.elapsed is not None:
+        return [ref.elapsed.start, ref.elapsed.end]
+    return [] if ref.id is None else [ref.id]
+
+
+def _is_computed(dimension: str, ontology: Ontology) -> bool:
+    """`sql/gold/`가 옮기지 않고 계산한 값인지 본다. gold가 계산한 값은 모두 주문에서 나온다."""
+    source = ontology.dimensions[dimension].source
+    if isinstance(source, RuleRef):
+        return True
+    column = ontology.concepts[source.concept].attribute(source.attribute).source
+    copied = {(table, name) for (table, _), name in gold_copies().items()}
+    return column.table.startswith("gold.") and (column.table, column.column) not in copied
 
 
 def notes_of(ir: IR, ontology: Ontology) -> list[str]:

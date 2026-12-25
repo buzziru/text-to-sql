@@ -939,6 +939,10 @@ def test_values_that_are_never_empty_are_not_reported() -> None:
 
 ALL_ORDERS = {"id": "order_count", "orders": "all"}
 DELIVERED_ORDERS = {"id": "order_count", "name": "delivered"}
+CANCELED = {"kind": "dimension", "dimension": {"id": "order_status"}, "op": "=", "value": "canceled"}
+DELIVERED = {**CANCELED, "value": "delivered"}
+IN_PROGRESS = {"kind": "segment", "rule": "in_progress"}
+SOLD_A_LOT = {"kind": "metric", "metric": "order_item_count", "per": "product", "op": ">=", "value": 100}
 
 
 class BasisCase(NamedTuple):
@@ -963,6 +967,18 @@ BASIS_CASES = {
     "catalog_beside_orders": BasisCase(
         [{"id": "product_count"}, {"id": "order_count"}], ["order_count: 배송 완료 주문"],
     ),
+    "chosen_status": BasisCase([{**ALL_ORDERS, "filters": [CANCELED]}], ["조건으로 고른 상태의 주문"]),
+    "chosen_rule": BasisCase([{**ALL_ORDERS, "filters": [IN_PROGRESS]}], ["조건으로 고른 상태의 주문"]),
+    "chosen_status_is_delivered": BasisCase([{**ALL_ORDERS, "filters": [DELIVERED]}], ["배송 완료 주문"]),
+    "share_of_a_status": BasisCase(
+        [{**ALL_ORDERS, "filters": [CANCELED], "calc": [{"type": "divide", "metric": "order_count", "orders": "all"}]}],
+        ["order_count: 조건으로 고른 상태의 주문과 모든 상태의 주문"],
+    ),
+    "value_computed_from_orders": BasisCase([
+        {"aggregate": "avg", "of": {"id": "purchase_date_count"}, "per": "customer", "name": "purchase_dates"},
+        {"aggregate": "avg", "of": {"id": "seller_longest_streak"}, "per": "seller", "name": "streak"},
+    ], ["배송 완료 주문"]),
+    "products_chosen_by_sales": BasisCase([{"id": "product_count", "filters": [SOLD_A_LOT]}], ["배송 완료 주문"]),
     "products_that_were_ordered": BasisCase([{"id": "product_count"}], ["배송 완료 주문"], [{"id": "customer_state"}]),
 }
 

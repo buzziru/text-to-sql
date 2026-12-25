@@ -313,7 +313,7 @@ def ir_order_problems(ir: IR, ontology: Ontology) -> Iterator[str]:
             if not releasable:
                 yield f"{use.name}: 배송 완료 주문으로만 정의된 지표라 orders에 all을 쓰지 못한다"
         elif any(isinstance(ref, DimensionRef) and ref.id == ORDER_STATUS for ref in _read_dimensions(use)) or any(
-            _looks_beyond_delivered(item, ontology) for item in use.filters
+            looks_beyond_delivered(item, ontology) for item in use.filters
         ):
             yield f"{use.name}: 배송 완료 주문만 세므로 다른 주문 상태를 보려면 orders를 all로 둔다"
 
@@ -370,14 +370,23 @@ def _read_dimensions(use: MetricUse) -> list[Dimension]:
     return use.dimensions if isinstance(use.metric, str) else [*use.dimensions, use.metric.of]
 
 
-def _looks_beyond_delivered(item: Filter, ontology: Ontology) -> bool:
+def picks_status(item: Filter, ontology: Ontology) -> bool:
+    """주문 상태를 고르는 조건인지 본다."""
     if isinstance(item, SegmentFilter):
-        if item.rule == VALID_ORDER.rule:
-            return item.negate
         return ORDER_STATUS in ontology.rules[item.rule].condition
-    if not isinstance(item, DimensionFilter) or item.dimension.id != ORDER_STATUS:
+    return isinstance(item, DimensionFilter) and item.dimension.id == ORDER_STATUS
+
+
+def looks_beyond_delivered(item: Filter, ontology: Ontology) -> bool:
+    """배송 완료가 아닌 주문도 고르는 상태 조건인지 본다."""
+    if not picks_status(item, ontology):
         return False
-    return not (item.op in (Op.EQ, Op.IN) and item.value in (DELIVERED, [DELIVERED]))
+    if isinstance(item, SegmentFilter):
+        return item.rule != VALID_ORDER.rule or item.negate
+    return not (
+        isinstance(item, DimensionFilter)
+        and item.op in (Op.EQ, Op.IN) and item.value in (DELIVERED, [DELIVERED])
+    )
 
 
 def ir_calc_problems(ir: IR, ontology: Ontology) -> Iterator[str]:
