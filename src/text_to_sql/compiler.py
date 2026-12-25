@@ -2,7 +2,7 @@
 
 from collections.abc import Collection
 from dataclasses import dataclass, field, replace
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time, timedelta
 
 from sqlglot import exp
 
@@ -43,6 +43,7 @@ from text_to_sql.ir import (
     MetricUse,
     Minus,
     MovingAverage,
+    PairDimension,
     PeriodUnit,
     ResultMetric,
     RunningTotal,
@@ -61,6 +62,8 @@ _KEYS = "keys"
 _PERIOD = "__period"
 _IS_TOTAL = "__is_total"
 _TOTAL = "합계"
+
+_Period = tuple[date, date]
 
 
 @dataclass(frozen=True)
@@ -383,6 +386,8 @@ def _overlap_notes(ir: IR, ontology: Ontology) -> list[str]:
         item = ontology.metrics[metric.id]
         if isinstance(item, RatioMetric) or not all(isinstance(calc, (Share, RunningTotal)) for calc in metric.calc):
             continue
+        if item.aggregation.counts_items and any(isinstance(ref, PairDimension) for ref in ir.dimensions):
+            names[_label(item)] = None
         nodes = [node for ref in metric.split(ir.dimensions) for node in dimension_nodes(ref, ontology)]
         if any(ontology.counts_again(item, node.concept) for node in nodes):
             names[_label(item)] = None
@@ -453,58 +458,122 @@ def _month_end_notes(ir: IR, ontology: Ontology) -> list[str]:
 def _cut_week_notes(ir: IR, ontology: Ontology) -> list[str]:
     """주마다의 값이나 최근 몇 주의 값에, 기간이나 데이터의 끝에서 잘린 주가 들 때의 안내.
 
-    배송 완료 주문의 데이터는 기준일 전날에 끝난 것으로 본다. 주를 나눈 시각의 기간 말고 다른 시간 조건이
-    있거나 시간 차원의 값으로 결과 행을 거르면, 마지막 주가 결과에 있는지 알 수 없어 데이터의 끝은 알리지 않는다.
+    배송 완료 주문의 데이터는 기준일 전날에 끝난 것으로 본다. 주로 나눈 시각의 기간으로 옮기지 못하는 시간 조건이
+    있으면 마지막 주가 결과에 있는지 알 수 없어 데이터의 끝은 알리지 않는다.
     """
     dimensions = {ref.ref: ref for ref in ir.dimensions}
-    rows_chosen = any(
-        isinstance(having, DimensionHaving)
-        and isinstance(ref := dimensions[having.dimension], DimensionRef)
-        and _is_time(ref, ontology)
-        for having in ir.having
-    )
+    chosen = [(dimensions[item.dimension], item) for item in ir.having if isinstance(item, DimensionHaving)]
+    row_conditions = [
+        (ref, _periods_of(ref, item.op, item.value))
+        for ref, item in chosen if isinstance(ref, DimensionRef) and _is_time(ref, ontology)
+    ]
+    as_of = ontology.reference_dates[AS_OF_DATE].value
     notes = []
     for use in ir.metric_uses():
-        periods = [_period_of(item, ontology) for item in use.filters if _limits_time(item, ontology)]
-        weekly = [ref.id for ref in use.dimensions if isinstance(ref, DimensionRef) and ref.grain is Grain.WEEK]
-        weekly += [
+        conditions = _time_conditions(use.filters, ontology)
+        by_week = [ref.id for ref in use.dimensions if isinstance(ref, DimensionRef) and ref.grain is Grain.WEEK]
+        last_weeks = [
             item.dimension for item in use.filters
             if isinstance(item, TimeRangeFilter) and item.last is not None and item.last.unit is PeriodUnit.WEEK
         ]
-        for time in dict.fromkeys(weekly):
-            bounds = [period[1:] for period in periods if period is not None and period[0] == time]
-            ends = [end for _, end in bounds if end is not None]
-            if use.orders == "delivered" and len(bounds) == len(periods) and not rows_chosen:
-                ends.append(ontology.reference_dates[AS_OF_DATE].value)
-            start = max((start for start, _ in bounds if start is not None), default=None)
-            end = min(ends, default=None)
-            if start is not None and end is not None and start >= end:
-                continue
-            if start is not None and start != week_start(start):
-                notes.append(f"{week_start(start)}에 시작하는 주는 {start}부터의 값이라 한 주가 다 차지 않았다.")
-            if end is not None and end != week_start(end):
-                last = end - timedelta(days=1)
-                notes.append(f"{week_start(last)}에 시작하는 주는 {last}까지의 값이라 한 주가 다 차지 않았다.")
+        for time_id in dict.fromkeys([*by_week, *last_weeks]):
+            periods = [(date.min, as_of if use.orders == "delivered" else date.max)]
+            weeks = days = [(date.min, date.max)]
+            may_miss_the_end = False
+            for id_, found in conditions:
+                if id_ == time_id and found is not None:
+                    periods = _common(periods, found)
+                else:
+                    may_miss_the_end = True
+            for ref, found in row_conditions:
+                if ref not in use.dimensions:
+                    continue
+                if ref.id != time_id or found is None:
+                    may_miss_the_end = True
+                elif ref.grain is Grain.WEEK:
+                    weeks = _common(weeks, found)
+                else:
+                    days = _common(days, found)
+            cuts: list[tuple[date, str]] = []
+            for start, end in periods:
+                if start != week_start(start):
+                    cuts.append((start, f"{start}부터"))
+                if end not in (date.max, week_start(end)) and not (may_miss_the_end and end == as_of):
+                    last = end - timedelta(days=1)
+                    cuts.append((last, f"{last}까지"))
+            notes += [
+                f"{week_start(day)}에 시작하는 주는 {part}의 값이라 한 주가 다 차지 않았다."
+                for day, part in cuts if _is_in(week_start(day), weeks) and _is_in(day, days)
+            ]
     return list(dict.fromkeys(notes))
 
 
-def _limits_time(condition: Filter, ontology: Ontology) -> bool:
-    return isinstance(condition, TimeRangeFilter) or (
-        isinstance(condition, DimensionFilter) and _is_time(condition.dimension, ontology)
-    )
+def _time_conditions(
+    filters: list[Filter], ontology: Ontology
+) -> list[tuple[str | None, list[_Period] | None]]:
+    """시간 조건마다 그 시간 차원과 고르는 기간들."""
+    found: list[tuple[str | None, list[_Period] | None]] = []
+    for item in filters:
+        if isinstance(item, TimeRangeFilter):
+            start, end = time_bounds(item, ontology)
+            found.append((item.dimension, [(start or date.min, end or date.max)]))
+        elif isinstance(item, DimensionFilter) and _is_time(item.dimension, ontology):
+            found.append((item.dimension.id, _periods_of(item.dimension, item.op, item.value)))
+    return found
 
 
-def _period_of(condition: Filter, ontology: Ontology) -> tuple[str, date | None, date | None] | None:
-    """조건이 고르는 이어진 기간의 시간 차원, 시작, 끝(끝은 포함하지 않는다). 기간 하나로 적지 못하면 `None`이다."""
-    if isinstance(condition, TimeRangeFilter):
-        return condition.dimension, *time_bounds(condition, ontology)
-    if not isinstance(condition, DimensionFilter) or condition.op is not Op.EQ:
+def _periods_of(
+    ref: DimensionRef, op: Op, value: Scalar | list[Scalar] | None
+) -> list[_Period] | None:
+    """조건이 고르는 기간들. 끝은 포함하지 않고, 맞닿은 기간은 하나로 잇는다. 기간으로 옮기지 못하면 `None`이다."""
+    if ref.id is None or ref.grain is None or ref.grain.is_extracted or value is None:
         return None
-    ref = condition.dimension
-    if ref.id is None or ref.grain is None or ref.grain.is_extracted:
-        return None
-    start = datetime.fromisoformat(str(condition.value)).date()
-    return ref.id, start, moved_back(start, -1, PeriodUnit(ref.grain.value))
+    periods = sorted(_period_at(str(item), ref.grain) for item in (value if isinstance(value, list) else [value]))
+    match op:
+        case Op.GTE:
+            return [(_from(str(value), ref.grain), date.max)]
+        case Op.LT:
+            return [(date.min, _from(str(value), ref.grain))]
+        case Op.GT:
+            return [(periods[0][1], date.max)]
+        case Op.LTE:
+            return [(date.min, periods[0][1])]
+        case Op.BETWEEN if isinstance(value, list):
+            return _common([(_from(str(value[0]), ref.grain), date.max)], [(date.min, periods[-1][1])])
+    joined = periods[:1]
+    for start, end in periods[1:]:
+        if start <= joined[-1][1]:
+            joined[-1] = (joined[-1][0], end)
+        else:
+            joined.append((start, end))
+    if op.is_negative:
+        edges = [date.min, *(edge for period in joined for edge in period), date.max]
+        return list(zip(edges[::2], edges[1::2], strict=True))
+    return joined
+
+
+def _is_in(day: date, periods: list[_Period]) -> bool:
+    return any(start <= day < end for start, end in periods)
+
+
+def _period_at(moment: str, grain: Grain) -> _Period:
+    """시각이 든 단위의 시작과, 다음 단위의 시작."""
+    start = datetime.fromisoformat(moment).date()
+    while not grain.has_start(start):
+        start -= timedelta(days=1)
+    return start, moved_back(start, -1, PeriodUnit(grain.value))
+
+
+def _from(moment: str, grain: Grain) -> date:
+    """시작 시각이 `moment`와 같거나 뒤인 첫 단위의 시작."""
+    start, following = _period_at(moment, grain)
+    return start if datetime.fromisoformat(moment) == datetime.combine(start, time.min) else following
+
+
+def _common(some: list[_Period], others: list[_Period]) -> list[_Period]:
+    """두 기간 목록에 모두 드는 기간들."""
+    pairs = [(max(a, c), min(b, d)) for a, b in some for c, d in others]
+    return [(start, end) for start, end in pairs if start < end]
 
 
 def _is_time(ref: DimensionRef, ontology: Ontology) -> bool:

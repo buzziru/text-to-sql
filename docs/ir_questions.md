@@ -86,6 +86,7 @@ IR 스키마 초안(`src/text_to_sql/ir.py`)을 만들며 정리한 질문 목�
 | Q76 | 월별 주문 취소율은? | 빈틈 점검 | 집계 | X | 모든 상태의 주문, 지표별 조건, 지표 나누기 |
 | Q77 | 주별로 결제 승인부터 배송업체 인계까지 평균 며칠 걸려? | 빈틈 점검 | 집계 | X | 차원값의 집계 |
 | Q78 | 같은 상품을 한 주문에 2개 이상 담는 비율이 높은 상품 20개는? 30건 넘게 주문된 상품만 | 질문 점검 | 합성 질의 | X | 개체 조합, 개체별 지표 조건, 지표별 조건, 지표 나누기, having |
+| Q79 | 한 주문에 가장 자주 함께 담긴 카테고리 두 개의 짝 15개는? | 질문 점검 | 합성 질의 | X | 한 주문 안의 짝 |
 
 기존 형태로 적을 수 있는 질문도 온톨로지 항목이 더 필요할 수 있다. 필요한 항목은 4절 예시의 `needs`에 있다.
 
@@ -119,6 +120,7 @@ IR 스키마 초안(`src/text_to_sql/ir.py`)을 만들며 정리한 질문 목�
 | 계산한 값 조건 | Q70 | `Having`은 계산하기 전의 값과 비교한다 | `ColumnHaving` |
 | 모든 상태의 주문 | Q75, Q76 | 지표가 배송 완료 주문만 세어 취소나 배송 중인 주문을 볼 수 없다 | 지표를 집계하는 자리의 `orders` |
 | 차원값의 집계 | Q77 | 두 시각 사이의 일수를 평균하려면 기간마다 지표를 새로 만들어야 했다 | `ValueAggregate` |
+| 한 주문 안의 짝 | Q79 | 차원 하나는 상품 항목 하나의 값이라, 같은 주문의 다른 항목 값을 한 행에 함께 놓지 못한다 | `PairDimension` |
 
 각 요소의 뜻은 `src/text_to_sql/ir.py`와 `src/text_to_sql/values.py`의 docstring에 있다.
 
@@ -1117,5 +1119,16 @@ Q29는 관측 기간과 관계없이 재구매한 고객 수를 세므로 Q29의
   "having": [{"metric": "order_count", "op": ">", "value": 30}],
   "order_by": [{"by": "multiple_rate", "direction": "desc"}],
   "limit": {"n": 20}
+}}
+```
+
+### Q79 한 주문에 가장 자주 함께 담긴 카테고리 두 개의 짝 15개는?
+
+```json
+{"id": "Q79", "needs": [], "ir": {
+  "metrics": [{"id": "order_count"}],
+  "dimensions": [{"pair": "product_category", "name": "category"}],
+  "order_by": [{"by": "order_count", "direction": "desc"}],
+  "limit": {"n": 15}
 }}
 ```

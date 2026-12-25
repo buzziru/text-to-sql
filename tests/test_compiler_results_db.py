@@ -545,7 +545,78 @@ TIME_CASES = [
     ),
 ]
 
-CASES = [*ENTITY_CASES, *SPLIT_CASES, *EACH_CASES, *CALC_CASES, *HAVING_CASES, *TOTAL_CASES, *TIME_CASES]
+PAIR_ROWS = """
+SELECT v.a, v.b, {} FROM d JOIN (
+    SELECT DISTINCT x.order_id, x.{c} AS a, y.{c} AS b
+    FROM lines x JOIN lines y ON x.order_id = y.order_id AND x.{c} {{}} y.{c}
+) v USING (order_id)"""
+LINES = """, lines AS (
+    SELECT order_id, product_id, seller_id, COALESCE(product_category_name_english, {}) AS category
+    FROM silver.order_items JOIN gold.dim_products USING (product_id))"""
+BY_CATEGORY = {"pair": "product_category", "name": "category"}
+PAIR_CASES = [
+    *(
+        Case(
+            f"pairs_of_{pair}",
+            {"metrics": [{"id": "order_count"}], "dimensions": [{"pair": pair, "name": "sold"}]},
+            LINES.format("NULL") + PAIR_ROWS.format("COUNT(*)", c=column) + " GROUP BY 1, 2", "<", "<=",
+        )
+        for pair, column in [("product_category", "category"), ("product", "product_id"), ("seller", "seller_id")]
+    ),
+    Case(
+        "products_without_a_category_are_left_out",
+        {"metrics": [{"id": "order_count"}], "dimensions": [BY_CATEGORY]},
+        LINES + PAIR_ROWS.format("COUNT(*)", c="category").replace("{}", "<") + " GROUP BY 1, 2", "NULL", "'없음'",
+    ),
+    Case(
+        "each_order_counts_once_in_an_average",
+        {"metrics": [{"id": "average_review_score"}, {"id": "customer_count"}], "dimensions": [BY_CATEGORY, STATE],
+         "having": [{"metric": "order_count", "op": ">=", "value": 5}]},
+        LINES.format("NULL") + """, pairs AS (
+            SELECT {} x.order_id, x.category AS a, y.category AS b
+            FROM lines x JOIN lines y ON x.order_id = y.order_id AND x.category < y.category)
+        SELECT a, b, customer_state, AVG(review_score), COUNT(DISTINCT customer_unique_id)
+        FROM d JOIN pairs USING (order_id) GROUP BY 1, 2, 3 HAVING COUNT(DISTINCT order_id) >= 5""",
+        "DISTINCT", "",
+    ),
+    Case(
+        "customers_count_once_in_a_median",
+        {"metrics": [{"id": "median_days_to_second_purchase"}], "dimensions": [BY_CATEGORY]},
+        LINES.format("NULL") + """
+        SELECT a, b, MEDIAN(gap) FROM (
+            SELECT {} customer_unique_id, x.category AS a, y.category AS b,
+                CAST(second_purchase_at AS DATE) - CAST(first_purchase_at AS DATE) AS gap
+            FROM lines x JOIN lines y USING (order_id) JOIN d USING (order_id)
+            JOIN gold.dim_customers c USING (customer_unique_id)
+            WHERE x.category < y.category AND c.purchase_date_count >= 2)
+        GROUP BY 1, 2""",
+        "DISTINCT", "",
+    ),
+    Case(
+        "pairs_are_made_of_every_item_of_the_chosen_orders",
+        {"metrics": [{"id": "order_count"}], "dimensions": [BY_CATEGORY], "filters": [
+            {"kind": "metric", "metric": "order_count", "per": "order", "op": ">=", "value": 1,
+             "filters": [{"kind": "dimension", "dimension": {"id": "product_category"}, "op": "=",
+                          "value": "furniture_decor"}]}]},
+        LINES.format("NULL") + """
+        SELECT x.category, y.category, COUNT(DISTINCT order_id)
+        FROM lines x JOIN lines y USING (order_id) JOIN d USING (order_id)
+        WHERE x.category < y.category AND {} GROUP BY 1, 2""",
+        "order_id IN (SELECT order_id FROM lines WHERE category = 'furniture_decor')",
+        "'furniture_decor' IN (x.category, y.category)",
+    ),
+    Case(
+        "pairs_of_canceled_orders",
+        {"metrics": [{"id": "order_count", "orders": "all"}], "dimensions": [BY_CATEGORY],
+         "filters": [{"kind": "dimension", "dimension": {"id": "order_status"}, "op": "=", "value": "canceled"}]},
+        LINES.format("NULL") + """
+        SELECT x.category, y.category, COUNT(DISTINCT order_id)
+        FROM lines x JOIN lines y USING (order_id) JOIN gold.fact_orders o USING (order_id)
+        WHERE x.category < y.category AND o.order_status {} GROUP BY 1, 2""",
+        "= 'canceled'", "= 'delivered'",
+    ),
+]
+CASES = [*PAIR_CASES, *ENTITY_CASES, *SPLIT_CASES, *EACH_CASES, *CALC_CASES, *HAVING_CASES, *TOTAL_CASES, *TIME_CASES]
 
 
 @pytest.mark.parametrize("case", CASES, ids=[case.name for case in CASES])
@@ -577,6 +648,10 @@ def by_order_count(
 
 STATE_WEEKDAYS = f""", t AS (SELECT customer_state AS s, ISODOW(purchased_at) AS w, COUNT(*) AS n FROM d GROUP BY 1, 2)
 SELECT s, {WEEKDAY_NAME.format('w')}, n FROM t """
+PAIRS_BY_MONTH = LINES.format("NULL") + """, t AS (
+    SELECT x.category AS a, y.category AS b, mon, COUNT(DISTINCT order_id) AS n
+    FROM lines x JOIN lines y USING (order_id) JOIN d USING (order_id) WHERE x.category < y.category GROUP BY 1, 2, 3)
+"""
 TIE_CASES = {
     "dimensions_in_the_order_of_the_ir": TieCase(
         by_order_count([STATE, WEEKDAY], "desc"), STATE_WEEKDAYS + "ORDER BY n DESC, {}", "s, w", "w, s",
@@ -598,6 +673,16 @@ TIE_CASES = {
         by_order_count([WEEKDAY, STATE], "desc", limit={"n": 3, "per": ["purchase_date"]}),
         STATE_WEEKDAYS.replace("SELECT s, ", "SELECT ").replace(", n FROM t", ", s, n FROM t")
         + "QUALIFY ROW_NUMBER() OVER (PARTITION BY w ORDER BY n DESC, s) <= 3 ORDER BY {}, n DESC, s", "w", "1",
+    ),
+    "both_values_of_a_pair": TieCase(
+        by_order_count([BY_CATEGORY], "desc", limit={"n": 30}),
+        PAIRS_BY_MONTH + "SELECT a, b, SUM(n)::BIGINT AS s FROM t GROUP BY 1, 2 ORDER BY s DESC, {} LIMIT 30",
+        "1, 2", "2, 1",
+    ),
+    "rows_kept_for_each_pair": TieCase(
+        by_order_count([BY_CATEGORY, MONTH], "desc", limit={"n": 1, "per": ["category"]}),
+        PAIRS_BY_MONTH + """SELECT a, b, mon, n FROM t
+        QUALIFY ROW_NUMBER() OVER (PARTITION BY {} ORDER BY n DESC, a, b, mon) = 1 ORDER BY a, b""", "a, b", "a",
     ),
     "dimension_that_always_goes_together": TieCase(
         by_order_count([{"id": "customer_city"}], "asc", limit={"n": 50}),
@@ -673,6 +758,8 @@ NOTE_CASES = {
     "amount": NoteCase({"id": "product_amount"}, {"id": "product_category"}, False),
     "own_entity": NoteCase({"id": "customer_count"}, BY_ORDERS, False),
     "other_entity": NoteCase({"id": "seller_count"}, BY_ORDERS, True),
+    "orders_of_a_pair": NoteCase({"id": "order_count"}, BY_CATEGORY, True),
+    "average_of_a_pair": NoteCase({"id": "average_review_score"}, BY_CATEGORY, False),
     "review_of_two_orders": NoteCase({"id": "review_count"}, {"id": "late_delivery_status"}, True),
     "review_of_one_score": NoteCase({"id": "review_count"}, {"id": "review_record_score"}, False),
     "split": NoteCase(
@@ -739,6 +826,12 @@ ORDERS = {"id": "order_count"}
 BY_WEEK = {"metrics": [ORDERS], "dimensions": [{"id": "purchase_date", "grain": "week"}]}
 WEEKLY = {"metrics": [{**ORDERS, "each": {"id": "purchase_date", "grain": "week", "stat": "avg"}}]}
 CUT_LAST_WEEK = "2018-08-27에 시작하는 주는 2018-08-31까지의 값이라 한 주가 다 차지 않았다."
+
+
+def month_is(op: str, value: str | list[str]) -> dict[str, Any]:
+    return {"kind": "dimension", "dimension": MONTH, "op": op, "value": value}
+
+
 CUT_MARCH = [
     "2018-02-26에 시작하는 주는 2018-03-01부터의 값이라 한 주가 다 차지 않았다.",
     "2018-03-26에 시작하는 주는 2018-03-31까지의 값이라 한 주가 다 차지 않았다.",
@@ -754,12 +847,30 @@ WEEK_CASES = {
         BY_WEEK, [during("2018-03-01", "2018-04-01", "delivered_date")], [],
     ),
     "weeks_of_a_month": WeekCase(
-        BY_WEEK, [{"kind": "dimension", "dimension": MONTH, "op": "=", "value": "2018-03-01"}], CUT_MARCH,
+        BY_WEEK, [month_is("=", "2018-03-01")], CUT_MARCH,
     ),
-    "weeks_of_two_months": WeekCase(
-        BY_WEEK,
-        [{"kind": "dimension", "dimension": MONTH, "op": "in", "value": ["2018-01-01", "2018-03-01"]}], [],
-    ),
+    "weeks_of_two_months": WeekCase(BY_WEEK, [month_is("in", ["2018-01-01", "2018-03-01"])], [
+        "2018-01-29에 시작하는 주는 2018-01-31까지의 값이라 한 주가 다 차지 않았다.", *CUT_MARCH,
+    ]),
+    "weeks_of_months_in_a_row": WeekCase(BY_WEEK, [month_is("in", ["2018-03-01", "2018-02-01"])], [
+        "2018-01-29에 시작하는 주는 2018-02-01부터의 값이라 한 주가 다 차지 않았다.", CUT_MARCH[1],
+    ]),
+    "weeks_from_a_month": WeekCase(BY_WEEK, [month_is(">=", "2018-02-10")], [CUT_MARCH[0], CUT_LAST_WEEK]),
+    "weeks_after_a_month": WeekCase(BY_WEEK, [month_is(">", "2018-02-01")], [CUT_MARCH[0], CUT_LAST_WEEK]),
+    "weeks_to_a_month": WeekCase(BY_WEEK, [month_is("<=", "2018-03-01")], [CUT_MARCH[1]]),
+    "weeks_before_a_month": WeekCase(BY_WEEK, [month_is("<", "2018-04-01")], [CUT_MARCH[1]]),
+    "weeks_between_months": WeekCase(BY_WEEK, [month_is("between", ["2018-03-01", "2018-03-15"])], CUT_MARCH),
+    "weeks_without_a_month": WeekCase(BY_WEEK, [month_is("!=", "2018-08-01")], [
+        "2018-07-30에 시작하는 주는 2018-07-31까지의 값이라 한 주가 다 차지 않았다.",
+    ]),
+    "weeks_outside_two_months": WeekCase(BY_WEEK, [month_is("not_in", ["2018-02-01", "2018-03-01"])], [
+        "2018-01-29에 시작하는 주는 2018-01-31까지의 값이라 한 주가 다 차지 않았다.",
+        "2018-03-26에 시작하는 주는 2018-04-01부터의 값이라 한 주가 다 차지 않았다.",
+        CUT_LAST_WEEK,
+    ]),
+    "mondays_of_weeks": WeekCase(BY_WEEK, [
+        {"kind": "dimension", "dimension": {"id": "purchase_date", "grain": "day_of_week"}, "op": "=", "value": 1},
+    ], []),
     "weeks_of_a_state": WeekCase(
         BY_WEEK, [{"kind": "dimension", "dimension": {"id": "customer_state"}, "op": "=", "value": "SP"}],
         [CUT_LAST_WEEK],
@@ -771,6 +882,27 @@ WEEK_CASES = {
     ),
     "rows_of_early_weeks": WeekCase(
         {**BY_WEEK, "having": [{"dimension": "purchase_date", "op": "<", "value": "2018-03-01"}]}, [], [],
+    ),
+    "last_weeks_without_the_last_row": WeekCase(
+        {**BY_WEEK, "having": [{"dimension": "purchase_date", "op": "<", "value": "2018-08-27"}]}, [LAST_WEEKS], [],
+    ),
+    "rows_without_one_week": WeekCase(
+        {**BY_WEEK, "having": [{"dimension": "purchase_date", "op": "!=", "value": "2018-08-27"}]}, [], [],
+    ),
+    "rows_of_weekdays": WeekCase(
+        {"metrics": [ORDERS], "dimensions": [WEEKDAY],
+         "having": [{"dimension": "purchase_date", "op": "=", "value": 1}]}, [LAST_WEEKS], [],
+    ),
+    "last_weeks_without_the_last_month": WeekCase(
+        {"metrics": [ORDERS], "dimensions": [MONTH],
+         "having": [{"dimension": "purchase_date", "op": "<", "value": "2018-08-01"}]}, [LAST_WEEKS], [],
+    ),
+    "rows_after_the_first_week": WeekCase(
+        {**BY_WEEK, "having": [{"dimension": "purchase_date", "op": ">=", "value": "2018-03-05"}]},
+        [MARCH], [CUT_MARCH[1]],
+    ),
+    "last_weeks_of_another_time": WeekCase(
+        BY_WEEK, [LAST_WEEKS, during("2018-08-01", "2018-08-15", "approved_date")], [],
     ),
     "period_after_the_data": WeekCase(BY_WEEK, [during("2018-09-01", "2018-10-01")], []),
     "no_period": WeekCase(BY_WEEK, [], [CUT_LAST_WEEK]),

@@ -469,7 +469,35 @@ class EntityDimension(Counted):
         return self.name
 
 
-Dimension = DimensionRef | EntityDimension
+class PairDimension(_Model):
+    """한 주문에 함께 든 서로 다른 값 둘의 짝으로 결과를 나누는 차원.
+
+    `pair`는 짝을 이룰 차원의 id다. 가장 자주 함께 팔린 두 카테고리는 pair product_category, metric order_count다.
+    결과 열은 `name`과 `<name>_2`이고, 글자순으로 앞선 값이 `name`에 온다. 순서만 다른 짝은 하나로 보고, 값이 없는
+    상품은 짝에서 뺀다. 짝은 그 주문의 모든 상품 항목으로 만들며, 한 주문이 여러 짝에 들 수 있다. 짝이 없는
+    주문은 결과에 들지 않는다.
+
+    지표는 `calc`, `each`, `split_by` 없이 쓴다. `totals`, 개체마다 집계하는 차원, 짝에 거는 `having`과 함께 쓰지
+    않는다.
+    """
+
+    pair: Literal["product_category", "product", "seller"]
+    name: str
+
+    @property
+    def ref(self) -> str:
+        return self.name
+
+
+class SecondOfPair(PairDimension):
+    """짝의 둘째 값을 담는 결과 열. IR에는 적지 않고 컴파일할 때 `PairDimension` 뒤에 붙인다."""
+
+    @property
+    def ref(self) -> str:
+        return f"{self.name}_2"
+
+
+Dimension = DimensionRef | EntityDimension | PairDimension
 
 
 class Each(_Model):
@@ -861,6 +889,7 @@ class IR(_Model):
 
         _check_distinct(self.dimensions)
         _check_conflict(self.filters)
+        self._check_pair(refs)
 
         dimensions = dict(zip(dimension_refs, self.dimensions, strict=True))
         order_refs = [order.by for order in self.order_by]
@@ -886,7 +915,10 @@ class IR(_Model):
             if isinstance(having, DimensionHaving):
                 if having.dimension not in dimensions:
                     raise ValueError(f"having.dimension '{having.dimension}'이 IR의 차원이 아니다")
-                if dimensions[having.dimension].bins is not None:
+                compared = dimensions[having.dimension]
+                if isinstance(compared, PairDimension):
+                    raise ValueError("짝으로 나누는 차원에는 having을 걸지 않는다")
+                if compared.bins is not None:
                     raise ValueError(f"having.dimension '{having.dimension}'은 bins로 묶어 비교할 값이 없다")
 
         if self.limit is not None:
@@ -897,6 +929,20 @@ class IR(_Model):
         if (self.having or self.totals) and not self.dimensions:
             raise ValueError("having과 totals는 결과를 차원으로 나눌 때만 쓴다")
         return self
+
+    def _check_pair(self, refs: list[str]) -> None:
+        pairs = [d for d in self.dimensions if isinstance(d, PairDimension)]
+        if not pairs:
+            return
+        if len(pairs) > 1:
+            raise ValueError("짝으로 나누는 차원은 하나만 쓴다")
+        (pair,) = pairs
+        if (second := SecondOfPair(pair=pair.pair, name=pair.name).ref) in refs:
+            raise ValueError(f"'{second}'는 짝의 둘째 열 이름이라 다른 열에 쓰지 않는다")
+        if any(isinstance(m, ValueAggregate) or m.calc or m.each or m.split_by for m in self.metrics):
+            raise ValueError("짝으로 나눌 때는 calc, each, split_by와 차원값의 집계를 쓰지 않는다")
+        if self.totals or any(isinstance(d, EntityDimension) for d in self.dimensions):
+            raise ValueError("짝으로 나눌 때는 totals와 개체별 집계 차원을 쓰지 않는다")
 
     def operands(self) -> list[Minus | Divide]:
         """지표 열에서 빼거나 나눌 지표들."""
@@ -1085,7 +1131,7 @@ class IR(_Model):
                 raise ValueError(f"같은 지표를 같은 조건으로 {calc.type}하면 늘 같은 값이다")
         else:
             along = dimensions.get(calc.along)
-            if along is None:
+            if along is None or isinstance(along, PairDimension):
                 raise ValueError(f"{calc.type}.along '{calc.along}'가 IR의 차원이 아니다")
             if isinstance(along, EntityDimension):
                 if isinstance(calc, MovingAverage) or along.top_percent is not None:
