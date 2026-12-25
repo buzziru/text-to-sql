@@ -160,3 +160,4 @@
 | 2026-12-25 | 보완 | domain-fact | `eval/CLAUDE.md` | 오역 문항 파일과 `misread` 칸을 더함 | 형식은 맞지만 뜻이 다른 IR을 잡는 문항이 없었음 | `tests/test_eval_set.py` | 요청: 2026-12-25 |
 | 2026-12-25 | 보완 | domain-fact | `eval/CLAUDE.md` | 정답의 열에는 질문이 보여 달라고 한 값만 두게 함 | 정렬이나 조건에 쓴 열까지 정답이 요구해, 맞게 답해도 틀린 것이 됐음 | `tests/test_eval_set.py` | 요청: 2026-12-25 |
 | 2026-12-25 | 보완 | domain-fact | `eval/CLAUDE.md`, `.claude/skills/extend-ontology-ir/SKILL.md` | 숨긴 지표의 정렬은 비교하지 않고, 평가셋 문항의 열은 평가셋 규약을 따르며, 지난 판정은 칸 이름만 옮긴다고 적음 | 새 규칙이 스킬의 열 규칙과 지난 판정을 두는 규칙에 어긋났음 | 문서 | 요청: PR 전 검토 |
+| 2026-12-25 | 보완 | workflow | `.claude/skills/extend-ontology-ir/SKILL.md` | 질문을 넣는 기준을 쓸 곳, 나온 곳, 새로 확인하는 것 셋으로 정하고, 점검에서 나온 문항을 평가셋에 더하는 때를 계획 문서에 맡김 | 빈 지표를 채우려고 질문을 억지로 만들지 않기 위해 | 장치 없음: 판단이 필요한 기준 | 요청: 2026-12-25 |
