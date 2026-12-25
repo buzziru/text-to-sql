@@ -208,7 +208,10 @@ class TimeDimension(_Dimension):
         if grain is None and self.data_type == "date":
             return "날짜(YYYY-MM-DD)"
         if grain is None:
-            return "시각(YYYY-MM-DD HH:MM). 날짜(YYYY-MM-DD)는 >=와 <에만 쓰고, 그 밖에는 grain을 day로 적는다"
+            return (
+                "시각(YYYY-MM-DD HH:MM). 날짜(YYYY-MM-DD)는 >=와 <에만 쓴다. "
+                "그날부터면 >=로, 그날을 빼면 grain을 day로 적는다"
+            )
         return f"{grain}에 나오는 번호" if grain.is_extracted else f"{grain}의 시작일(YYYY-MM-DD)"
 
     def accepts(self, value: Scalar, grain: Grain | None, op: Op) -> bool:

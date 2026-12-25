@@ -61,3 +61,26 @@ def test_text_around_the_json_is_dropped() -> None:
     assert parse('```json\n{"a": 1}\n```', schema) == {"a": 1}
     with pytest.raises(InvalidResponse, match="a: "):
         parse('{"a": "x"}', schema)
+
+
+def test_choice_left_out_is_asked_once_and_a_broken_second_answer_is_not_used() -> None:
+    year = '{"kind": "time_range", "dimension": {"id": "purchase_date"}, "start": "2017-01-01", "end": "2018-01-01"}'
+    repeat = '{"kind": "metric", "metric": "order_count", "per": "customer", "op": ">=", "value": 2}'
+    left_out = f'{{"kind": "answer", "ir": {{"metrics": [{{"id": "customer_count"}}], "filters": [{year}, {repeat}]}}}}'
+    same = Scripted(left_out, left_out)
+    reply = ask("2017년에 두 번 이상 산 고객 수는?", "지시", same, ONTOLOGY)
+    assert isinstance(reply.response, Answer)
+    assert [bool(attempt.problems) for attempt in reply.attempts] == [False, False]
+    assert [bool(attempt.doubts) for attempt in reply.attempts] == [True, False]
+    assert "전체 기간" in same.received[1][-1].content
+    assert isinstance(ask("같은 질문", "지시", Scripted(left_out, NOT_JSON), ONTOLOGY).response, Answer)
+
+
+def test_dimension_can_be_written_as_an_id_or_an_object() -> None:
+    template = '''{"kind": "answer", "ir": {"metrics": [{"id": "order_count", "orders": "all"}], "filters": [
+        {"kind": "dimension", "dimension": %s, "op": "=", "value": "canceled"},
+        {"kind": "time_range", "dimension": %s, "start": "2017-01-01"}]}}'''
+    pairs = [('"order_status"', '"purchase_date"'), ('{"id": "order_status"}', '{"id": "purchase_date"}')]
+    ids, objects = (ask("취소", "지시", Scripted(template % pair), ONTOLOGY) for pair in pairs)
+    assert ids.response == objects.response
+    assert isinstance(ids.response, Answer)

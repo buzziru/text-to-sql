@@ -212,14 +212,14 @@ IN_RR = {"kind": "dimension", "dimension": STATE, "op": "=", "value": "RR"}
 
 
 def monthly(stat: str, skip_empty: bool = False) -> dict[str, Any]:
-    return {"id": "purchase_date", "grain": "month", "stat": stat, "skip_empty": skip_empty}
+    return {"dimension": "purchase_date", "grain": "month", "stat": stat, "skip_empty": skip_empty}
 
 
 EACH_CASES = [
     *(
         Case(
             f"days_with_a_matching_moment_count_{name}",
-            {"metrics": [{"id": "order_count", "each": {"id": "purchase_date", "grain": "day", "stat": "avg"}}],
+            {"metrics": [{"id": "order_count", "each": {"dimension": "purchase_date", "grain": "day", "stat": "avg"}}],
              "filters": [during("2018-03-01", "2018-04-01"), {
                  "kind": "dimension", "dimension": {"id": "purchase_date"}, "op": op, "value": value,
              }]},
@@ -388,7 +388,7 @@ CALC_CASES = [
         "change_keeps_the_period_of_a_divisor_without_the_time",
         {"metrics": [{"id": "product_amount", "filters": [HALF], "calc": [{
             "type": "divide", "metric": "product_amount", "filters": [YEAR], "split_by": {"purchase_date": None},
-            "each": {**MONTH, "stat": "avg"},
+            "each": {"dimension": MONTH["id"], "grain": MONTH["grain"], "stat": "avg"},
         }, CHANGE]}], "dimensions": [MONTH]},
         BY_MONTH + """, w AS (SELECT AVG(p) AS p FROM m WHERE k >= '2017-01-01' AND k < '2018-01-01'),
         o AS (SELECT SUM(p) / 12 AS p FROM m WHERE k >= '2016-12-01' AND k < '2017-12-01')
@@ -560,7 +560,7 @@ TOTAL_CASES = [
 
 WEEKDAY = {"id": "purchase_date", "grain": "day_of_week"}
 HOUR = {"id": "purchase_date", "grain": "hour"}
-DAILY = {"id": "order_count", "each": {"id": "purchase_date", "grain": "day", "stat": "avg"}}
+DAILY = {"id": "order_count", "each": {"dimension": "purchase_date", "grain": "day", "stat": "avg"}}
 MARCH = during("2018-03-01", "2018-04-01")
 IN_MARCH = "purchased_at >= '2018-03-01' AND purchased_at < '2018-04-01'"
 WEEKDAY_NAME = "['월요일', '화요일', '수요일', '목요일', '금요일', '토요일', '일요일'][{}]"
@@ -1098,7 +1098,7 @@ class WeekCase(NamedTuple):
 
 ORDERS = {"id": "order_count"}
 BY_WEEK = {"metrics": [ORDERS], "dimensions": [{"id": "purchase_date", "grain": "week"}]}
-WEEKLY = {"metrics": [{**ORDERS, "each": {"id": "purchase_date", "grain": "week", "stat": "avg"}}]}
+WEEKLY = {"metrics": [{**ORDERS, "each": {"dimension": "purchase_date", "grain": "week", "stat": "avg"}}]}
 CUT_LAST_WEEK = "2018-08-27에 시작하는 주는 2018-08-31까지의 값이라 한 주가 다 차지 않았다."
 
 

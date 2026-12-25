@@ -440,7 +440,7 @@ class _Table:
     def _each(self, use: MetricUse, each: Each, split: Collection[str]) -> exp.Select:
         """기간마다 집계한 값을 `each.stat`으로 다시 집계한다."""
         names = [ref.ref for ref in use.dimensions]
-        period = DimensionRef(id=each.id, grain=each.grain, name=_PERIOD)
+        period = DimensionRef(id=each.dimension, grain=each.grain, name=_PERIOD)
         uses = self._bases(replace(use, dimensions=[*use.dimensions, period]))
         parts = [_Part(self._aggregate(base, split), [*names, _PERIOD]) for base in uses]
         values = [
@@ -577,11 +577,11 @@ def _shown_time(day: exp.Expr, grain: Grain) -> exp.Expr:
 def _every_period(by_period: exp.Select, use: MetricUse, each: Each, ontology: Ontology) -> exp.Select:
     """집계할 행이 없는 기간도 넣은 표. `p`는 기간마다의 값이고 `g`는 결과의 차원값이다."""
     names = [ref.ref for ref in use.dimensions]
-    days, day = days_meeting(use.filters, each.id, ontology)
+    days, day = days_meeting(use.filters, each.dimension, ontology)
     grains = {
         ref.ref: ref.grain
         for ref in use.dimensions
-        if isinstance(ref, DimensionRef) and ref.id == each.id and ref.grain is not None
+        if isinstance(ref, DimensionRef) and ref.id == each.dimension and ref.grain is not None
     }
     periods = days.select(*(
         _shown_time(day, grain).as_(name, quoted=True) for name, grain in {**grains, _PERIOD: each.grain}.items()

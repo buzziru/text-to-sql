@@ -928,7 +928,7 @@ Q29는 관측 기간과 관계없이 재구매한 고객 수를 세므로 Q29의
 ```json
 {"id": "Q67", "needs": [], "ir": {
   "metrics": [
-    {"id": "product_amount", "each": {"id": "purchase_date", "grain": "month", "stat": "avg"}}
+    {"id": "product_amount", "each": {"dimension": "purchase_date", "grain": "month", "stat": "avg"}}
   ],
   "filters": [
     {"kind": "time_range", "dimension": "purchase_date", "start": "2018-01-01", "end": "2018-09-01"}
