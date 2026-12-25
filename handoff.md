@@ -27,9 +27,9 @@
    - Claude API 키는 사용자의 Doppler에 있어 LLM 호출은 사용자의 컴퓨터에서 한다. `doppler run --project text-to-sql --config dev -- uv run python scripts/ask.py "<질문>"`으로 부른다. 키 값은 출력하지 않는다.
    - Gemma 4 31B는 이 클라우드 환경에서 부를 수 있다. Doppler의 `OPENROUTER_API`를 `api.doppler.com`에서 받아 그 명령에만 넘긴다(Doppler 토큰은 환경의 Network secrets, `openrouter.ai`는 허용 도메인). 키 값은 출력하지 않는다.
    - 클라우드 세션에서는 Doppler의 키를 받아도 Claude API가 403(Access restricted by network policy)으로 거절한다(2026-12-25 확인).
-   - 사용자 답을 기다리는 것: 오역을 찾는 문항을 개발용에만 더하고 점수를 따로 낼지, 테스트용을 마지막에 첫 측정 때의 코드와 최종 코드로 함께 잴지, Claude를 컴퓨터와 GitHub Actions 가운데 어디서 부를지.
-   - 다음 PR에서 고칠 should: `docs/plan.md`의 "다시 받지 않고"는 재시도를 하지 않는다는 뜻으로 읽힌다. `eval/CLAUDE.md`의 "4단계에서"는 "4단계부터"로. `docs/data/data_dictionary.md` 312행 `seller_city`에 도시 표기.
-   - 이어서 할 일: 2번(평가 실행기)을 시작해 Gemma의 첫 개발용 점수를 낸다. 40문항을 돌리기 전에 예상 금액을 알린다(약 $0.04\~0.07). 첫 측정 때의 커밋에 태그를 붙일지는 위 답에 따른다.
+   - 2번(평가 실행기)은 작업 브랜치에 있다(`scripts/evaluate.py`, `src/text_to_sql/evaluate.py`, `baseline.py`). Gemma의 첫 점수는 `eval/runs/dev-gemma-4-31b-it-1d20a1a.jsonl`. 같은 코드의 IR 방식도 돌릴 때마다 29~34개로 달라져, 여러 번 재는 방법을 정해야 한다. 평가, 검토, PR이 남았다.
+   - 사용자 답을 기다리는 것: 채점 규칙(구간 이름과 빈 값 이름을 보지 않음, 이동평균 앞부분은 정의를 알려 주고 채점함), Claude를 컴퓨터와 GitHub Actions 가운데 어디서 부를지.
+   - 3번에서 볼 것: 정답이 묻지 않은 열을 요구하는 D28(증감률), 꼴이 달라 틀린 D30, "주별"을 week로 읽는 D26.
 
 ## 다음 작업 PR에 함께 넣을 것
 
