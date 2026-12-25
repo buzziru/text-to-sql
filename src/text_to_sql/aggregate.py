@@ -1,7 +1,6 @@
 """지표나 차원값의 집계 하나를 `SELECT` 하나로 옮긴다."""
 
 import re
-from calendar import monthrange
 from collections.abc import Sequence
 from datetime import date, timedelta
 
@@ -19,12 +18,11 @@ from text_to_sql.ir import (
     MetricUse,
     PairDimension,
     Per,
-    PeriodUnit,
     SecondOfPair,
     SegmentFilter,
     TimeRangeFilter,
     ValueAggregate,
-    ValueCount,
+    ValueDivisor,
     per_concepts,
 )
 from text_to_sql.joins import (
@@ -42,7 +40,6 @@ from text_to_sql.joins import (
     value_dimensions,
 )
 from text_to_sql.ontology import (
-    AS_OF_DATE,
     AttributeRef,
     BaseMetric,
     CategoryDimension,
@@ -50,6 +47,7 @@ from text_to_sql.ontology import (
     Ontology,
     RatioMetric,
 )
+from text_to_sql.periods import time_bounds
 from text_to_sql.values import Aggregation, Grain, Op, Params, Scalar
 
 DIALECT = "duckdb"
@@ -208,8 +206,8 @@ def aggregate(
     return query.group_by(*(exp.Literal.number(i + 1) for i in range(len(names))))
 
 
-def without_value(value: ValueAggregate | ValueCount, use: MetricUse, ontology: Ontology) -> exp.Select:
-    """`use`의 결과 행에 드는 `value.per` 개체 가운데 `value.of`가 빈 것의 수를 한 행으로 낸다.
+def without_value(value: ValueAggregate | ValueDivisor, use: MetricUse, ontology: Ontology) -> exp.Select:
+    """`use`의 조건에 맞는 `value.per` 개체 가운데 `value.of`가 빈 것의 수를 한 행으로 낸다.
 
     여러 결과 행에 드는 개체도 한 번만 센다.
     """
@@ -374,7 +372,9 @@ def _value(ref: Dimension, scope: _Scope, ontology: Ontology) -> exp.Expr:
     if isinstance(ref, EntityDimension):
         value = exp.column(VALUE, table=_entity_alias(ref), quoted=True)
         if _counts_missing_as_zero(ref, ontology):
-            return exp.Coalesce(this=value, expressions=[exp.Literal.number(0)])
+            count = exp.Coalesce(this=value, expressions=[exp.Literal.number(0)])
+            absent = [missing for missing, _ in _unlinked_entities(ref, scope, ontology)]
+            return exp.Case(ifs=[exp.If(this=exp.not_(exp.or_(*absent)), true=count)]) if absent else count
         return value
     if isinstance(ref, PairDimension):
         return exp.column(_SECOND_VALUE if isinstance(ref, SecondOfPair) else VALUE, table=_PAIR, quoted=True)
@@ -390,6 +390,12 @@ def _value(ref: Dimension, scope: _Scope, ontology: Ontology) -> exp.Expr:
     if ref.grain is None:
         return value
     return grouped_time(value, ref.grain)
+
+
+def _unlinked_entities(ref: EntityDimension, scope: _Scope, ontology: Ontology) -> list[tuple[exp.Expr, str]]:
+    """행에 이어진 `per` 개체가 없는 까닭마다 그 판정과 이름."""
+    found = (state for node in _entities(ref.per, ontology) for state in scope.unlinked(node, ontology))
+    return list(dict.fromkeys(found))
 
 
 def is_text(ref: Dimension, ontology: Ontology) -> bool:
@@ -434,12 +440,13 @@ def named_numbers(value: exp.Expr, names: Sequence[str]) -> list[exp.If]:
 def _empty_states(ref: Dimension, scope: _Scope, ontology: Ontology) -> list[tuple[exp.Expr, str]]:
     """차원값이 비는 까닭마다 그 판정과 이름. 한 행은 하나에만 들고, 판정은 NULL을 내지 않는다."""
     if isinstance(ref, EntityDimension):
-        empty = _value(ref, scope, ontology).is_(exp.null())
-        return [] if _counts_missing_as_zero(ref, ontology) else [(empty, _NO_VALUE)]
-    if isinstance(ref, PairDimension) or ref.id is None:
+        unlinked = _unlinked_entities(ref, scope, ontology)
+        own = None if _counts_missing_as_zero(ref, ontology) else _NO_VALUE
+    elif isinstance(ref, PairDimension) or ref.id is None:
         return []
-    unlinked = scope.unlinked(dimension_node(ref.id, ontology), ontology)
-    own = ontology.dimensions[ref.id].null_label
+    else:
+        unlinked = scope.unlinked(dimension_node(ref.id, ontology), ontology)
+        own = ontology.dimensions[ref.id].null_label
     if own is None:
         return unlinked
     linked = [exp.not_(missing) for missing, _ in unlinked]
@@ -484,30 +491,6 @@ def _condition(condition: Filter, scope: _Scope, ontology: Ontology, lenient: bo
     else:
         test = compare_value(_entity_value(condition, scope, ontology), condition.op, listed(condition.value))
     return exp.not_(exp.paren(test).is_(exp.false())) if lenient else test
-
-
-def time_bounds(condition: TimeRangeFilter, ontology: Ontology) -> tuple[date | None, date | None]:
-    """범위의 시작과 끝(끝은 포함하지 않는다). 최근 기간은 기준일부터 거꾸로 센다. 주는 기준일이 든 주부터 센다."""
-    if condition.last is None:
-        return condition.start, condition.end
-    as_of = ontology.reference_dates[AS_OF_DATE].value
-    if condition.last.unit is PeriodUnit.WEEK:
-        return moved_back(week_start(as_of), condition.last.n - 1, PeriodUnit.WEEK), as_of
-    return moved_back(as_of, condition.last.n, condition.last.unit), as_of
-
-
-def week_start(day: date) -> date:
-    """`day`가 든 주의 월요일."""
-    return day - timedelta(days=day.weekday())
-
-
-def moved_back(day: date, count: int, unit: PeriodUnit) -> date:
-    """`count` 단위 앞의 날. 그 달에 같은 날이 없으면 말일이다."""
-    if unit in (PeriodUnit.DAY, PeriodUnit.WEEK):
-        return day - timedelta(days=count * (7 if unit is PeriodUnit.WEEK else 1))
-    months = count * {PeriodUnit.MONTH: 1, PeriodUnit.QUARTER: 3, PeriodUnit.YEAR: 12}[unit]
-    year, month = divmod(day.year * 12 + day.month - 1 - months, 12)
-    return date(year, month + 1, min(day.day, monthrange(year, month + 1)[1]))
 
 
 def _time_range(condition: TimeRangeFilter, scope: _Scope, ontology: Ontology) -> exp.Expr:

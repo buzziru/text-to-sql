@@ -22,7 +22,7 @@ from text_to_sql.ir import (
     SegmentFilter,
     TimeRangeFilter,
     ValueAggregate,
-    ValueCount,
+    ValueDivisor,
     per_concepts,
 )
 from text_to_sql.ontology import DELIVERED_RULE, ORDER_ITEM, Ontology, RuleRef, Step
@@ -176,7 +176,7 @@ def releases_orders(metric: str, ontology: Ontology) -> bool:
     )
 
 
-def value_dimensions(metric: ValueAggregate | ValueCount, ontology: Ontology) -> list[DimensionRef]:
+def value_dimensions(metric: ValueAggregate | ValueDivisor, ontology: Ontology) -> list[DimensionRef]:
     """집계할 차원값. 가짓수를 셀 때는 늘 함께 나누는 차원(`group_with`)까지 한 값으로 본다."""
     if metric.aggregate != "count_distinct" or metric.of.id is None:
         return [metric.of]

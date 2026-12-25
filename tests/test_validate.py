@@ -30,7 +30,7 @@ from text_to_sql.ir import (
     Subtrahend,
     TimeRangeFilter,
     ValueAggregate,
-    ValueCount,
+    ValueDivisor,
 )
 from text_to_sql.validate import (
     Problems,
@@ -459,12 +459,12 @@ VALUES = [
 
 @pytest.mark.parametrize("case", VALUES, ids=lambda case: case.label)
 def test_aggregated_value_is_a_number_and_single_per_entity(case: Value) -> None:
-    problems = list(ir_value_problems(average(case.per, case.of), ONTOLOGY))
-    if case.rejected is None:
-        assert problems == []
-    else:
-        assert len(problems) == 1, problems
-        assert case.rejected in problems[0]
+    divide = Divide(type="divide", metric=ValueDivisor(aggregate="avg", per=case.per, of=case.of))
+    divided = IR(metrics=[MetricRef(id="order_count", name="value", calc=[divide])])
+    for ir in (average(case.per, case.of), divided):
+        problems = list(ir_value_problems(ir, ONTOLOGY))
+        assert len(problems) == (case.rejected is not None), problems
+        assert all(case.rejected in problem for problem in problems if case.rejected)
 
 
 COUNTED = [
@@ -480,7 +480,7 @@ COUNTED = [
 
 @pytest.mark.parametrize("case", COUNTED, ids=lambda case: case.label)
 def test_counted_value_is_a_category_and_single_per_entity(case: Value) -> None:
-    count = ValueCount(aggregate="count_distinct", per=case.per, of=case.of)
+    count = ValueDivisor(aggregate="count_distinct", per=case.per, of=case.of)
     divide = Divide(type="divide", metric=count)
     column = ValueAggregate(aggregate="count_distinct", per=case.per, of=case.of, name="value")
     for ir in (IR(metrics=[column]), IR(metrics=[MetricRef(id="order_count", name="value", calc=[divide])])):

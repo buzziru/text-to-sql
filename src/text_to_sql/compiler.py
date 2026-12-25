@@ -2,7 +2,7 @@
 
 from collections.abc import Collection
 from dataclasses import dataclass, field, replace
-from datetime import date, datetime, time, timedelta
+from datetime import timedelta
 
 from sqlglot import exp
 
@@ -16,12 +16,9 @@ from text_to_sql.aggregate import (
     grouped_time,
     is_text,
     listed,
-    moved_back,
     named_numbers,
     ordered_names,
     ratio,
-    time_bounds,
-    week_start,
     without_value,
 )
 from text_to_sql.grouped import grouped_names, grouped_split, with_grouped
@@ -33,7 +30,6 @@ from text_to_sql.ir import (
     Change,
     ColumnHaving,
     Dimension,
-    DimensionFilter,
     DimensionHaving,
     DimensionRef,
     Divide,
@@ -44,8 +40,6 @@ from text_to_sql.ir import (
     MetricUse,
     Minus,
     MovingAverage,
-    PairDimension,
-    PeriodUnit,
     ResultMetric,
     RunningTotal,
     Share,
@@ -54,9 +48,10 @@ from text_to_sql.ir import (
     compared_time,
     divisor_of,
 )
-from text_to_sql.joins import aggregation_of, dimension_nodes, value_dimensions
-from text_to_sql.ontology import AS_OF_DATE, CategoryDimension, Metric, Ontology, RatioMetric, TimeDimension
-from text_to_sql.validate import referenced_ids
+from text_to_sql.joins import aggregation_of
+from text_to_sql.notes import notes_of
+from text_to_sql.ontology import CategoryDimension, Ontology, RatioMetric
+from text_to_sql.periods import moved_back, time_bounds
 from text_to_sql.values import Grain, Op, Scalar
 
 _KEYS = "keys"
@@ -64,20 +59,21 @@ _PERIOD = "__period"
 _IS_TOTAL = "__is_total"
 _TOTAL = "합계"
 
-_Period = tuple[date, date]
-
 
 @dataclass(frozen=True)
 class WithoutValue:
-    """가짓수에서 뺀 빈 값. `query`는 값이 빈 `per` 개체의 수를 한 행으로 내고, `label`은 그 빈 값의 이름이다.
+    """가짓수에 넣지 않은 빈 값. `query`는 값이 빈 `per` 개체의 수를 한 행으로 내고, `label`은 그 빈 값의 이름이다.
 
-    `name`은 가짓수를 센 지표 열의 이름이고, `divide`로 나눌 가짓수면 `ValueCount.ref`다. `change`가 비교하는 기간의 빈
-    값은 세지 않는다.
+    결과에 나온 행이 아니라 조건에 맞는 전체에서 센다. `column`은 가짓수를 쓴 결과 열이고, `name`은 그 열의 이름이거나
+    `divide`로 나눌 가짓수의 `ValueDivisor.ref`다. `change`가 있으면 그 계산이 비교하는 기간에서 센 것이다. 두 기간은
+    겹칠 수 있어 수를 더하지 않는다.
     """
 
+    column: str
     name: str
     label: str
     per: str
+    change: Change | None
     query: exp.Select
 
 
@@ -143,8 +139,8 @@ def compile_ir(ir: IR, ontology: Ontology) -> Compiled:
         dimensions=len(table.names),
         null_labels=table.null_labels(),
         has_total=ir.totals is not None,
-        notes=[*_overlap_notes(ir, ontology), *_dimension_notes(ir, ontology), *_time_notes(ir, ontology)],
-        without_values=_without_values(ir, ontology),
+        notes=notes_of(ir, ontology),
+        without_values=table.without_values,
     )
 
 
@@ -182,12 +178,18 @@ class _Table:
         self._ir = ir
         self._ontology = ontology
         self._is_total = is_total
+        self.without_values: list[WithoutValue] = []
         self._parts: list[_Part] = []
+        self._counts: list[tuple[MetricUse, Change | None]] = []
         self._empty_names = self._names_of_empty_values()
 
     def metric(self, metric: ResultMetric) -> exp.Expr:
+        """지표 열의 식. 가짓수를 셌으면 `without_values`에 그 열의 빈 값을 더한다."""
         source = metric if isinstance(metric, ValueAggregate) else metric.id
-        return self._calculated(source, metric, metric.calc, None)
+        self._counts.clear()
+        value = self._calculated(source, metric, metric.calc, None)
+        self.without_values += _without_values(metric.ref, self._counts, self._ontology)
+        return value
 
     def value(
         self, metric: Aggregated, measure: Measure, before: _Before | None = None,
@@ -212,6 +214,8 @@ class _Table:
             adds_rows=len(dimensions) == len(self.dimensions) and not moved, moved_back=moved,
         )
         use = MetricUse(VALUE, metric, measure.params, measure.orders, dimensions, filters)
+        is_moved = before is not None and filters != [*self._ir.filters, *measure.filters]
+        self._counts.append((use, before.change if before is not None and is_moved else None))
         if measure.each is not None:
             fills = self._is_filled(use) and not measure.each.skip_empty
             return self._column(replace(part, query=self._each(use, measure.each, split)), fills)
@@ -392,239 +396,23 @@ class _Table:
         return [labels[item] if isinstance(item, bool) else item for item in wanted]
 
 
-def _without_values(ir: IR, ontology: Ontology) -> list[WithoutValue]:
-    """가짓수를 세는 자리마다, 같은 범위에서 값이 빈 개체를 세는 질의. 빈 값이 없는 차원이면 내지 않는다."""
-    found: list[WithoutValue] = []
-    for use in ir.metric_uses():
-        if isinstance(use.metric, str) or use.metric.aggregate != "count_distinct" or use.metric.of.id is None:
-            continue
-        label = ontology.dimensions[use.metric.of.id].null_label
-        if label is None:
-            continue
-        counted = WithoutValue(use.name, label, use.metric.per, without_value(use.metric, use, ontology))
-        if counted not in found:
-            found.append(counted)
-    return found
+def _without_values(
+    column: str, counts: list[tuple[MetricUse, Change | None]], ontology: Ontology
+) -> list[WithoutValue]:
+    """`column`을 만들며 가짓수를 센 집계마다, 같은 조건에서 값이 빈 개체를 세는 질의.
 
-
-def _overlap_notes(ir: IR, ontology: Ontology) -> list[str]:
-    """행마다 센 값을 더하면 전체보다 클 수 있는 지표의 안내."""
-    names: dict[str, None] = {}
-    for metric in ir.metrics:
-        if metric.each or not all(isinstance(calc, (Share, RunningTotal)) for calc in metric.calc):
-            continue
-        if isinstance(metric, ValueAggregate):
-            counted = {ref.id for ref in value_dimensions(metric, ontology)}
-            rows = metric.split(ir.dimensions)
-            if metric.aggregate == "count_distinct" and any(
-                not isinstance(ref, DimensionRef) or ref.id not in counted for ref in rows
-            ):
-                names[metric.name] = None
-            continue
-        item = ontology.metrics[metric.id]
-        if isinstance(item, RatioMetric):
-            continue
-        if item.aggregation.counts_items and any(isinstance(ref, PairDimension) for ref in ir.dimensions):
-            names[_label(item)] = None
-        nodes = [node for ref in metric.split(ir.dimensions) for node in dimension_nodes(ref, ontology)]
-        if any(ontology.counts_again(item, node.concept) for node in nodes):
-            names[_label(item)] = None
-    return [f"{name}: 한 대상을 여러 행에서 셀 수 있어, 행의 합이 전체보다 클 수 있다." for name in names]
-
-
-def _label(item: Metric | TimeDimension) -> str:
-    """안내에서 지표나 차원을 부를 이름."""
-    texts = [alias for alias in item.aliases if isinstance(alias, str)]
-    return texts[0] if texts else next((alias.text for alias in item.aliases if not isinstance(alias, str)), item.name)
-
-
-def _dimension_notes(ir: IR, ontology: Ontology) -> list[str]:
-    """차원에 적힌 안내 가운데 이 질의가 그 차원으로 나눈 지표의 것."""
-    notes = [
-        note.text
-        for use in ir.metric_uses()
-        for ref in use.dimensions if isinstance(ref, DimensionRef) and ref.id is not None
-        for note in ontology.dimensions[ref.id].result_notes if note.metric == use.metric
-    ]
-    return list(dict.fromkeys(notes))
-
-
-def _time_notes(ir: IR, ontology: Ontology) -> list[str]:
-    return [*_disordered_notes(ir, ontology), *_month_end_notes(ir, ontology), *_cut_week_notes(ir, ontology)]
-
-
-def _disordered_notes(ir: IR, ontology: Ontology) -> list[str]:
-    """함께 쓴 두 시각의 순서가 뒤바뀐 기록이 있을 수 있을 때의 안내."""
-    used: dict[str, TimeDimension] = {}
-    for kind, id_ in referenced_ids(ir):
-        if kind == "dimension" and isinstance(item := ontology.dimensions[id_], TimeDimension):
-            used[f"{item.source.concept}.{item.source.attribute}"] = item
-    notes = []
-    for constraint in ontology.constraints.values():
-        if constraint.type != "temporal" or constraint.severity != "warning":
-            continue
-        for condition in constraint.conditions:
-            sides = [
-                side if "." in side else f"{constraint.concept}.{side}"
-                for side in (condition.left, condition.right) if side is not None
-            ]
-            if all(side in used for side in sides):
-                names = ", ".join(_label(used[side]) for side in sides)
-                notes.append(f"{names}: 기록된 순서가 뒤바뀐 경우가 섞여 있을 수 있다.")
-    return notes
-
-
-def _month_end_notes(ir: IR, ontology: Ontology) -> list[str]:
-    """비교할 달에는 없는 날이 일별 결과나, 통째로 옮긴 범위의 시작과 끝에 들 수 있을 때의 안내."""
-    for metric in ir.metrics:
-        for change in metric.calc:
-            if not isinstance(change, Change) or change.unit in (PeriodUnit.DAY, PeriodUnit.WEEK):
-                continue
-            grains = [ref.grain for ref in change.compared_in(metric.split(ir.dimensions))]
-            bounds = [
-                time_bounds(item, ontology) for item in (*ir.filters, *metric.filters)
-                if isinstance(item, TimeRangeFilter) and item.dimension == change.time_dimension
-            ]
-            if grains in ([], [Grain.DAY]) and _has_day_to_clamp(bounds, change, is_daily=bool(grains)):
-                return ["비교할 달에 같은 날이 없으면 그 달의 말일과 비교했다."]
-    return []
-
-
-def _cut_week_notes(ir: IR, ontology: Ontology) -> list[str]:
-    """주마다의 값이나 최근 몇 주의 값에, 기간이나 데이터의 끝에서 잘린 주가 들 때의 안내.
-
-    배송 완료 주문의 데이터는 기준일 전날에 끝난 것으로 본다. 주로 나눈 시각의 기간으로 옮기지 못하는 시간 조건이
-    있으면 마지막 주가 결과에 있는지 알 수 없어 데이터의 끝은 알리지 않는다.
+    빈 값이 없는 차원이면 내지 않는다. 비중의 분모처럼 같은 가짓수를 같은 기간에서 다시 집계한 것은 하나만 낸다.
     """
-    dimensions = {ref.ref: ref for ref in ir.dimensions}
-    chosen = [(dimensions[item.dimension], item) for item in ir.having if isinstance(item, DimensionHaving)]
-    row_conditions = [
-        (ref, _periods_of(ref, item.op, item.value))
-        for ref, item in chosen if isinstance(ref, DimensionRef) and _is_time(ref, ontology)
-    ]
-    as_of = ontology.reference_dates[AS_OF_DATE].value
-    notes = []
-    for use in ir.metric_uses():
-        conditions = _time_conditions(use.filters, ontology)
-        by_week = [ref.id for ref in use.dimensions if isinstance(ref, DimensionRef) and ref.grain is Grain.WEEK]
-        last_weeks = [
-            item.dimension for item in use.filters
-            if isinstance(item, TimeRangeFilter) and item.last is not None and item.last.unit is PeriodUnit.WEEK
-        ]
-        for time_id in dict.fromkeys([*by_week, *last_weeks]):
-            periods = [(date.min, as_of if use.orders == "delivered" else date.max)]
-            weeks = days = [(date.min, date.max)]
-            may_miss_the_end = False
-            for id_, found in conditions:
-                if id_ == time_id and found is not None:
-                    periods = _common(periods, found)
-                else:
-                    may_miss_the_end = True
-            for ref, found in row_conditions:
-                if ref not in use.dimensions:
-                    continue
-                if ref.id != time_id or found is None:
-                    may_miss_the_end = True
-                elif ref.grain is Grain.WEEK:
-                    weeks = _common(weeks, found)
-                else:
-                    days = _common(days, found)
-            cuts: list[tuple[date, str]] = []
-            for start, end in periods:
-                if start != week_start(start):
-                    cuts.append((start, f"{start}부터"))
-                if end not in (date.max, week_start(end)) and not (may_miss_the_end and end == as_of):
-                    last = end - timedelta(days=1)
-                    cuts.append((last, f"{last}까지"))
-            notes += [
-                f"{week_start(day)}에 시작하는 주는 {part}의 값이라 한 주가 다 차지 않았다."
-                for day, part in cuts if _is_in(week_start(day), weeks) and _is_in(day, days)
-            ]
-    return list(dict.fromkeys(notes))
-
-
-def _time_conditions(
-    filters: list[Filter], ontology: Ontology
-) -> list[tuple[str | None, list[_Period] | None]]:
-    """시간 조건마다 그 시간 차원과 고르는 기간들."""
-    found: list[tuple[str | None, list[_Period] | None]] = []
-    for item in filters:
-        if isinstance(item, TimeRangeFilter):
-            start, end = time_bounds(item, ontology)
-            found.append((item.dimension, [(start or date.min, end or date.max)]))
-        elif isinstance(item, DimensionFilter) and _is_time(item.dimension, ontology):
-            found.append((item.dimension.id, _periods_of(item.dimension, item.op, item.value)))
-    return found
-
-
-def _periods_of(
-    ref: DimensionRef, op: Op, value: Scalar | list[Scalar] | None
-) -> list[_Period] | None:
-    """조건이 고르는 기간들. 끝은 포함하지 않고, 맞닿은 기간은 하나로 잇는다. 기간으로 옮기지 못하면 `None`이다."""
-    if ref.id is None or ref.grain is None or ref.grain.is_extracted or value is None:
-        return None
-    periods = sorted(_period_at(str(item), ref.grain) for item in (value if isinstance(value, list) else [value]))
-    match op:
-        case Op.GTE:
-            return [(_from(str(value), ref.grain), date.max)]
-        case Op.LT:
-            return [(date.min, _from(str(value), ref.grain))]
-        case Op.GT:
-            return [(periods[0][1], date.max)]
-        case Op.LTE:
-            return [(date.min, periods[0][1])]
-        case Op.BETWEEN if isinstance(value, list):
-            return _common([(_from(str(value[0]), ref.grain), date.max)], [(date.min, periods[-1][1])])
-    joined = periods[:1]
-    for start, end in periods[1:]:
-        if start <= joined[-1][1]:
-            joined[-1] = (joined[-1][0], end)
-        else:
-            joined.append((start, end))
-    if op.is_negative:
-        edges = [date.min, *(edge for period in joined for edge in period), date.max]
-        return list(zip(edges[::2], edges[1::2], strict=True))
-    return joined
-
-
-def _is_in(day: date, periods: list[_Period]) -> bool:
-    return any(start <= day < end for start, end in periods)
-
-
-def _period_at(moment: str, grain: Grain) -> _Period:
-    """시각이 든 단위의 시작과, 다음 단위의 시작."""
-    start = datetime.fromisoformat(moment).date()
-    while not grain.has_start(start):
-        start -= timedelta(days=1)
-    return start, moved_back(start, -1, PeriodUnit(grain.value))
-
-
-def _from(moment: str, grain: Grain) -> date:
-    """시작 시각이 `moment`와 같거나 뒤인 첫 단위의 시작."""
-    start, following = _period_at(moment, grain)
-    return start if datetime.fromisoformat(moment) == datetime.combine(start, time.min) else following
-
-
-def _common(some: list[_Period], others: list[_Period]) -> list[_Period]:
-    """두 기간 목록에 모두 드는 기간들."""
-    pairs = [(max(a, c), min(b, d)) for a, b in some for c, d in others]
-    return [(start, end) for start, end in pairs if start < end]
-
-
-def _is_time(ref: DimensionRef, ontology: Ontology) -> bool:
-    return ref.elapsed is not None or (ref.id is not None and isinstance(ontology.dimensions[ref.id], TimeDimension))
-
-
-def _has_day_to_clamp(bounds: list[tuple[date | None, date | None]], change: Change, is_daily: bool) -> bool:
-    """시작이나 끝이 없는 기간에는 그런 날이 있다고 본다. 달의 끝에서 끝난 범위는 비교할 달의 끝과 맞으므로 뺀다."""
-    first = max((start for start, _ in bounds if start is not None), default=None)
-    end = min((end for _, end in bounds if end is not None), default=None)
-    if first is None or end is None:
-        return True
-    days = [first + timedelta(days=i) for i in range((end - first).days)]
-    if not is_daily:
-        days = [first] if end.day == 1 else [first, days[-1]]
-    return any(moved_back(day, change.shift, change.unit).day != day.day for day in days)
+    found: dict[tuple[str, bool], WithoutValue] = {}
+    for use, change in counts:
+        metric = use.metric
+        if isinstance(metric, str) or metric.aggregate != "count_distinct" or metric.of.id is None:
+            continue
+        label, key = ontology.dimensions[metric.of.id].null_label, (metric.ref, change is not None)
+        if label is not None and key not in found:
+            query = without_value(metric, use, ontology)
+            found[key] = WithoutValue(column, metric.ref, label, metric.per, change, query)
+    return list(found.values())
 
 
 def _output(name: str, table: str | None = None) -> exp.Column:
