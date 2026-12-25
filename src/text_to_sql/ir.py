@@ -7,11 +7,6 @@
 거절은 뜻이 정해지지 않는 IR과 어떤 질문에도 맞는 답이 되지 않는 IR(늘 비거나 늘 같은 값)에만 한다. 이
 검사는 질문을 보지 못하므로, 뜻이 분명하지만 잘못 쓰기 쉬운 IR과 적는 방식만 다른 IR은 거절하지 않고 설명으로
 안내한다.
-
-참조 이름(ref): 지표와 차원은 `name`이 있으면 그 값으로, 없으면 `id`로 서로를
-가리킨다(`order_by.by`, `limit.per`, `having.dimension`, `calc.within`, `calc.along`). 한 IR 안에서
-참조 이름은 겹치지 않아야 한다. 같은 차원을 grain만 바꿔 두 번 쓰거나 `dimensions`에
-`elapsed`를 쓸 때는 `name`을 붙인다.
 """
 
 from __future__ import annotations
@@ -928,6 +923,11 @@ class MetricUse:
 
 class IR(_Model):
     """질문 하나를 적은 IR.
+
+    참조 이름(ref): 지표와 차원은 `name`이 있으면 그 값으로, 없으면 `id`로 서로를
+    가리킨다(`order_by.by`, `limit.per`, `having.dimension`, `calc.within`, `calc.along`). 한 IR 안에서
+    참조 이름은 겹치지 않아야 한다. 같은 차원을 grain만 바꿔 두 번 쓰거나 `dimensions`에
+    `elapsed`를 쓸 때는 `name`을 붙인다.
 
     `totals`는 결과 끝에 합계 행 하나를 더한다. `all`은 행 값을 더하지 않고 `filters`만 건 전체로
     지표를 다시 집계한다. 지표의 `filters`와 `each`는 그대로 걸고, `split_by`는 나눌 차원이 없어 쓰지 않는다.

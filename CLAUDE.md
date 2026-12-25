@@ -16,6 +16,7 @@ uv run python src/load_data.py   # data/raw/*.csv → data/database.duckdb의 br
 uv run python -m text_to_sql.build   # sql/ → silver와 gold를 모두 다시 만들고 검사
 uv run python scripts/column_usage.py    # gold 컬럼마다 쓰이는 곳
 uv run python scripts/session_usage.py <세션 기록 jsonl>   # 메인의 도구 결과와 이어진 조회의 크기
+uv run python scripts/ask.py <질문> --model <모델>   # LLM의 응답, SQL, 결과, 비용. Claude나 OpenRouter의 키가 있어야 한다
 uv run python scripts/show_compiled.py <문항 id>   # 정답 SQL과 컴파일한 SQL, 두 결과
 uv run python scripts/compiled_snapshot.py save|compare <파일>   # 원천이나 컴파일러를 바꾸기 전후의 결과와 조인 수 비교
 uv run ruff check                # lint와 빠진 타입 선언(노트북 제외)

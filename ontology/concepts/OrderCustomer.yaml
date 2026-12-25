@@ -36,7 +36,7 @@ attributes:
   - id: customer_city
     name: Customer City
     description: >
-      고객 레코드에 연결된 배송지 도시.
+      고객 레코드에 연결된 배송지 도시. 소문자이고 악센트와 작은따옴표가 없으며, 하이픈은 공백으로 바꾼 이름이다(`sao paulo`).
     source:
       table: gold.fact_orders
       column: customer_city

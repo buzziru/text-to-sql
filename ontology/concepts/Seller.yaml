@@ -33,7 +33,8 @@ attributes:
 
   - id: seller_city
     name: Seller City
-    description: 판매자 사업장이 위치한 도시
+    description: >
+      판매자 사업장이 위치한 도시. 소문자이고 악센트와 작은따옴표가 없으며, 하이픈은 공백으로 바꾼 이름이다(`sao paulo`).
     source:
       table: gold.dim_sellers
       column: seller_city
