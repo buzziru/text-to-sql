@@ -78,7 +78,7 @@ def test_unsafe_or_broken_sql_is_reported(sql: str, con: duckdb.DuckDBPyConnecti
     assert "실행하지 못했다" in problem
 
 
-def test_baseline_sees_tables_and_the_same_definitions(con: duckdb.DuckDBPyConnection) -> None:
+def test_defined_sql_sees_tables_and_the_same_definitions(con: duckdb.DuckDBPyConnection) -> None:
     prompt = sql_prompt(ONTOLOGY, {}, table_definitions(con))
     assert "CREATE TABLE gold.fact_orders" in prompt
     ids = (*ONTOLOGY.metrics, *ONTOLOGY.dimensions, *ONTOLOGY.rules)
