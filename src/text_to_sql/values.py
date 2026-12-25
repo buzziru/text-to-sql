@@ -100,6 +100,7 @@ class Aggregation(StrEnum):
     MEDIAN = "MEDIAN"
     MIN = "MIN"
     MAX = "MAX"
+    PERCENTILE = "PERCENTILE"
 
     @property
     def counts_every_row(self) -> bool:

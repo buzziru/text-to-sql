@@ -254,14 +254,21 @@ class Counted(_Model):
     orders: OrderScope = "delivered"
 
 
-class Subtrahend(_Model):
-    """앞에 적은 지표에서 뺄 다른 지표.
+class EntityOperand(_Model):
+    """개체마다 집계한 지표를 나눌 다른 지표.
 
-    두 지표를 따로 집계한 뒤 뺀다. `absolute`이면 차이의 절댓값이다.
+    두 지표를 개체마다 따로 집계한 뒤 계산한다. `filters`를 적지 않으면 앞 지표의 `filters`가 그대로 걸리고, 적으면
+    그것만 걸린다(두 번째 구매 금액에서 첫 구매 금액을 뺄 때).
     """
 
     metric: str
     params: Params = {}
+    filters: list[Filter] | None = None
+
+
+class Subtrahend(EntityOperand):
+    """개체마다 집계한 지표에서 뺄 다른 지표. `absolute`이면 차이의 절댓값이다."""
+
     absolute: bool = False
 
 
@@ -292,7 +299,8 @@ class MetricFilter(Counted):
     적는다.
 
     `minus`가 있으면 개체마다 두 지표의 차이를 구해 조건을 건다(결제 금액과 주문 금액이 1 넘게
-    다른 주문). `filters`와 `orders`는 두 지표에 모두 걸린다. 차이가 비면 그 개체는 남기지 않는다.
+    다른 주문). `divide`가 있으면 나눈 값에 건다(배송비가 상품 매출의 30%를 넘는 주문은 metric freight_amount,
+    divide product_amount, > 0.3). `orders`는 두 지표에 모두 걸린다. 계산한 값이 비면 그 개체는 남기지 않는다.
 
     `per`에 개체를 둘 이상 적으면 그 조합마다 집계하고, 조건을 만족하는 조합에 든 행만 남긴다. "한
     주문에서 같은 상품을 2개 이상"은 per ["order", "product"], metric order_item_count, >= 2다. per가
@@ -313,6 +321,7 @@ class MetricFilter(Counted):
     metric: str
     params: Params = {}
     minus: Subtrahend | None = None
+    divide: EntityOperand | None = None
     per: Per
     op: Op
     value: Number | list[Number]
@@ -323,6 +332,7 @@ class MetricFilter(Counted):
         if self.op not in _COMPARISON_OPS:
             raise ValueError("지표 조건에는 비교 연산자와 between만 쓴다")
         _check_value(self.op, self.value)
+        _check_operand(self.minus, self.divide)
         _check_conflict(self.filters)
         return self
 
@@ -334,11 +344,25 @@ Filter = Annotated[
 MetricFilter.model_rebuild()
 
 
+def _check_operand(minus: Subtrahend | None, divide: EntityOperand | None) -> None:
+    if minus is not None and divide is not None:
+        raise ValueError("개체마다 구한 값에 minus와 divide를 함께 쓰지 않는다")
+    for operand in (minus, divide):
+        if operand is not None and operand.filters is not None:
+            _check_conflict(operand.filters)
+
+
+def _check_one_step(filters: list[Filter], minus: Subtrahend | None, divide: EntityOperand | None) -> None:
+    inner = [*filters, *(item for operand in (minus, divide) if operand for item in operand.filters or [])]
+    if any(isinstance(item, MetricFilter) for item in inner):
+        raise ValueError("개체마다 집계하는 값의 filters에는 개체별 지표 조건을 쓰지 않는다")
+
+
 def _flat_filters(filters: Iterable[Filter]) -> Iterator[Filter]:
     for item in filters:
         yield item
         if isinstance(item, MetricFilter):
-            yield from _flat_filters(item.filters)
+            yield from _entity_filters(item)
 
 
 type _Bound = tuple[float, int]
@@ -465,12 +489,15 @@ class EntityDimension(Counted):
     개체를 고르기만 할 때는 `MetricFilter`를 쓴다. `filters`에는 `MetricFilter`를 쓰지 않는다. 지표로 고른 개체
     안에서 다시 순위를 매기는 두 단계의 집계는 아직 다루지 않는다.
 
-    `per`에 개체를 둘 이상 적는 방법은 `MetricFilter`와 같다. 한 주문에서 같은 상품을 산 개수별 매출은 per
+    `per`에 개체를 둘 이상 적는 방법과 `minus`, `divide`는 `MetricFilter`와 같다. 상품의 평균 판매 가격 구간은
+    metric product_amount, divide order_item_count, per product다. 한 주문에서 같은 상품을 산 개수별 매출은 per
     ["order", "product"], metric order_item_count다.
     """
 
     metric: str
     params: Params = {}
+    minus: Subtrahend | None = None
+    divide: EntityOperand | None = None
     per: Per
     filters: list[Filter] = []
     bins: list[float] | None = None
@@ -486,8 +513,8 @@ class EntityDimension(Counted):
             _check_bins(self.bins)
         if self.ntile is not None and (self.bins is not None or self.top_percent is not None):
             raise ValueError("ntile은 bins, top_percent와 함께 쓰지 않는다")
-        if any(isinstance(f, MetricFilter) for f in self.filters):
-            raise ValueError("개체별 집계 차원의 filters에는 개체별 지표 조건을 쓰지 않는다")
+        _check_operand(self.minus, self.divide)
+        _check_one_step(self.filters, self.minus, self.divide)
         _check_conflict(self.filters)
         return self
 
@@ -674,29 +701,78 @@ class Minus(Measure):
 
 _VALUE_AGGREGATES = {
     "avg": "평균", "median": "중앙값", "min": "최솟값", "max": "최댓값", "count_distinct": "가짓수",
+    "percentile": "백분위수",
 }
 
 
-class _EntityValue(_Model):
-    """개체마다 하나인 차원값의 집계. `per`는 개체의 개념이고 `of`는 그 값이다."""
+class _ValueSummary(_Model):
+    """개체마다 하나인 값을 모으는 방식. `at`은 백분위수의 위치다."""
 
-    aggregate: Literal["avg", "median", "min", "max", "count_distinct"]
+    aggregate: Literal["avg", "median", "min", "max", "count_distinct", "percentile"]
+    at: float | None = Field(default=None, gt=0, lt=100)
+
+    @model_validator(mode="after")
+    def _check_position(self) -> Self:
+        if (self.aggregate == "percentile") != (self.at is not None):
+            raise ValueError("at은 percentile에만 쓰고, percentile에는 있어야 한다")
+        return self
+
+    @property
+    def summary(self) -> str:
+        """모으는 방식의 이름."""
+        return _VALUE_AGGREGATES[self.aggregate] if self.at is None else f"하위 {self.at:g}% 위치의 값"
+
+
+def _check_plain(value: DimensionRef) -> None:
+    if value.bins is not None or value.grain is not None:
+        raise ValueError("집계할 값에는 bins와 grain을 쓰지 않는다")
+
+
+class ValueDivisor(_ValueSummary):
+    """`divide`로 나눌 차원값의 집계. 뜻과 적는 방법은 `ValueAggregate`와 같다."""
+
     per: str
     of: DimensionRef
 
     @model_validator(mode="after")
     def _check_value(self) -> Self:
-        if self.of.bins is not None or self.of.grain is not None:
-            raise ValueError("집계할 값에는 bins와 grain을 쓰지 않는다")
+        _check_plain(self.of)
         return self
-
-
-class ValueDivisor(_EntityValue):
-    """`divide`로 나눌 차원값의 집계. 뜻과 적는 방법은 `ValueAggregate`와 같다."""
 
     @property
     def ref(self) -> str:
-        return f"{self.of.id or '경과 기간'}의 {_VALUE_AGGREGATES[self.aggregate]}"
+        return f"{self.of.id or '경과 기간'}의 {self.summary}"
+
+
+class EntityMetric(Counted):
+    """개체마다 집계한 값. 그 값을 다시 집계하려고 `ValueAggregate.of`에 적는다. 개체는 `ValueAggregate.per`다.
+
+    `filters`, `minus`, `divide`는 `MetricFilter`와 같고, 바깥 IR의 `filters`는 여기에 걸리지 않는다. 개체에 든 차원값을
+    먼저 하나로 모아야 하면 `metric`에 그 집계를 적는다.
+    """
+
+    metric: str | ValueDivisor
+    params: Params = {}
+    filters: list[Filter] = []
+    minus: Subtrahend | None = None
+    divide: EntityOperand | None = None
+
+    @model_validator(mode="after")
+    def _check(self) -> Self:
+        _check_operand(self.minus, self.divide)
+        _check_one_step(self.filters, self.minus, self.divide)
+        _check_conflict(self.filters)
+        return self
+
+
+type PerEntity = EntityDimension | MetricFilter | EntityMetric
+
+
+def _entity_filters(entity: PerEntity) -> Iterator[Filter]:
+    yield from _flat_filters(entity.filters)
+    for operand in (entity.minus, entity.divide):
+        if operand is not None and operand.filters is not None:
+            yield from _flat_filters(operand.filters)
 
 
 class Divide(Measure):
@@ -796,7 +872,7 @@ class MetricRef(Measure):
         return self.name or self.id
 
 
-class ValueAggregate(Measure, _EntityValue):
+class ValueAggregate(Measure, _ValueSummary):
     """개체마다 하나인 차원값을 집계한 결과의 지표 열.
 
     승인부터 인계까지 걸린 일수의 평균은 per order, of는 approved_date부터 carrier_date까지의 `elapsed`다.
@@ -810,9 +886,17 @@ class ValueAggregate(Measure, _EntityValue):
 
     값이 없는 개체는 빼고 센다. 두 시점의 순서가 뒤바뀐 기간은 음수로 두고 함께 집계한다. 같은 뜻의 지표가
     있으면 그 지표를 쓰고, 개체마다 지표를 집계한 값으로 나누거나 거르려면 `EntityDimension`이나 `MetricFilter`를 쓴다.
+
+    개체마다 지표를 집계한 값을 다시 집계하려면 `of`에 `EntityMetric`을 적는다. 고객마다 구한 첫 구매 금액의 중앙값은
+    aggregate median, per customer이고 of는 metric product_amount, filters purchase_number = 1이다. `percentile`은 값이
+    작은 쪽부터 센 위치의 값이고 위치는 `at`에 적는다. 팔린 상품 가격의 하위 25%가 갈리는 값은 at 25, per
+    order_item, of metric product_amount다. 상위 25%가 갈리는 값은 at 75다. `per`에 개체를 둘 이상 적으면 조합마다
+    한 번 센다.
     `hidden`은 `MetricRef`와 같다.
     """
 
+    per: Per
+    of: DimensionRef | EntityMetric
     calc: list[Calc] = []
     name: str
     hidden: bool = False
@@ -821,6 +905,12 @@ class ValueAggregate(Measure, _EntityValue):
     def _check(self) -> Self:
         if self.params:
             raise ValueError("차원값의 집계는 파라미터를 받지 않는다")
+        if isinstance(self.of, DimensionRef):
+            _check_plain(self.of)
+        elif self.aggregate == "count_distinct":
+            raise ValueError("개체마다 집계한 지표의 가짓수는 세지 않는다. of에 범주 차원을 적는다")
+        if self.aggregate == "count_distinct" and not isinstance(self.per, str):
+            raise ValueError("가짓수는 per에 개체 하나만 적는다")
         return self
 
     @property
@@ -831,9 +921,9 @@ class ValueAggregate(Measure, _EntityValue):
 type Aggregated = str | ValueAggregate | ValueDivisor
 
 
-def _source_of(metric: Aggregated) -> str | tuple[str, str, DimensionRef]:
+def _source_of(metric: Aggregated) -> str | tuple[str, float | None, Per, DimensionRef | EntityMetric]:
     """무엇을 집계하는지 견줄 값. 차원값의 집계는 이름과 조건을 뺀다."""
-    return metric if isinstance(metric, str) else (metric.aggregate, metric.per, metric.of)
+    return metric if isinstance(metric, str) else (metric.aggregate, metric.at, metric.per, metric.of)
 
 
 def _name_of(metric: str | ValueDivisor) -> str:
@@ -1050,9 +1140,20 @@ class IR(_Model):
 
     def all_filters(self) -> Iterator[Filter]:
         """IR, 지표와 피연산자, 개체별 집계 차원에 걸린 조건을 안쪽 조건까지 모두 낸다."""
-        entities = [d for d in self.dimensions if isinstance(d, EntityDimension)]
-        for owner in (self, *self.metrics, *self.operands(), *entities):
+        for owner in (self, *self.metrics, *self.operands()):
             yield from _flat_filters(owner.filters)
+        for entity in (*self.dimensions, *(metric.of for metric in self.metrics if isinstance(metric, ValueAggregate))):
+            if isinstance(entity, (EntityDimension, EntityMetric)):
+                yield from _entity_filters(entity)
+
+    def entities(self) -> Iterator[tuple[PerEntity, Per]]:
+        """개체마다 지표를 집계하는 자리와 그 개체를 모두 낸다."""
+        for item in (*self.dimensions, *self.all_filters()):
+            if isinstance(item, (EntityDimension, MetricFilter)):
+                yield item, item.per
+        for metric in self.metrics:
+            if isinstance(metric, ValueAggregate) and isinstance(metric.of, EntityMetric):
+                yield metric.of, metric.per
 
     def column_uses(self, metric: ResultMetric) -> Iterator[MetricUse]:
         """지표 열 하나를 계산하려고 집계하는 자리를 낸다."""
@@ -1071,14 +1172,11 @@ class IR(_Model):
                 yield MetricUse(
                     having.metric, having.metric, having.params, having.orders, self.dimensions, self.filters
                 )
-        for entity in (*self.dimensions, *self.all_filters()):
-            if not isinstance(entity, (EntityDimension, MetricFilter)):
-                continue
-            parts: list[EntityDimension | MetricFilter | Subtrahend] = [entity]
-            if isinstance(entity, MetricFilter) and entity.minus is not None:
-                parts.append(entity.minus)
-            for part in parts:
-                yield MetricUse(part.metric, part.metric, part.params, entity.orders, [], entity.filters, entity.per)
+        for entity, per in self.entities():
+            for part in (entity, entity.minus, entity.divide):
+                if part is not None:
+                    filters = entity.filters if part.filters is None else part.filters
+                    yield MetricUse(_name_of(part.metric), part.metric, part.params, entity.orders, [], filters, per)
 
     def _measure_use(self, name: str, metric: Aggregated, measure: Measure) -> MetricUse:
         dimensions = measure.split(self.dimensions)

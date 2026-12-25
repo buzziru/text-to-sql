@@ -50,7 +50,7 @@ from text_to_sql.ir import (
     compared_time,
     divisor_of,
 )
-from text_to_sql.joins import aggregation_of
+from text_to_sql.joins import aggregation_of, row_concept
 from text_to_sql.notes import basis_of, notes_of
 from text_to_sql.ontology import CategoryDimension, Ontology, RatioMetric
 from text_to_sql.periods import moved_back, time_bounds
@@ -494,12 +494,14 @@ def _without_values(
     found: dict[tuple[str, bool], WithoutValue] = {}
     for use, change in counts:
         metric = use.metric
-        if isinstance(metric, str) or metric.aggregate != "count_distinct" or metric.of.id is None:
+        if isinstance(metric, str) or metric.aggregate != "count_distinct":
+            continue
+        if not isinstance(metric.of, DimensionRef) or metric.of.id is None:
             continue
         label, key = ontology.dimensions[metric.of.id].null_label, (metric.ref, change is not None)
         if label is not None and key not in found:
             query = without_value(metric, use, ontology)
-            found[key] = WithoutValue(column, metric.ref, label, metric.per, change, query)
+            found[key] = WithoutValue(column, metric.ref, label, row_concept(metric.per, ontology), change, query)
     return list(found.values())
 
 

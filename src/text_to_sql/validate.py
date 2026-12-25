@@ -15,6 +15,7 @@ from text_to_sql.ir import (
     DimensionRef,
     Divide,
     EntityDimension,
+    EntityMetric,
     Filter,
     Having,
     Measure,
@@ -23,6 +24,8 @@ from text_to_sql.ir import (
     MetricUse,
     Minus,
     PairDimension,
+    Per,
+    PerEntity,
     ResultMetric,
     RunningTotal,
     SegmentFilter,
@@ -44,6 +47,7 @@ from text_to_sql.joins import (
     meet_in_one_row,
     plan_joins,
     releases_orders,
+    row_concept,
     value_fan_outs,
 )
 from text_to_sql.ontology import (
@@ -91,10 +95,7 @@ def referenced_ids(ir: IR) -> set[Reference]:
 
     def dimension(ref: Dimension) -> None:
         if isinstance(ref, EntityDimension):
-            refs.add(("metric", ref.metric))
-            refs.update(("concept", concept) for concept in per_concepts(ref.per))
-            for inner in ref.filters:
-                condition(inner)
+            entity(ref, ref.per)
         elif isinstance(ref, PairDimension):
             refs.add(("dimension", ref.pair))
         elif ref.id is not None:
@@ -112,19 +113,25 @@ def referenced_ids(ir: IR) -> set[Reference]:
         elif isinstance(item, SegmentFilter):
             refs.add(("rule", item.rule))
         elif isinstance(item, MetricFilter):
-            refs.add(("metric", item.metric))
-            refs.update(("concept", concept) for concept in per_concepts(item.per))
-            if item.minus is not None:
-                refs.add(("metric", item.minus.metric))
-            for inner in item.filters:
-                condition(inner)
+            entity(item, item.per)
+
+    def entity(item: PerEntity, per: Per) -> None:
+        refs.update(("concept", concept) for concept in per_concepts(per))
+        for part in (item, item.minus, item.divide):
+            if part is not None:
+                source(part.metric)
+                for inner in part.filters or []:
+                    condition(inner)
 
     def source(metric: Aggregated) -> None:
         if isinstance(metric, str):
             refs.add(("metric", metric))
         else:
-            refs.add(("concept", metric.per))
-            dimension(metric.of)
+            refs.update(("concept", concept) for concept in per_concepts(metric.per))
+            if isinstance(metric.of, EntityMetric):
+                entity(metric.of, metric.per)
+            else:
+                dimension(metric.of)
 
     def measure(item: Measure) -> None:
         for ref in item.split(ir.dimensions):
@@ -194,7 +201,10 @@ def _dimension_problems(ir: IR, ontology: Ontology) -> Iterator[str]:
     refs = [
         *ir.dimensions,
         *(ref for use in ir.metric_uses() for ref in use.dimensions),
-        *(use.metric.of for use in ir.metric_uses() if not isinstance(use.metric, str)),
+        *(
+            use.metric.of for use in ir.metric_uses()
+            if not isinstance(use.metric, str) and isinstance(use.metric.of, DimensionRef)
+        ),
         *(ref for ref, _, _ in conditions),
     ]
     times = [
@@ -312,7 +322,7 @@ def ir_order_problems(ir: IR, ontology: Ontology) -> Iterator[str]:
             if isinstance(use.metric, str):
                 releasable = releases_orders(use.metric, ontology)
             else:
-                releasable = in_one_order(use.metric.per, ontology)
+                releasable = in_one_order(row_concept(use.metric.per, ontology), ontology)
             if not releasable:
                 yield f"{use.name}: 배송 완료 주문으로만 정의된 지표라 orders에 all을 쓰지 못한다"
         elif any(isinstance(ref, DimensionRef) and ref.id == ORDER_STATUS for ref in _read_dimensions(use)) or any(
@@ -344,7 +354,7 @@ def ir_value_problems(ir: IR, ontology: Ontology) -> Iterator[str]:
     """집계할 차원값이 수치인지, 셀 값이 범주인지, `per`의 개체마다 하나로 정해지는지 본다."""
     for use in ir.metric_uses():
         metric = use.metric
-        if isinstance(metric, str):
+        if isinstance(metric, str) or isinstance(metric.of, EntityMetric):
             continue
         if metric.aggregate == "count_distinct":
             if metric.of.id is None or not isinstance(ontology.dimensions[metric.of.id], CategoryDimension):
@@ -361,16 +371,19 @@ def ir_value_problems(ir: IR, ontology: Ontology) -> Iterator[str]:
 
 def ir_per_problems(ir: IR, ontology: Ontology) -> Iterator[str]:
     """`per`에 적은 여러 개체가 한 행에서 짝지어지는지 본다."""
-    for entity in (*ir.dimensions, *ir.all_filters()):
-        if isinstance(entity, (EntityDimension, MetricFilter)):
-            concepts = per_concepts(entity.per)
-            if not meet_in_one_row(concepts, ontology):
-                yield f"{entity.metric}: 한 행에서 짝지어지지 않아 조합마다 집계하지 못한다({', '.join(concepts)})"
+    entities = [(use.name, use.per) for use in ir.metric_uses() if use.per is not None]
+    entities += [(metric.ref, metric.per) for metric in ir.metrics if isinstance(metric, ValueAggregate)]
+    for name, per in dict.fromkeys((name, tuple(per_concepts(per))) for name, per in entities):
+        concepts = list(per)
+        if not meet_in_one_row(concepts, ontology):
+            yield f"{name}: 한 행에서 짝지어지지 않아 조합마다 집계하지 못한다({', '.join(concepts)})"
 
 
 def _read_dimensions(use: MetricUse) -> list[Dimension]:
     """결과를 나누는 차원과, 차원값의 집계면 집계할 값."""
-    return use.dimensions if isinstance(use.metric, str) else [*use.dimensions, use.metric.of]
+    if isinstance(use.metric, str) or isinstance(use.metric.of, EntityMetric):
+        return use.dimensions
+    return [*use.dimensions, use.metric.of]
 
 
 def picks_status(item: Filter, ontology: Ontology) -> bool:

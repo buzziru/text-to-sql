@@ -148,3 +148,10 @@ def test_rows_chosen_from_the_result_are_shown() -> None:
 
 def test_no_condition_shows_nothing() -> None:
     assert shown({"dimensions": [MONTH]}) == []
+
+
+def test_value_of_each_entity_is_explained() -> None:
+    first, second = ({"kind": "dimension", "dimension": "purchase_number", "op": "=", "value": n} for n in (1, 2))
+    assert shown({"metrics": [{"aggregate": "percentile", "at": 25, "per": "customer", "name": "v", "of": {
+        "metric": "product_amount", "filters": [second], "minus": {"metric": "product_amount", "filters": [first]}}}],
+    }) == ["v: 고객마다 구한 상품 매출 - 상품 매출의 하위 25% 위치의 값 (구매 차수: 2, 뺀 값에만 구매 차수: 1)"]

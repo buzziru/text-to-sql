@@ -122,6 +122,8 @@ def ir_key(model: IR) -> str:
     def comparable(item: _Item) -> _Item:
         if item.get("op") in (Op.IN, Op.NOT_IN):
             item["value"] = _unordered(item["value"])
+        if item.get("filters"):
+            item["filters"] = _sorted_filters(item["filters"])
         return {k: v for k, v in item.items() if k != "name"}
 
     def dump(node: BaseModel) -> _Item:

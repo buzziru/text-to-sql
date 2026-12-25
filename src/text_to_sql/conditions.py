@@ -12,16 +12,20 @@ from text_to_sql.ir import (
     DimensionRef,
     Elapsed,
     EntityDimension,
+    EntityMetric,
     Filter,
     MetricFilter,
     MetricRef,
     MetricUse,
     Minus,
     Per,
+    PerEntity,
     PeriodUnit,
     ResultMetric,
     SegmentFilter,
     TimeRangeFilter,
+    ValueAggregate,
+    ValueDivisor,
     operands_of,
 )
 from text_to_sql.ontology import CategoryDimension, Ontology, TimeDimension, label_of
@@ -59,17 +63,21 @@ def _column_conditions(ir: IR, ontology: Ontology) -> Iterator[str]:
             if parts := [*own, *_params(use.params)]:
                 column = metric.ref if role is None else f"{metric.ref} 계산에서 {role} {_measured(use, ontology)}"
                 found.append(f"{column}에만: {', '.join(parts)}")
+        if isinstance(metric, ValueAggregate) and isinstance(metric.of, EntityMetric):
+            value, inside = _per_entity(metric.of, ontology)
+            entity = _entity(metric.per, ontology)
+            found.append(f"{metric.ref}: {entity}마다 구한 {value}의 {metric.summary}{_in_brackets(inside)}")
         yield from dict.fromkeys(found)
 
 
 def _entity_group(ref: EntityDimension, ontology: Ontology) -> str:
-    entity, metric = _entity(ref.per, ontology), label_of(ontology.metrics[ref.metric])
+    entity = _entity(ref.per, ontology)
+    metric, inside = _per_entity(ref, ontology)
     group = f"{entity}별 {metric}"
     if ref.top_percent is not None:
         group = f"{entity} 중 {metric} 상위 {ref.top_percent:g}%"
     elif ref.ntile is not None:
         group += f"에 따라 나눈 1~{ref.ntile}등급(1등급이 가장 큼)"
-    inside = [*(_filter(item, ontology) for item in ref.filters), *_params(ref.params), *_orders(ref.orders)]
     return f"{ref.name}: {group}{_in_brackets(inside)}"
 
 
@@ -110,14 +118,29 @@ def _filter(item: Filter, ontology: Ontology) -> str:
 
 
 def _metric_filter(item: MetricFilter, ontology: Ontology) -> str:
-    value = label_of(ontology.metrics[item.metric])
-    inside = [*(_filter(nested, ontology) for nested in item.filters), *_params(item.params), *_orders(item.orders)]
-    if item.minus is not None:
-        value = f"{value} - {label_of(ontology.metrics[item.minus.metric])}"
-        value = f"절댓값({value})" if item.minus.absolute else value
-        inside += [f"뺀 값에만 {part}" for part in _params(item.minus.params)]
+    value, inside = _per_entity(item, ontology)
     compared = _compared(item.op, item.value, None, ontology)
     return f"{_entity(item.per, ontology)}마다 {value}: {compared}{_in_brackets(inside)}"
+
+
+def _per_entity(item: PerEntity, ontology: Ontology) -> tuple[str, list[str]]:
+    """개체마다 구한 값의 이름과 그 집계에 걸린 조건."""
+    def label(metric: str | ValueDivisor) -> str:
+        return label_of(ontology.metrics[metric]) if isinstance(metric, str) else metric.ref
+
+    value = label(item.metric)
+    inside = [*(_filter(nested, ontology) for nested in item.filters), *_params(item.params), *_orders(item.orders)]
+    for operand, sign, role in ((item.minus, "-", "뺀"), (item.divide, "÷", "나눈")):
+        if operand is None:
+            continue
+        value = f"{value} {sign} {label(operand.metric)}"
+        own = [_filter(nested, ontology) for nested in operand.filters or []] or ["조건 없음"] * (
+            operand.filters is not None and bool(item.filters)
+        )
+        inside += [f"{role} 값에만 {part}" for part in (*own, *_params(operand.params))]
+    if item.minus is not None and item.minus.absolute:
+        value = f"절댓값({value})"
+    return value, inside
 
 
 def _measured(use: MetricUse, ontology: Ontology) -> str:

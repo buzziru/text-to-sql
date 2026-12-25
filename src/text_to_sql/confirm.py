@@ -2,7 +2,17 @@
 
 from collections.abc import Iterator
 
-from text_to_sql.ir import IR, DimensionRef, Divide, EntityDimension, MetricFilter, MetricRef, Minus, TimeRangeFilter
+from text_to_sql.ir import (
+    IR,
+    DimensionRef,
+    Divide,
+    MetricFilter,
+    MetricRef,
+    Minus,
+    Per,
+    PerEntity,
+    TimeRangeFilter,
+)
 from text_to_sql.ontology import Ontology
 from text_to_sql.response import Answer, Response
 
@@ -22,13 +32,13 @@ def _ranges_left_out(ir: IR) -> Iterator[str]:
         ranges = sorted({item.dimension for item in around if isinstance(item, TimeRangeFilter)})
         if not ranges:
             continue
-        inner: list[MetricFilter | EntityDimension] = [item for item in scope if isinstance(item, MetricFilter)]
+        inner: list[tuple[PerEntity, Per]] = [(item, item.per) for item in scope if isinstance(item, MetricFilter)]
         if scope is ir.filters:
-            inner += [item for item in ir.dimensions if isinstance(item, EntityDimension)]
-        for item in inner:
+            inner = [(item, per) for item, per in ir.entities() if not isinstance(item, MetricFilter)] + inner
+        for item, per in inner:
             if "filters" not in item.model_fields_set:
                 yield (
-                    f"per {item.per}, metric {item.metric}에 filters가 없어 전체 기간으로 집계한다. "
+                    f"per {per}, metric {item.metric}에 filters가 없어 전체 기간으로 집계한다. "
                     f"바깥의 {', '.join(ranges)} 범위는 여기에 걸리지 않는다. 같은 기간으로 집계하려면 그 "
                     "time_range를 이 filters에도 적고, 전체 기간이 맞으면 filters를 []로 적는다"
                 )

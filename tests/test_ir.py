@@ -76,6 +76,11 @@ EVERY_PLACE = {
                    "filters": [{"kind": "segment", "rule": "r4"}]}]},
         {"aggregate": "avg", "per": "c3", "of": {"elapsed": {"start": "t7", "end": "t8", "unit": "day"}}, "name": "v"},
         {"aggregate": "max", "per": "c4", "of": {"id": "d2"}, "name": "w"},
+        {"aggregate": "median", "per": ["c5", "c6"], "name": "x", "of": {
+            "metric": "m9", "filters": [{"kind": "segment", "rule": "r6"}],
+            "divide": {"metric": "m10", "filters": [{"kind": "segment", "rule": "r7"}]}}},
+        {"aggregate": "avg", "per": "c5", "name": "y", "of": {
+            "metric": {"aggregate": "max", "per": "c7", "of": {"id": "d3"}}}},
     ],
     "dimensions": [{"id": "t1", "grain": "month"},
                    {"elapsed": {"start": "t2", "end": "t3", "unit": "day"}, "name": "e"},
@@ -90,10 +95,10 @@ EVERY_PLACE = {
 }
 
 EVERY_PLACE_IDS = {
-    *(("metric", f"m{n}") for n in range(1, 9)),
+    *(("metric", f"m{n}") for n in range(1, 11)),
     *(("dimension", f"t{n}") for n in range(1, 9)),
-    *(("rule", f"r{n}") for n in range(1, 6)),
-    ("dimension", "d1"), ("dimension", "d2"), *(("concept", f"c{n}") for n in range(1, 5)),
+    *(("rule", f"r{n}") for n in range(1, 8)),
+    *(("dimension", f"d{n}") for n in range(1, 4)), *(("concept", f"c{n}") for n in range(1, 8)),
     ("time_grain", "t1/month"), ("time_grain", "t5/month"), ("time_grain", "t6/month"),
     ("time_grain", "t4/day"), ("time_grain", "t4/week"),
 }
@@ -657,7 +662,7 @@ INVALID = {
             {"type": "minus", "metric": "order_count"}]}],
          "dimensions": [STATE]}),
     "개체별 집계 차원의 filters에 개체별 지표 조건": Invalid(
-        "개체별 집계 차원의 filters에는 개체별 지표 조건을 쓰지 않는다",
+        "개체마다 집계하는 값의 filters에는 개체별 지표 조건을 쓰지 않는다",
         {"metrics": METRIC, "dimensions": [SELLERS | {"filters": [HAS_ITEM]}]}),
     "개체별 집계 차원을 다른 차원으로 바꾼다": Invalid(
         "split_by의 'sellers'는 온톨로지 차원이 아니라",
@@ -734,8 +739,23 @@ INVALID = {
         "늘 같은 값이다",
         {"metrics": [CITY_COUNT | {"name": "one", "calc": [{"type": "divide", "metric": CITY_COUNT}]}]}),
     "차원값의 합계": Invalid(
-        ".aggregate\n  Input should be 'avg', 'median', 'min', 'max' or 'count_distinct'",
+        ".aggregate\n  Input should be 'avg', 'median', 'min', 'max', 'count_distinct' or 'percentile'",
         {"metrics": [AVERAGE_DAYS | {"aggregate": "sum"}]}),
+    "위치 없는 백분위수": Invalid(
+        "percentile에는 있어야 한다", {"metrics": [AVERAGE_DAYS | {"aggregate": "percentile"}]}),
+    "평균에 위치를 적음": Invalid("at은 percentile에만", {"metrics": [AVERAGE_DAYS | {"at": 25}]}),
+    "개체별 지표의 가짓수": Invalid(
+        "가짓수는 세지 않는다", {"metrics": [CITY_COUNT | {"name": "n", "of": {"metric": "product_amount"}}]}),
+    "개체 여럿의 가짓수": Invalid(
+        "개체 하나만", {"metrics": [CITY_COUNT | {"name": "n", "per": ["order", "seller"]}]}),
+    "개체마다 구한 값에 빼기와 나누기를 함께 씀": Invalid(
+        "함께 쓰지 않는다",
+        {"metrics": [AVERAGE_DAYS | {"of": {
+            "metric": "product_amount", "minus": {"metric": "freight_amount"}, "divide": {"metric": "order_count"}}}]}),
+    "다시 집계할 값 안에서 개체를 고름": Invalid(
+        "개체별 지표 조건을 쓰지 않는다",
+        {"metrics": [AVERAGE_DAYS | {"of": {"metric": "product_amount", "filters": [
+            {"kind": "metric", "metric": "order_count", "per": "customer", "op": ">", "value": 1}]}}]}),
 }
 
 

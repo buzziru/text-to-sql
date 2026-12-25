@@ -13,6 +13,7 @@ from text_to_sql.ir import (
     DimensionHaving,
     DimensionRef,
     EntityDimension,
+    EntityMetric,
     Filter,
     MetricFilter,
     MetricUse,
@@ -25,7 +26,7 @@ from text_to_sql.ir import (
     TimeRangeFilter,
     ValueAggregate,
 )
-from text_to_sql.joins import JoinPlan, dimension_nodes, in_one_order, plan_joins, value_dimensions
+from text_to_sql.joins import JoinPlan, dimension_nodes, in_one_order, plan_joins, row_concept, value_dimensions
 from text_to_sql.ontology import AS_OF_DATE, Ontology, RatioMetric, RuleRef, TimeDimension, label_of
 from text_to_sql.periods import Period, common, is_in, moved_back, periods_of, time_bounds, week_start
 from text_to_sql.validate import looks_beyond_delivered, picks_status, referenced_ids
@@ -53,7 +54,8 @@ def _scopes(use: MetricUse, ontology: Ontology) -> list[str]:
     """집계하는 자리가 세는 주문. 개체를 고르거나 묶는 지표만 주문을 읽으면 그 지표의 것을 낸다."""
     if _reads_orders(use, ontology):
         return [_scope(use.orders, use.filters, ontology)]
-    entities = [item for item in (*use.dimensions, *use.filters) if isinstance(item, (EntityDimension, MetricFilter))]
+    read = [*use.dimensions, *use.filters, *([] if isinstance(use.metric, str) else [use.metric.of])]
+    entities = [item for item in read if isinstance(item, (EntityDimension, EntityMetric, MetricFilter))]
     return [_scope(item.orders, item.filters, ontology) for item in entities]
 
 
@@ -72,7 +74,7 @@ def _reads_orders(use: MetricUse, ontology: Ontology) -> bool:
         metrics: list[Aggregated] = [item.id for item in items]
         refs: list[Dimension] = []
     else:
-        starts_from_orders = in_one_order(use.metric.per, ontology)
+        starts_from_orders = in_one_order(row_concept(use.metric.per, ontology), ontology)
         metrics = [use.metric]
         refs = [*value_dimensions(use.metric, ontology)]
     if starts_from_orders or any(isinstance(item, SegmentFilter) for item in use.filters):

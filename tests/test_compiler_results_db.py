@@ -71,7 +71,52 @@ SOLD_IN_HALF = f""", a AS (SELECT * FROM silver.orders LEFT JOIN silver.order_it
 n AS (SELECT product_id, COUNT(DISTINCT order_id) AS c, SUM(price) AS p FROM a
     WHERE {IN_HALF} AND product_id IS NOT NULL GROUP BY 1)
 """
+FIRST, SECOND = (
+    {"kind": "dimension", "dimension": "purchase_number", "op": "=", "value": n} for n in (1, 2)
+)
+IN_2017 = {"kind": "time_range", "dimension": "purchase_date", "start": "2017-01-01", "end": "2018-01-01"}
+IN_2018 = {"kind": "time_range", "dimension": "purchase_date", "start": "2018-01-01", "end": "2019-01-01"}
 ENTITY_CASES = [
+    Case(
+        "entity_on_one_side_only_counts_as_zero_on_the_other",
+        {"metrics": [{"id": "seller_count"}], "dimensions": [{
+            "metric": "order_count", "filters": [IN_2018], "minus": {"metric": "order_count", "filters": [IN_2017]},
+            "per": "seller", "bins": [0, 10], "name": "growth",
+        }]},
+        """, n AS (SELECT seller_id, COUNT(DISTINCT order_id) FILTER (YEAR(purchased_at) = 2018) AS now,
+        COUNT(DISTINCT order_id) FILTER (YEAR(purchased_at) = 2017) AS before FROM i GROUP BY 1)
+        SELECT CASE WHEN now - before < 0 THEN '0 미만' WHEN now - before < 10 THEN '0 이상 10 미만'
+        ELSE '10 이상' END, COUNT(*) FROM n {} GROUP BY 1""",
+        "", "WHERE now > 0 AND before > 0",
+    ),
+    Case(
+        "divisor_without_filters_shares_them",
+        {"metrics": [{"id": "customer_count"}], "filters": [{
+            "kind": "metric", "metric": "freight_amount", "divide": {"metric": "product_amount"},
+            "filters": [FIRST], "per": "customer", "op": ">", "value": 0.5,
+        }]},
+        """, n AS (SELECT customer_unique_id AS c, SUM(freight_value) FILTER (purchased_at::DATE = day) AS freight,
+        SUM(price) {} AS price FROM i JOIN (SELECT customer_unique_id, MIN(purchased_at)::DATE AS day FROM d GROUP BY 1)
+        USING (customer_unique_id) GROUP BY 1) SELECT COUNT(*) FROM n WHERE freight / price > 0.5""",
+        "FILTER (purchased_at::DATE = day)", "",
+    ),
+    Case(
+        "median_leaves_out_entities_without_the_value",
+        {"metrics": [{"aggregate": "median", "per": "customer", "name": "v", "of": {
+            "metric": "product_amount", "filters": [SECOND]}}]},
+        """, n AS (SELECT customer_unique_id AS c, purchased_at::DATE AS day, SUM(price) AS v FROM i GROUP BY 1, 2),
+        r AS (SELECT c, v, ROW_NUMBER() OVER (PARTITION BY c ORDER BY day) AS k FROM n)
+        SELECT MEDIAN({}::DOUBLE) FROM (SELECT DISTINCT c FROM r)
+        LEFT JOIN (SELECT c, v FROM r WHERE k = 2) USING (c)""",
+        "v", "COALESCE(v, 0)",
+    ),
+    Case(
+        "average_counts_each_combination_once",
+        {"metrics": [{"aggregate": "avg", "per": ["order", "seller"], "name": "v", "of": {
+            "metric": "order_item_count"}}]},
+        """, n AS (SELECT order_id, seller_id, COUNT(*) AS v FROM i GROUP BY 1, 2) SELECT AVG(v) FROM n {}""",
+        "", "JOIN i USING (order_id, seller_id)",
+    ),
     Case(
         "order_with_a_product_bought_twice",
         {"metrics": [{"id": "order_count"}], "filters": [{
