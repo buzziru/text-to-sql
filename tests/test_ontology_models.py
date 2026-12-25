@@ -147,6 +147,7 @@ OPTIONAL: dict[str, set[str]] = {
     },
     "domain_knowledges": {"applies_to", "related_terms"},
     "ambiguous_terms": {"options.metric", "options.rule"},
+    "defined_terms": set(),
     "reference_dates": set(),
     "parameters": {"max_days_between"},
     "excluded_columns": set(),
@@ -365,6 +366,7 @@ def replaced(path: str, old: str, new: str, message: str) -> BrokenFile:
         "constraints/temporal.yaml", "left: order.purchased_at", "left: order_item.shipping_limit_at",
         "없는 이름 order_item.shipping_limit_at",
     ),
+    replaced("glossary.yaml", "- term: 배송비 부담", "- term: 매출", "별칭 매출이 2곳에 있다"),
     replaced("dimensions/order_customer/customer_state.yaml", "name:", "nmae:", "nmae"),
 ])
 def test_load_fails_on_broken_files(root: Path, case: BrokenFile) -> None:

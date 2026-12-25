@@ -32,3 +32,7 @@ ambiguous_terms:
       - label: 재구매 고객(구매일이 2일 이상)
         rule: repeat_customer
       - label: 구매 횟수나 금액으로 따로 정하는 기준
+
+defined_terms:
+  - term: 배송비 부담
+    description: 상품 한 개당 평균 배송비. 배송비의 합을 주문 상품 수로 나눈다.

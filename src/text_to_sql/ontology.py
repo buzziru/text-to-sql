@@ -375,6 +375,11 @@ class AmbiguousTerm(_Model):
     options: Annotated[list[TermOption], Field(min_length=2)]
 
 
+class DefinedTerm(_Model):
+    term: Text
+    description: Text
+
+
 class ReferenceDate(_Model):
     id: Id
     name: Text
@@ -442,6 +447,7 @@ class Ontology:
     constraints: dict[str, Constraint]
     domain_knowledges: dict[str, DomainKnowledge]
     ambiguous_terms: dict[str, AmbiguousTerm]
+    defined_terms: dict[str, DefinedTerm]
     reference_dates: dict[str, ReferenceDate]
     parameters: dict[str, Parameter]
     excluded_columns: dict[str, ExcludedColumns]
@@ -550,6 +556,7 @@ SECTIONS = {
     "constraints": _Section("constraints/*.yaml", Constraint, "constraints"),
     "domain_knowledges": _Section("domain_knowledges/*.yaml", DomainKnowledge),
     "ambiguous_terms": _Section("glossary.yaml", AmbiguousTerm, "ambiguous_terms", "term"),
+    "defined_terms": _Section("glossary.yaml", DefinedTerm, "defined_terms", "term"),
     "reference_dates": _Section("ontology.yaml", ReferenceDate, "reference_dates"),
     "parameters": _Section("ontology.yaml", Parameter, "parameters"),
     "excluded_columns": _Section("excluded_columns.yaml", ExcludedColumns, "excluded_columns"),
@@ -773,7 +780,7 @@ def _missing_in_terms(ontology: Ontology) -> Iterator[str]:
         for item in [*ontology.metrics.values(), *ontology.dimensions.values()]
         for alias in item.aliases
     ]
-    for name, count in Counter([*aliases, *ontology.ambiguous_terms]).items():
+    for name, count in Counter([*aliases, *ontology.ambiguous_terms, *ontology.defined_terms]).items():
         if count > 1:
             yield f"별칭 {name}이 {count}곳에 있다"
 
