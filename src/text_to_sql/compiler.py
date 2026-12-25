@@ -62,15 +62,18 @@ _TOTAL = "합계"
 
 @dataclass(frozen=True)
 class WithoutValue:
-    """가짓수에서 뺀 빈 값. `query`는 값이 빈 `per` 개체의 수를 한 행으로 내고, `label`은 그 빈 값의 이름이다.
+    """가짓수에 넣지 않은 빈 값. `query`는 값이 빈 `per` 개체의 수를 한 행으로 내고, `label`은 그 빈 값의 이름이다.
 
-    `name`은 가짓수를 센 지표 열의 이름이고, `divide`로 나눌 가짓수면 `ValueCount.ref`다. `change`가 비교하는 기간의 빈
-    값은 세지 않는다.
+    결과에 나온 행이 아니라 조건에 맞는 전체에서 센다. `column`은 가짓수를 쓴 결과 열이고, `name`은 그 열의 이름이거나
+    `divide`로 나눌 가짓수의 `ValueDivisor.ref`다. `change`가 있으면 그 계산이 비교하는 기간에서 센 것이다. 두 기간은
+    겹칠 수 있어 수를 더하지 않는다.
     """
 
+    column: str
     name: str
     label: str
     per: str
+    change: Change | None
     query: exp.Select
 
 
@@ -137,7 +140,7 @@ def compile_ir(ir: IR, ontology: Ontology) -> Compiled:
         null_labels=table.null_labels(),
         has_total=ir.totals is not None,
         notes=notes_of(ir, ontology),
-        without_values=_without_values(ir, ontology),
+        without_values=table.without_values,
     )
 
 
@@ -175,12 +178,18 @@ class _Table:
         self._ir = ir
         self._ontology = ontology
         self._is_total = is_total
+        self.without_values: list[WithoutValue] = []
         self._parts: list[_Part] = []
+        self._counts: list[tuple[MetricUse, Change | None]] = []
         self._empty_names = self._names_of_empty_values()
 
     def metric(self, metric: ResultMetric) -> exp.Expr:
+        """지표 열의 식. 가짓수를 셌으면 `without_values`에 그 열의 빈 값을 더한다."""
         source = metric if isinstance(metric, ValueAggregate) else metric.id
-        return self._calculated(source, metric, metric.calc, None)
+        self._counts.clear()
+        value = self._calculated(source, metric, metric.calc, None)
+        self.without_values += _without_values(metric.ref, self._counts, self._ontology)
+        return value
 
     def value(
         self, metric: Aggregated, measure: Measure, before: _Before | None = None,
@@ -205,6 +214,8 @@ class _Table:
             adds_rows=len(dimensions) == len(self.dimensions) and not moved, moved_back=moved,
         )
         use = MetricUse(VALUE, metric, measure.params, measure.orders, dimensions, filters)
+        is_moved = before is not None and filters != [*self._ir.filters, *measure.filters]
+        self._counts.append((use, before.change if before is not None and is_moved else None))
         if measure.each is not None:
             fills = self._is_filled(use) and not measure.each.skip_empty
             return self._column(replace(part, query=self._each(use, measure.each, split)), fills)
@@ -385,19 +396,23 @@ class _Table:
         return [labels[item] if isinstance(item, bool) else item for item in wanted]
 
 
-def _without_values(ir: IR, ontology: Ontology) -> list[WithoutValue]:
-    """가짓수를 세는 자리마다, 같은 범위에서 값이 빈 개체를 세는 질의. 빈 값이 없는 차원이면 내지 않는다."""
-    found: list[WithoutValue] = []
-    for use in ir.metric_uses():
-        if isinstance(use.metric, str) or use.metric.aggregate != "count_distinct" or use.metric.of.id is None:
+def _without_values(
+    column: str, counts: list[tuple[MetricUse, Change | None]], ontology: Ontology
+) -> list[WithoutValue]:
+    """`column`을 만들며 가짓수를 센 집계마다, 같은 조건에서 값이 빈 개체를 세는 질의.
+
+    빈 값이 없는 차원이면 내지 않는다. 비중의 분모처럼 같은 가짓수를 같은 기간에서 다시 집계한 것은 하나만 낸다.
+    """
+    found: dict[tuple[str, bool], WithoutValue] = {}
+    for use, change in counts:
+        metric = use.metric
+        if isinstance(metric, str) or metric.aggregate != "count_distinct" or metric.of.id is None:
             continue
-        label = ontology.dimensions[use.metric.of.id].null_label
-        if label is None:
-            continue
-        counted = WithoutValue(use.name, label, use.metric.per, without_value(use.metric, use, ontology))
-        if counted not in found:
-            found.append(counted)
-    return found
+        label, key = ontology.dimensions[metric.of.id].null_label, (metric.ref, change is not None)
+        if label is not None and key not in found:
+            query = without_value(metric, use, ontology)
+            found[key] = WithoutValue(column, metric.ref, label, metric.per, change, query)
+    return list(found.values())
 
 
 def _output(name: str, table: str | None = None) -> exp.Column:

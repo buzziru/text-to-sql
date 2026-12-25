@@ -791,6 +791,18 @@ def test_empty_group_of_entities_is_named() -> None:
     assert compiled(raw).null_labels == {"group": "값 없음"}
 
 
+def test_order_without_products_keeps_an_empty_count_with_its_name(con: duckdb.DuckDBPyConnection) -> None:
+    result = compiled({"metrics": [{"id": "order_count", "orders": "all"}], "dimensions": [
+        {"metric": "order_count", "per": "product", "orders": "all", "name": "times"}
+    ]})
+    ((expected,),) = con.execute(
+        "SELECT COUNT(*) FROM silver.orders ANTI JOIN silver.order_items USING (order_id)"
+    ).fetchall()
+    counts = dict(con.sql(result.sql()).fetchall())
+    assert result.null_labels == {"times": "상품 없는 주문"}
+    assert counts[None] == expected and 0 not in counts
+
+
 def counted(of: str, per: str) -> dict[str, Any]:
     return {"aggregate": "count_distinct", "of": {"id": of}, "per": per, "name": "value_count"}
 
@@ -813,18 +825,6 @@ def test_empty_values_are_not_counted_and_repeated_rows_count_once(con: duckdb.D
     ).fetchall()
     found: dict[str, set[str | None]] = {}
     for payment, category in rows:
-def test_order_without_products_keeps_an_empty_count_with_its_name(con: duckdb.DuckDBPyConnection) -> None:
-    result = compiled({"metrics": [{"id": "order_count", "orders": "all"}], "dimensions": [
-        {"metric": "order_count", "per": "product", "orders": "all", "name": "times"}
-    ]})
-    ((expected,),) = con.execute(
-        "SELECT COUNT(*) FROM silver.orders ANTI JOIN silver.order_items USING (order_id)"
-    ).fetchall()
-    counts = dict(con.sql(result.sql()).fetchall())
-    assert result.null_labels == {"times": "상품 없는 주문"}
-    assert counts[None] == expected and 0 not in counts
-
-
         found.setdefault(payment, set()).add(category)
     result = compiled({"metrics": [counted("product_category", "order_item")], "dimensions": [{"id": "payment_type"}]})
     assert dict(con.sql(result.sql()).fetchall()) == {name: len(values - {None}) for name, values in found.items()}
@@ -837,6 +837,7 @@ class EmptyCase(NamedTuple):
     per: str
     sql: str
     name: str = "value_count"
+    before: str | None = None
 
 
 EMPTY_ITEMS = (
@@ -846,6 +847,7 @@ EMPTY_ITEMS = (
 IN_2017 = " AND purchased_at >= '2017-01-01' AND purchased_at < '2018-01-01'"
 BY_ITEM = counted("product_category", "order_item")
 OF_ITEMS = {"type": "divide", "metric": {key: value for key, value in BY_ITEM.items() if key != "name"}}
+YEARLY = {**CHANGE, "unit": "year"}
 EMPTY_CASES = [
     EmptyCase(
         "상품 전체", {"metrics": [counted("product_category", "product")]}, "product",
@@ -872,16 +874,59 @@ EMPTY_CASES = [
         "나눌 가짓수", {"metrics": [{"id": "order_count", "calc": [OF_ITEMS]}]}, "order_item", EMPTY_ITEMS,
         name="product_category의 가짓수",
     ),
+    EmptyCase(
+        "통째로 옮긴 비교 기간",
+        {"metrics": [{**BY_ITEM, "calc": [YEARLY]}], "filters": [HALF]},
+        "order_item", f"{EMPTY_ITEMS} AND {IN_HALF}", before=f"{EMPTY_ITEMS} AND {IN_HALF_BEFORE}",
+    ),
+    EmptyCase(
+        "달마다 앞 달과 비교하면 한 달 앞의 범위",
+        {"metrics": [{**BY_ITEM, "calc": [CHANGE]}], "dimensions": [MONTH], "filters": [HALF]},
+        "order_item", f"{EMPTY_ITEMS} AND {IN_HALF}",
+        before=f"{EMPTY_ITEMS} AND purchased_at >= '2017-12-01' AND purchased_at < '2018-06-01'",
+    ),
+    EmptyCase(
+        "기간을 걸지 않으면 비교 기간도 같은 범위라 한 번",
+        {"metrics": [{**BY_ITEM, "calc": [CHANGE]}], "dimensions": [MONTH]}, "order_item", EMPTY_ITEMS,
+    ),
+    EmptyCase(
+        "나눌 가짓수의 비교 기간",
+        {"metrics": [{"id": "order_count", "name": "value_count", "calc": [OF_ITEMS, YEARLY]}], "filters": [HALF]},
+        "order_item", f"{EMPTY_ITEMS} AND {IN_HALF}", name="product_category의 가짓수",
+        before=f"{EMPTY_ITEMS} AND {IN_HALF_BEFORE}",
+    ),
+    EmptyCase(
+        "비중의 분모와 합계 행은 다시 세지 않음",
+        {"metrics": [{**BY_ITEM, "calc": [SHARE, YEARLY]}], "dimensions": [STATE], "filters": [HALF], "totals": "all"},
+        "order_item", f"{EMPTY_ITEMS} AND {IN_HALF}", before=f"{EMPTY_ITEMS} AND {IN_HALF_BEFORE}",
+    ),
+    EmptyCase(
+        "뺄 지표를 나눌 가짓수는 다시 세지 않음",
+        {"metrics": [{"id": "product_amount", "name": "value_count", "calc": [
+            OF_ITEMS, {**FREIGHT, "split_by": {"customer_state": None}},
+        ]}], "dimensions": [STATE]},
+        "order_item", EMPTY_ITEMS, name="product_category의 가짓수",
+    ),
 ]
 
 
 @pytest.mark.parametrize("case", EMPTY_CASES, ids=lambda case: case.label)
 def test_entities_without_the_counted_value_are_reported(case: EmptyCase, con: duckdb.DuckDBPyConnection) -> None:
-    (empty,) = compiled(case.ir).without_values
-    ((expected,),) = con.execute(case.sql).fetchall()
-    assert (empty.name, empty.label, empty.per) == (case.name, "카테고리 없음", case.per)
-    assert con.sql(empty.query.sql(dialect="duckdb")).fetchall() == [(expected,)]
-    assert expected > 0
+    found = compiled(case.ir).without_values
+    queries = [case.sql] if case.before is None else [case.sql, case.before]
+    expected = [con.execute(query).fetchall() for query in queries]
+    assert [con.sql(empty.query.sql(dialect="duckdb")).fetchall() for empty in found] == expected
+    assert [empty.change is not None for empty in found] == [False, True][: len(queries)]
+    assert {(empty.name, empty.label, empty.per) for empty in found} == {(case.name, "카테고리 없음", case.per)}
+    assert all(rows[0][0] > 0 for rows in expected)
+
+
+def test_counts_with_the_same_name_are_told_apart_by_their_column() -> None:
+    found = compiled({"metrics": [
+        {"id": "order_count", "calc": [OF_ITEMS]},
+        {"id": "order_count", "name": "in_2017", "calc": [{**OF_ITEMS, "filters": [YEAR]}], "filters": [YEAR]},
+    ]}).without_values
+    assert [empty.column for empty in found] == ["order_count", "in_2017"]
 
 
 def test_values_that_are_never_empty_are_not_reported() -> None:

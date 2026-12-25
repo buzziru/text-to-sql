@@ -34,7 +34,8 @@ def main(ids: list[str]) -> None:
                     print("컴파일:", con.sql(compiled).fetchall()[:SHOWN_ROWS])
                     for empty in result.without_values:
                         count = con.sql(empty.query.sql(dialect=DIALECT)).fetchall()
-                        print(f"{empty.name}: {empty.label}({empty.per}):", count)
+                        period = "비교 기간" if empty.change else "지금 기간"
+                        print(f"{empty.column}, {empty.name}, {period}: {empty.label}({empty.per}):", count)
 
 
 if __name__ == "__main__":
