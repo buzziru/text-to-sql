@@ -289,8 +289,48 @@ def test_empty_periods_between_the_first_and_last_are_shown(con: duckdb.DuckDBPy
     one_metric = {"metrics": [{"id": "order_count"}], "dimensions": [month]}
     assert {row[0]: row[1] for row in run(one_metric, con)[1]} == {day: values[0] for day, values in rows.items()}
 
-    by_state = {**one_metric, "dimensions": [month, {"id": "customer_state"}]}
-    assert all(orders > 0 for *_, orders in run(by_state, con)[1])
+
+def test_period_without_any_row_is_shown_once_beside_other_dimensions(con: duckdb.DuckDBPyConnection) -> None:
+    month = {"id": "purchase_date", "grain": "month"}
+    by_state = {"metrics": [{"id": "order_count"}, {"id": "average_delivery_days"}], "dimensions": [
+        month, {"id": "customer_state"}, {"id": "payment_installments"},
+    ]}
+    november = date(2016, 11, 1)
+    rows = run(by_state, con)[1]
+    assert [row for row in rows if row[0] == november] == [(november, "(데이터 없음)", None, 0, None)]
+    assert all(row[3] > 0 for row in rows if row[0] != november)
+
+
+class RowChoice(NamedTuple):
+    choice: dict[str, Any]
+    is_shown: bool
+
+
+FEWEST = {"order_by": [{"by": "order_count", "direction": "asc"}]}
+
+
+@pytest.mark.parametrize("case", [
+    RowChoice({**FEWEST, "limit": {"n": 1, "per": ["purchase_date"]}}, is_shown=True),
+    RowChoice({**FEWEST, "limit": {"n": 5}}, is_shown=False),
+    RowChoice({"having": [{"metric": "order_count", "op": "<=", "value": 1}]}, is_shown=False),
+], ids=["limit_per_period", "limit", "having"])
+def test_period_without_any_row_is_not_an_answer(con: duckdb.DuckDBPyConnection, case: RowChoice) -> None:
+    raw = {
+        "metrics": [{"id": "order_count"}],
+        "dimensions": [{"id": "purchase_date", "grain": "month"}, {"id": "customer_state"}],
+        **case.choice,
+    }
+    assert (date(2016, 11, 1) in {row[0] for row in run(raw, con)[1]}) is case.is_shown
+
+
+def test_period_without_any_row_is_left_out_of_calculations(con: duckdb.DuckDBPyConnection) -> None:
+    so_far = {"type": "running_total", "along": "purchase_date"}
+    raw = {
+        "metrics": [{"id": "order_count", "name": "so_far", "calc": [so_far]}],
+        "dimensions": [{"id": "purchase_date", "grain": "month"}, {"id": "customer_state"}],
+    }
+    [row] = [row for row in run(raw, con)[1] if row[0] == date(2016, 11, 1)]
+    assert row == (date(2016, 11, 1), "(데이터 없음)", None)
 
 
 def test_empty_periods_meet_the_filters_on_their_dimension(con: duckdb.DuckDBPyConnection) -> None:
