@@ -37,7 +37,7 @@ class Shown(NamedTuple):
         {"kind": "time_range", "dimension": "purchase_date", "last": {"n": 6, "unit": "month"}},
         "구매 시점: 2018-03-01부터 2018-08-31까지 (최근 6개월)",
     ),
-    Shown(where({"id": "purchase_date", "grain": "month_of_year"}, "=", 11), "구매 시점(연도를 가리지 않은 월): 11"),
+    Shown(where({"id": "purchase_date", "grain": "quarter"}, "=", "2018-01-01"), "구매 시점(분기): 2018-01-01"),
     Shown(where({"id": "customer_state"}, "in", ["SP", "RJ"]), "고객 주(State): SP, RJ"),
     Shown(where({"id": "customer_state"}, "!=", "SP"), "고객 주(State): SP 제외"),
     Shown(where({"id": "payment_installments"}, ">=", 6), "할부 횟수: 6 이상"),

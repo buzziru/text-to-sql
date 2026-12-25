@@ -30,7 +30,10 @@ class GlossaryTerm(_Model):
 
 
 class NewTerm(_Model):
-    """별칭, 뜻을 정한 말, 되물을 말 어디에도 없어 뜻을 짐작해야 하는 말."""
+    """별칭, 뜻을 정한 말, 되물을 말 어디에도 없어 뜻을 짐작해야 하는 말.
+
+    별칭이어도 값을 정하지 않은 말(N일 내 재구매율)이면 든다.
+    """
 
     source: Literal["new"]
     term: Text
