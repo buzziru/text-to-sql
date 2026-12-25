@@ -1,0 +1,6 @@
+{"task": "feat/change-blanks", "round": 2, "commit": "8caf808bac75551c2e965a5648c72a344c07bc05", "date": "2026-12-25",
+ "evaluator": "code-evaluator", "rubric": ".claude/rubrics/code.md",
+ "inputs": ["scripts/show_compiled.py", "src/text_to_sql/aggregate.py", "src/text_to_sql/compiler.py", "src/text_to_sql/ir.py", "src/text_to_sql/joins.py", "src/text_to_sql/notes.py", "src/text_to_sql/periods.py", "tests/test_compiler_results_db.py", "tests/test_validate.py"],
+ "findings": [
+  {"id": "F1", "item": "R4", "severity": "should", "file": "tests/test_compiler_results_db.py", "line": 792, "summary": "test_empty_group_of_entities_is_named에 더한 확인은 표시한 적 있는 ntile 사례가 아니라 새 IR(상품별 product_amount, orders all)이고 기대값 \"값 없음\"이 같은 커밋에서 고친 ontology/CLAUDE.md 62행의 해석으로 정해지므로, 이미 표시한 사례에 확인만 더했다는 테스트 표시 '없음'의 이유가 이 확인에는 맞지 않는다."}
+ ]}

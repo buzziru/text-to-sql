@@ -1,0 +1,6 @@
+{"task": "feat/eval-supplement-tests", "round": 2, "commit": "6066d941f184e28ece79cb204b2aba019badbd9c", "date": "2026-12-21",
+ "evaluator": "code-evaluator", "rubric": ".claude/rubrics/code.md",
+ "inputs": ["eval/dev.jsonl", "eval/test.jsonl", "src/load_data.py", "src/text_to_sql/config.py", "src/text_to_sql/database.py", "src/text_to_sql/ir.py", "tests/test_build.py", "tests/test_eval_set.py", "tests/test_ir.py", "tests/test_ontology.py"],
+ "findings": [
+  {"id": "F1", "item": "R2", "severity": "should", "file": "tests/test_ontology.py", "line": 236, "summary": "test_gold_sql_dates_are_reference_dates는 sql/gold 전체를 이어 붙여 별칭 집합을 보므로, start_date를 쓰는 파일이 03_customer_rfm.sql과 04_dim_sellers.sql 둘이라 한쪽의 `DATE '2017-01-01' AS start_date`를 CURRENT_DATE 같은 리터럴 없는 식으로 바꿔도 다른 파일이 start_date를 채워 통과한다(1라운드 F1의 리터럴 삭제 경우가 파일 하나에서는 남음)."}
+ ]}

@@ -1,0 +1,26 @@
+[
+  {
+    "test": "test_condition_across_two_fan_outs_is_rejected",
+    "expected": "두 지표 모두 거절하고, 걸린 관계는 order_has_reviews와 order_contains_order_item이다. order_count는 grain이 주문이라 리뷰와 상품 항목이 각각 one_to_many로 늘어난다. observable_customer_count는 grain이 고객이라 customer_has_order_customer를 함께 건넌 뒤 주문에서 같은 두 관계로 갈라진다. 리뷰와 상품 항목을 한 행에서 짝짓는 관계가 없다. 거절한다는 것 자체는 지시문에 적힌 사용자 결정이고 ontology/CLAUDE.md에는 없다.",
+    "canon": "ontology/relationships/order_has_reviews.yaml:9, ontology/relationships/order_contains_order_item.yaml:13, ontology/relationships/customer_has_order_customer.yaml:9, ontology/CLAUDE.md:35",
+    "wrong_reading": "고객 단위 지표는 첫 fan-out 관계(customer_has_order_customer)가 하나뿐이라 EXISTS 하나로 걸 수 있다고 보는 해석. 고객 사례가 거른다. 다만 두 관계 가운데 하나가 이미 이어진 경우(상품 항목 단위 지표, 상품 항목 쪽 차원으로 나눈 주문 수)는 사례에 없다"
+  },
+  {
+    "test": "test_ir_that_does_not_fit_ontology_is_rejected",
+    "expected": "사례마다 문제 하나. bins는 수치 차원과 elapsed에만 쓰므로 customer_state(string)와 purchase_date(timestamp)는 거절. time_range와 elapsed는 시간 차원만 받으므로 customer_state는 거절. 조건 값은 차원의 data_type과 맞아야 하고 string은 크기 비교를 못 하며, null_label은 크기 비교에서 빠지므로 review_score > '리뷰 없음'은 거절. labels가 있는 차원은 true/false만 받음(사용자 결정). pix는 payment_type의 value_domain에 없음. top_percent의 값은 참/거짓. SUM인 payment_amount(grain 결제)는 주문을 거쳐 상품 항목으로 갈 때 늘어나므로 seller_state, shipping_limit_date, per seller로 나누면 거절되고, minus/having/split_by/each/MetricFilter/EntityDimension 자리에서도 같다. average_order_value는 분자 product_amount(SUM, grain 상품 항목)가 리뷰로 늘어나 거절되고 분모 order_count(COUNT_DISTINCT)는 나눌 수 있어 문제는 하나다. 리뷰와 발송 기한에 함께 걸린 조건은 거절.",
+    "canon": "ontology/CLAUDE.md:34, ontology/CLAUDE.md:43, ontology/CLAUDE.md:49, ontology/concepts/Payment.yaml:53, src/text_to_sql/ir.py:141, src/text_to_sql/ir.py:441, ontology/metrics/ratios.yaml:9",
+    "wrong_reading": "fan-out 거절을 결과 열의 지표에만 보고 뺄 지표, having, split_by, each, 개체별 집계, 비율의 분자에는 보지 않는 해석. null_label을 크기 비교에도 값으로 받는 해석. 라벨 문자열을 참·거짓 차원의 값으로 받는 해석"
+  },
+  {
+    "test": "test_ir_that_fits_ontology_passes",
+    "expected": "문제 없음. null_label은 = 와 != 에서 값으로 보므로 review_score = '리뷰 없음'과 seller_state != '상품 없는 주문'(order_contains_order_item의 null_label)은 통과. late_delivery_status는 true/false로 받음. purchase_date는 grain month와 날짜를 받음. boleto는 value_domain에 있음. payment_installments는 number이고 payment_amount와 같은 개념이라 bins로 나눔. order_count는 COUNT_DISTINCT라 seller_state로 나눔.",
+    "canon": "ontology/CLAUDE.md:49, ontology/CLAUDE.md:34, ontology/relationships/order_contains_order_item.yaml:15, ontology/dimensions/order/review_score.yaml:21, ontology/concepts/Payment.yaml:53",
+    "wrong_reading": "차원 자신의 null_label만 값으로 보고 관계의 null_label은 거절하는 해석. 수치 차원에는 빈 값 이름도 거절하는 해석. 중복 없이 세는 지표까지 fan-out 차원으로 나누지 못한다고 보는 해석"
+  },
+  {
+    "test": "test_dimension_named_like_per_concept_does_not_hide_fan_out",
+    "expected": "두 사례 모두 Rejection(앞 PR의 기대값 파일과 관계의 type을 대조해 같음을 확인). payment_amount는 SUM이고 grain은 결제다. per=product는 주문에서 상품 항목으로 갈 때 늘어난다. per=order는 늘지 않지만 이름이 order인 차원의 원천이 product라 늘어난다.",
+    "canon": "ontology/CLAUDE.md:34, ontology/CLAUDE.md:40, ontology/metrics/payment_amount.yaml:13, ontology/relationships/order_contains_order_item.yaml:13, ontology/relationships/order_has_payments.yaml:8",
+    "wrong_reading": "차원과 per의 이름이 같으면 하나만 남겨, 가려진 쪽의 fan-out을 보지 못하는 해석"
+  }
+]

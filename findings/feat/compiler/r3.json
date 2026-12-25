@@ -1,0 +1,37 @@
+{
+  "task": "feat/compiler",
+  "round": 3,
+  "commit": "806e153808e5ec3f77ef3e2d2135a1d774414dd2",
+  "date": "2026-12-24",
+  "evaluator": "code-evaluator",
+  "rubric": ".claude/rubrics/code.md",
+  "inputs": [
+    "src/text_to_sql/compiler.py",
+    "src/text_to_sql/compare.py",
+    "src/text_to_sql/ir.py",
+    "ontology/concepts/OrderItem.yaml",
+    "eval/dev.jsonl",
+    "eval/test.jsonl",
+    "tests/eval_set.py",
+    "tests/ir_checks.py",
+    "tests/rule_sql.py",
+    "tests/test_compare.py",
+    "tests/test_compiler_db.py",
+    "tests/test_eval_set.py",
+    "tests/test_ir.py",
+    "tests/test_joins_db.py",
+    "tests/test_ontology.py",
+    "pyproject.toml",
+    "uv.lock"
+  ],
+  "findings": [
+    {
+      "id": "F1",
+      "item": "R5",
+      "severity": "should",
+      "file": "src/text_to_sql/compiler.py",
+      "line": 492,
+      "summary": "값이 NULL이면 거짓으로 판정하게 하는 보호(492줄)가 값 목록에 이름이 하나도 없을 때만 붙어, 수와 관계의 이름을 함께 준 부정 조건에서는 값이 빈 행의 판정이 NULL로 남는다. 질문 '500g짜리 상품이 없고 상품이 든 주문 수'의 IR {metrics:[{id:order_count}], filters:[product_weight not_in [500, '상품 없는 주문']]}은 validate를 통과하고(validate.py 223줄), NOT EXISTS 안의 조건이 `무게 IN (500)`뿐이라 _condition의 lenient(442줄)가 무게 기록이 없는 상품을 해당하는 행으로 보아 그 상품이 든 주문을 뺀다. ontology/CLAUDE.md의 NULL 규칙으로는 빈 무게가 '무게 기록 없음'이라는 값이어서 500과도 관계의 이름과도 다르므로 그 주문은 남아야 한다(같은 행에 거는 경우에도 `NOT (무게 IN (500) OR 이어진 행 없음)`이 NULL이 되어 그 행이 빠진다). 이 조합을 실행하는 테스트는 없다."
+    }
+  ]
+}

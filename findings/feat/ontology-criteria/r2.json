@@ -1,0 +1,6 @@
+{"task": "feat/ontology-criteria", "round": 2, "commit": "6a9d10675e9d861818fe3c6c2c85370cc805c798", "date": "2026-12-23",
+ "evaluator": "code-evaluator", "rubric": ".claude/rubrics/code.md",
+ "inputs": ["eval/dev.jsonl", "eval/test.jsonl", "ontology/concepts/Seller.yaml", "ontology/dimensions/seller_revenue_decile.yaml", "ontology/glossary.yaml", "ontology/metrics/ratios.yaml", "sql/gold/04_dim_customers.sql", "sql/gold/05_customer_rfm.sql", "sql/gold/06_dim_sellers.sql", "src/text_to_sql/ir.py", "src/text_to_sql/validate.py", "tests/test_agent_reads.py", "tests/test_check_irs.py", "tests/test_eval_set.py", "tests/test_evaluator_shell.py", "tests/test_ir.py", "tests/test_joins.py", "tests/test_ontology.py", "tests/test_ontology_models.py", "tests/test_test_run_guard.py", "tests/test_validate.py"],
+ "findings": [
+  {"id": "F1", "item": "R4", "severity": "should", "file": "tests/test_ir.py", "line": 621, "summary": "c3fa44c의 '테스트: 없음(형식 사례라 함께 넣음)'은 tests/CLAUDE.md의 '기대값을 정하려면 정본을 해석해야 하는 테스트는 층과 대상, 형식을 가리지 않고 test-author가 쓴다'와 맞지 않는다. 이 통과 사례의 기대값은 Minus 설명의 나눌 지표 규칙을 해석해야 정해진다."}
+ ]}

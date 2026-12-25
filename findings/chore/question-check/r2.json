@@ -1,0 +1,4 @@
+{"task": "chore/question-check", "round": 2, "commit": "9dc9aa5776c02100be7e73da19c0eb13b6186fe8", "date": "2026-12-24",
+ "evaluator": "code-evaluator", "rubric": ".claude/rubrics/code.md",
+ "inputs": ["tests/test_agent_reads.py", "tests/test_check_irs.py"],
+ "findings": []}

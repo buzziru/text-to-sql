@@ -1,0 +1,6 @@
+{"task": "feat/reader-nudge", "round": 1, "commit": "7b7cd684dd22b328288ec9b2c7bed8b71c67ba27", "date": "2026-12-23",
+ "evaluator": "code-evaluator", "rubric": ".claude/rubrics/code.md",
+ "inputs": ["tests/test_lookup_total.py"],
+ "findings": [
+  {"id": "F1", "item": "R2", "severity": "should", "file": "tests/test_lookup_total.py", "line": 50, "summary": "구간을 끊는 도구의 사례를 구현의 lookup_total.ENDS_RUN에서 가져오므로, ENDS_RUN에서 Write, NotebookEdit, Agent, AskUserQuestion 가운데 하나가 빠져도 그 사례만 사라지고 테스트는 통과한다(Edit만 42행 사례가 따로 잡는다)."}
+ ]}

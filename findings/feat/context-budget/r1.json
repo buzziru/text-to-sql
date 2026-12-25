@@ -1,0 +1,7 @@
+{"task": "feat/context-budget", "round": 1, "commit": "4cd6e26e92846363f3222b5b11a21dd9b84db75c", "date": "2026-12-22",
+ "evaluator": "code-evaluator", "rubric": ".claude/rubrics/code.md",
+ "inputs": ["tests/test_read_limit.py", "tests/test_type_rules.py"],
+ "findings": [
+  {"id": "F1", "item": "R2", "severity": "should", "file": "tests/test_read_limit.py", "line": 21, "summary": "offset이 1보다 크고 limit도 있는 사례가 없어, 범위 끝을 start + limit 대신 limit으로 잘못 계산해 상한을 넘는 중간 범위를 통과시켜도 테스트가 모두 통과한다."},
+  {"id": "F2", "item": "new", "severity": "should", "file": ".claude/hooks/read_limit.py", "line": 21, "summary": "Read는 .ipynb에서 offset과 limit을 무시하고 노트북 전체를 돌려주는데 hook은 원문 JSON의 그 줄 범위만 세므로, 안내대로 작은 범위를 주면 메인이 노트북 전체를 읽어도 막지 못하고 테스트에도 .ipynb 사례가 없다."}
+ ]}

@@ -1,0 +1,8 @@
+{"task": "feat/customer-purchase-dates", "round": 1, "commit": "39b52f5ae2814ec572fd2b3f6407690ddc923345", "date": "2026-12-21",
+ "evaluator": "code-evaluator", "rubric": ".claude/rubrics/code.md",
+ "inputs": ["ontology/concepts/Customer.yaml", "ontology/concepts/Product.yaml", "ontology/concepts/Review.yaml", "ontology/dimensions/customer_city.yaml", "ontology/dimensions/customer_state.yaml", "ontology/dimensions/first_purchase_date.yaml", "ontology/dimensions/last_purchase_date.yaml", "ontology/dimensions/purchase_date.yaml", "ontology/glossary.yaml", "ontology/metrics/order_item_count.yaml", "eval/dev.jsonl", "eval/test.jsonl", "tests/test_ontology.py"],
+ "findings": [
+  {"id": "F1", "item": "new", "severity": "should", "file": "eval/test.jsonl", "line": 36, "summary": "glossary.yaml이 '판매 상품 수'를 되물을 말로 옮겼는데 T36은 같은 표현('판매된 상품 수', note의 '판매 상품 수')을 kind normal, 정답 order_item_count 하나로 두어, 온톨로지대로 되묻는 답이 평가에서 틀린 것으로 채점될 수 있다."},
+  {"id": "F2", "item": "R4", "severity": "should", "file": "ontology/metrics/order_item_count.yaml", "line": 7, "summary": "'판매 상품 수'를 개수와 종류 수로 갈리는 말로 보고 glossary로 옮겼으나, 같은 방식으로 갈리는 '주문 상품 수'는 order_item_count 별칭으로 남아 ontology/CLAUDE.md의 여러 뜻 말 규약을 한쪽에만 적용했다(사용자가 이 별칭을 따로 승인했다면 해당 없음)."},
+  {"id": "F3", "item": "R2", "severity": "should", "file": "tests/test_ontology.py", "line": 428, "summary": "test_customer_purchase_attributes_match_silver_orders는 silver 기준 고객이 dim_customers에 없거나 dim_customers에만 있는 고객을 건너뛰어, 고객 행이 빠지거나 더해진 위반을 넣어도 통과한다."}
+ ]}

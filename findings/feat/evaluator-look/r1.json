@@ -1,0 +1,9 @@
+{"task": "feat/evaluator-look", "round": 1, "commit": "3fb56c3afb65e999f3094db955e2ced65962d0ac", "date": "2026-12-22",
+ "evaluator": "code-evaluator", "rubric": ".claude/rubrics/code.md",
+ "inputs": ["tests/test_evaluator_shell.py", "tests/test_look.py", "tests/test_read_limit.py", "tests/test_shell_guard.py"],
+ "findings": [
+  {"id": "F1", "item": "R2", "severity": "should", "file": "tests/test_evaluator_shell.py", "line": 66, "summary": "스크립트 실행 테스트가 오류가 나는 입력 두 개만 넣어, `__main__`에서 거절 뒤의 `sys.exit(2)`가 빠져 `git status` 같은 명령이 모두 허용되어도 통과한다(거절되는 정상 입력의 종료 코드 2와 허용되는 look.py 입력의 0을 보지 않는다)."},
+  {"id": "F2", "item": "R2", "severity": "should", "file": "tests/test_evaluator_shell.py", "line": 64, "summary": "hook 등록 검사가 명령의 끝부분만 보고 matcher와 앞의 `*agent_id*` 조건은 보지 않아, matcher에서 Bash가 빠지거나 조건이 틀려 hook이 돌지 않아도 통과한다."},
+  {"id": "F3", "item": "R2", "severity": "should", "file": "tests/test_evaluator_shell.py", "line": 58, "summary": "셸이 있는 평가 에이전트를 `tools:` 줄의 Bash로만 찾아, `tools` 줄이 없어 모든 도구를 물려받거나 PowerShell만 받은 검증·권한 에이전트가 LOOK_ONLY에서 빠져도 통과한다."},
+  {"id": "F4", "item": "new", "severity": "should", "file": "tests/test_read_limit.py", "line": 55, "summary": "누적 상한은 테스트하지만 압축 뒤(SessionStart) 누적 기록을 지우는 분기는 테스트가 없어, 이 분기가 깨져 압축 뒤에도 Read가 계속 막혀도 드러나지 않는다."}
+ ]}

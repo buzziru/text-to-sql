@@ -1,0 +1,4 @@
+{"task": "feat/gold-payment-review", "round": 1, "commit": "c5a65f97fdd7b327aed98be50f26e9665655ac45", "date": "2026-12-25",
+ "evaluator": "code-evaluator", "rubric": ".claude/rubrics/code.md",
+ "inputs": ["eval/dev.jsonl", "eval/test.jsonl", "ontology/concepts/Payment.yaml", "ontology/concepts/Review.yaml", "ontology/metrics/payment_amount.yaml", "ontology/metrics/payment_count.yaml", "ontology/metrics/review.yaml", "ontology/relationships/order_has_payments.yaml", "ontology/relationships/order_has_reviews.yaml", "sql/gold/08_fact_payments.sql", "sql/gold/09_fact_reviews.sql", "tests/test_compiler_db.py", "tests/test_ontology.py"],
+ "findings": []}

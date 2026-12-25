@@ -1,0 +1,6 @@
+{"task": "fix/ir-compiler-shape", "round": 3, "commit": "13386067419cc1148ea453b198c700ab8ff9c801", "date": "2026-12-25",
+ "evaluator": "code-evaluator", "rubric": ".claude/rubrics/code.md",
+ "inputs": ["src/text_to_sql/aggregate.py", "src/text_to_sql/compiler.py", "src/text_to_sql/grouped.py", "src/text_to_sql/ir.py", "src/text_to_sql/joins.py", "src/text_to_sql/ontology.py", "src/text_to_sql/validate.py", "tests/test_compiler_results_db.py", "tests/test_joins.py", "tests/test_ontology_models.py", "tests/test_validate.py", "tests/conftest.py", "tests/test_opened.py", "tests/test_unchanged.py", "tests/unchanged.py"],
+ "findings": [
+  {"id": "F1", "item": "R2", "severity": "should", "file": "tests/conftest.py", "line": 27, "summary": "opened_on_any_import가 파일마다 연 모듈을 하나만 담아, 공용 모듈 A와 B가 import될 때 같은 파일을 열고 READ_BY에 A만 있으면 B만 쓰는 대상 테스트는 빠진 등록을 알리지 않고 그 파일이 바뀌어도 건너뛴다(지금 저장소에는 이런 모듈 쌍이 보이지 않는다)."}
+ ]}

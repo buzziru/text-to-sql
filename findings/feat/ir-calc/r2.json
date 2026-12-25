@@ -1,0 +1,4 @@
+{"task": "feat/ir-calc", "round": 2, "commit": "b3b6f5ebdc64567206b51dee6b4fe76a5dd3f881", "date": "2026-12-23",
+ "evaluator": "code-evaluator", "rubric": ".claude/rubrics/code.md",
+ "inputs": ["eval/dev.jsonl", "eval/test.jsonl", "ontology/business_rules/overpaid_order.yaml", "ontology/dimensions/same_state_shipping.yaml", "ontology/dimensions/seller_state.yaml", "ontology/metrics/payment_amount.yaml", "src/text_to_sql/ir.py", "src/text_to_sql/ir_forms.py", "src/text_to_sql/validate.py", "tests/test_eval_set.py", "tests/test_ir.py", "tests/test_validate.py"],
+ "findings": []}

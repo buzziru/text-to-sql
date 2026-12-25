@@ -1,0 +1,7 @@
+{"task": "feat/fewer-joins", "round": 2, "commit": "7f2459f3bd8b2a624cdc2b08d0a515a4ed6234b9", "date": "2026-12-24",
+ "evaluator": "code-evaluator", "rubric": ".claude/rubrics/code.md",
+ "inputs": ["src/text_to_sql/aggregate.py", "src/text_to_sql/copies.py", "src/text_to_sql/ir.py", "src/text_to_sql/joins.py", "src/text_to_sql/validate.py", "tests/test_compiler_db.py", "tests/test_compiler_results_db.py", "tests/test_copies.py", "tests/test_joins_db.py", "tests/test_validate.py"],
+ "findings": [
+  {"id": "F1", "item": "R4", "severity": "should", "file": "src/text_to_sql/validate.py", "line": 347, "summary": "어느 grain이 기간을 정하지 않는지는 Grain 값 하나로 정해지는데 (Grain.DAY_OF_WEEK, Grain.HOUR) 목록을 검사 안에 적어, 값 하나로 답이 정해지는 규칙은 그 enum의 속성으로 둔다는 src/CLAUDE.md 규약과 어긋난다(고치기 전에는 Grain.is_extracted 속성을 썼다)."},
+  {"id": "F2", "item": "new", "severity": "should", "file": "src/text_to_sql/aggregate.py", "line": 96, "summary": "own_column이 이제 값이 같은 바깥 질의의 컬럼을 돌려줄 수 있는데 docstring은 '이 질의의 것을 준다'로 남아 바뀐 동작과 맞지 않는다."}
+ ]}

@@ -1,0 +1,73 @@
+{
+  "task": "feat/sql-build",
+  "round": 1,
+  "commit": "3d955f4022d35e5bc3bddc1cd2352615ee8d215a",
+  "date": "2026-12-14",
+  "evaluator": "code-evaluator",
+  "rubric": ".claude/rubrics/code.md",
+  "inputs": [
+    "sql/checks/foreign_key.sql",
+    "sql/checks/missing_category_translation.sql",
+    "sql/checks/negative_amount.sql",
+    "sql/checks/primary_key.sql",
+    "sql/checks/purchase_after_approval.sql",
+    "sql/checks/unapplied_city_correction.sql",
+    "sql/gold/01_fact_orders.sql",
+    "sql/silver/01_orders.sql",
+    "sql/silver/02_order_items.sql",
+    "sql/silver/03_order_payments.sql",
+    "sql/silver/04_order_reviews.sql",
+    "sql/silver/05_products.sql",
+    "sql/silver/06_sellers.sql",
+    "sql/silver/07_category_translation.sql",
+    "sql/silver/08_city_corrections.sql",
+    "sql/silver/09_customers.sql",
+    "sql/silver/10_geolocation.sql",
+    "sql/silver/11_v_order_quality.sql",
+    "src/text_to_sql/build.py",
+    "src/text_to_sql/config.py",
+    "tests/test_build.py"
+  ],
+  "findings": [
+    {
+      "id": "F1",
+      "item": "new",
+      "severity": "should",
+      "file": "sql/checks/primary_key.sql",
+      "line": 4,
+      "summary": "city_corrections를 기본 키 검사에서 빼고 테이블에도 키가 없어서, 같은 (state, zip_code_prefix, original_city) 교정이 두 번 들어가고 customers에 맞는 행이 없으면 geolocation 행이 오류 없이 늘어난다."
+    },
+    {
+      "id": "F2",
+      "item": "new",
+      "severity": "should",
+      "file": "tests/test_build.py",
+      "line": 49,
+      "summary": "성공한 build의 결과를 같은 연결에서만 조회하므로 build.py의 con.commit()을 지워도 테스트가 모두 통과해, 결과가 실제로 저장되는지는 확인하지 못한다."
+    },
+    {
+      "id": "F3",
+      "item": "new",
+      "severity": "should",
+      "file": "sql/checks/unapplied_city_correction.sql",
+      "line": 3,
+      "summary": "교정이 geolocation의 정규화한 도시명과 맞는지만 보므로, 정규화하지 않은 customer_city와 비교하는 silver.customers에서 표기 차이(하이픈, 작은따옴표, 악센트)로 교정이 빠져도 잡지 못한다."
+    },
+    {
+      "id": "F4",
+      "item": "new",
+      "severity": "should",
+      "file": "sql/checks/missing_category_translation.sql",
+      "line": 3,
+      "summary": "번역이 없는 경우만 보므로, 원본에 이미 있는 카테고리를 교정표에 더하면 UNION ALL 뷰 product_category_name_translation_all에 같은 카테고리가 두 행 생겨 조인 결과가 늘어나도 어떤 검사에도 걸리지 않는다."
+    },
+    {
+      "id": "F5",
+      "item": "new",
+      "severity": "should",
+      "file": "src/text_to_sql/build.py",
+      "line": 16,
+      "summary": "except Exception은 KeyboardInterrupt를 잡지 않아 노트북에서 실행을 중단하면 롤백되지 않고 트랜잭션이 열린 채 남을 수 있으며, 그러면 같은 연결의 다음 build가 con.begin()에서 실패한다."
+    }
+  ]
+}

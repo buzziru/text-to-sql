@@ -1,0 +1,8 @@
+{"task": "feat/context-budget", "round": 2, "commit": "37635da076f25d60f4cf2e1af8438c21963b31aa", "date": "2026-12-22",
+ "evaluator": "code-evaluator", "rubric": ".claude/rubrics/code.md",
+ "inputs": ["tests/test_look.py", "tests/test_read_limit.py", "tests/test_type_rules.py"],
+ "findings": [
+  {"id": "F1", "item": "new", "severity": "should", "file": ".claude/harness/look.py", "line": 43, "summary": "YAML 항목을 id 줄로만 찾아서, id 없이 `- term:`으로 적는 ontology/glossary.yaml의 되물을 말 두 개(배송비 비중, 판매 상품 수)가 통째로 빠지고 --find로 찾아도 '찾은 것 없음'이 나온다."},
+  {"id": "F2", "item": "R2", "severity": "should", "file": "tests/test_look.py", "line": 23, "summary": "목록 항목 뒤에 들여쓰기가 더 얕은 키가 오는 사례(ontology/domain_knowledges/Brazil_CEP.yaml의 facts 뒤 applies_to)가 없어, look.py 49행의 <=를 ==로 잘못 써 마지막 항목의 끝이 파일 끝까지 늘어나도 테스트가 모두 통과한다."},
+  {"id": "F3", "item": "R2", "severity": "should", "file": "tests/test_look.py", "line": 9, "summary": "타입을 적은 최상위 대입 사례가 없어, look.py의 AnnAssign 분기가 빠져 tests/test_ontology_models.py 115행의 OPTIONAL 같은 정의를 놓쳐도 테스트가 모두 통과한다."}
+ ]}

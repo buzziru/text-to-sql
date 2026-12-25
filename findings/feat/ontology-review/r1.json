@@ -1,0 +1,24 @@
+{
+  "task": "feat/ontology-review",
+  "round": 1,
+  "commit": "76c2c6e87086434d35d4c722b43d4d1fe21932cf",
+  "date": "2026-12-14",
+  "evaluator": "code-evaluator",
+  "rubric": ".claude/rubrics/code.md",
+  "inputs": ["ontology/CLAUDE.md","ontology/business_rules/repeat_customer.yaml","ontology/business_rules/valid_order.yaml","ontology/concepts/Order.yaml","ontology/concepts/OrderItem.yaml","ontology/concepts/Payment.yaml","ontology/concepts/ProductCategory.yaml","ontology/concepts/Review.yaml","ontology/constraints/order.yaml","ontology/constraints/payment_amount.yaml","ontology/dimensions/customer_city.yaml","ontology/dimensions/customer_state.yaml","ontology/dimensions/product_category.yaml","ontology/dimensions/purchase_date.yaml","ontology/domain_knowledges/Brazil_CEP.yaml","ontology/metrics/customer_count.yaml","ontology/metrics/customer_spend.yaml","ontology/metrics/freight_amount.yaml","ontology/metrics/order_count.yaml","ontology/metrics/order_item_count.yaml","ontology/metrics/order_payment_values.yaml","ontology/metrics/product_revenue.yaml","ontology/metrics/ratios.yaml","ontology/relationships/customer_writes_reviews.yaml","ontology/relationships/order_has_payments.yaml","ontology/relationships/product_belongs_to_category.yaml","tests/test_ontology.py"],
+  "findings": [
+    {"id": "F1", "item": "new", "severity": "should", "file": "ontology/metrics/order_payment_values.yaml", "line": 19, "summary": "원천 silver.order_payments의 한 행은 결제 레코드(order_id, payment_sequential)인데 grain을 order로 적어 ontology/CLAUDE.md의 grain 정의와 어긋나고, 컴파일러가 주문당 한 행으로 믿고 다른 주문 단위 지표와 바로 조인하면 분할 결제 주문의 금액이 중복 집계된다."},
+    {"id": "F2", "item": "new", "severity": "should", "file": "ontology/business_rules/repeat_customer.yaml", "line": 11, "summary": "condition의 purchase_timestamp는 속성 id이고 실제 컬럼은 silver.orders와 gold.fact_orders 모두 order_purchase_timestamp라서, 컬럼 이름으로 그대로 실행되는 valid_order의 condition과 같은 방식으로 SQL에 넣으면 실패한다."},
+    {"id": "F3", "item": "R1", "severity": "should", "file": "ontology/metrics/customer_count.yaml", "line": 21, "summary": "원천 gold.fact_orders가 어느 개념이나 관계의 mapping에도 나오지 않아 silver.orders·silver.customers에 있는 차원과 잇는 조인 키가 정의에 없으며(customer_spend, order_count도 같다), 온톨로지의 source와 mapping만으로 SQL을 만든다는 계획을 따르려면 grain.attribute로 잇는다는 규약이 필요하다."},
+    {"id": "F4", "item": "new", "severity": "should", "file": "ontology/dimensions/customer_state.yaml", "line": 6, "summary": "별칭 '주'가 기간의 주(week)와 겹치고 purchase_date의 time_grains에는 week가 없어, '주별 매출 추이' 같은 주간 질문이 거절되지 않고 브라질 주별 집계로 잘못 풀릴 수 있다."},
+    {"id": "F5", "item": "new", "severity": "should", "file": "ontology/metrics/ratios.yaml", "line": 79, "summary": "별칭 '배송비 비중'은 배송비를 포함한 전체 금액에서 배송비가 차지하는 몫으로 읽히지만 이 지표의 분모는 배송비를 뺀 product_revenue라서, 비중을 묻는 질문에 실제보다 큰 값을 답한다."},
+    {"id": "F6", "item": "new", "severity": "should", "file": "ontology/metrics/ratios.yaml", "line": 6, "summary": "'객단가'는 고객 한 명당 평균 구매액의 뜻으로도 쓰여 revenue_per_customer(고객당 평균 매출)와 헷갈리는데, average_order_value의 별칭으로만 두고 설명에 고객당 값이 아니라는 구분이 없다."},
+    {"id": "F7", "item": "new", "severity": "should", "file": "ontology/dimensions/product_category.yaml", "line": 13, "summary": "카테고리가 없는 상품이 있는데(product_belongs_to_category의 설명) 이 차원에는 그 상품을 남길지 정한 값이나 result_notes가 없어, 컴파일러가 inner join을 쓰면 카테고리별 매출의 합이 안내 없이 전체 매출보다 작아진다."},
+    {"id": "F8", "item": "new", "severity": "should", "file": "ontology/dimensions/customer_city.yaml", "line": 10, "summary": "이름이 같은 도시가 여러 주에 있어 주와 함께 나눠야 한다는 조건이 설명 문장에만 있고 컴파일러가 읽을 키가 없어, IR이 customer_city만 고르면 다른 주의 같은 이름 도시가 한 행으로 합산된다."},
+    {"id": "F9", "item": "new", "severity": "should", "file": "ontology/dimensions/purchase_date.yaml", "line": 20, "summary": "여러 기간에 주문한 고객은 기간마다 세어져 월별 customer_count의 합이 전체 고객 수보다 커지는데, 같은 성질의 customer_state·customer_city와 달리 result_notes가 없다."},
+    {"id": "F10", "item": "new", "severity": "should", "file": "ontology/relationships/customer_writes_reviews.yaml", "line": 17, "summary": "via가 거치는 customer_has_order_customer는 customer_unique_id가 고유하지 않은 silver.customers의 자기 조인이라 mapping대로 조인하면 재주문 고객의 리뷰가 주문 수만큼 중복되며, 지금 있는 지표·차원의 경로에는 걸리지 않는다."},
+    {"id": "F11", "item": "new", "severity": "should", "file": "tests/test_ontology.py", "line": 96, "summary": "grain은 속성 이름이 개념에 있는지만 보고 그 속성이 원천 테이블에서 행마다 고유한지 확인하지 않아, F1처럼 원천 한 행의 단위와 다른 grain이 통과한다."},
+    {"id": "F12", "item": "new", "severity": "should", "file": "tests/test_ontology.py", "line": 80, "summary": "직접 조인 관계는 컬럼 존재만 보고 type이 '하나'라고 한 쪽의 조인 키가 고유한지 확인하지 않아, 예를 들어 UNION ALL 뷰를 target으로 둔 product_belongs_to_category의 키가 중복되면 카테고리별 매출이 중복 집계되어도 통과한다."},
+    {"id": "F13", "item": "new", "severity": "should", "file": "tests/test_ontology.py", "line": 119, "summary": "업무 규칙은 scope.concept만 확인하고 지표가 쓰지 않는 규칙의 condition은 실행하지 않아, F2처럼 없는 컬럼을 쓴 condition이 통과한다."}
+  ]
+}

@@ -1,0 +1,6 @@
+{"task": "feat/purchase-quantity", "round": 2, "commit": "0ef14143ec336a089dbe880cecbf0b744207b7cc", "date": "2026-12-24",
+ "evaluator": "code-evaluator", "rubric": ".claude/rubrics/code.md",
+ "inputs": ["eval/briefs/brief_common.md", "eval/briefs/brief_test.md", "eval/dev.jsonl", "eval/test.jsonl", "src/text_to_sql/ir.py", "src/text_to_sql/ir_forms.py", "src/text_to_sql/joins.py", "src/text_to_sql/validate.py", "tests/test_agent_reads.py", "tests/test_eval_set.py", "tests/test_ir.py", "tests/test_joins.py", "tests/test_joins_db.py", "tests/test_test_marks.py", "tests/test_validate.py"],
+ "findings": [
+  {"id": "F1", "item": "R5", "severity": "should", "file": "src/text_to_sql/ir.py", "line": 295, "summary": "새 안내의 `Minus`는 고객 수를 셀 때만 맞고, \"같은 판매자에게 두 번 이상 주문한 적이 없는 고객의 주문 수\"를 안내대로 order_count에서 per [\"customer\", \"seller\"], order_count >= 2를 건 order_count를 빼서 적으면 조건은 만족하는 조합의 행만 남기므로 재주문 고객이 다른 판매자에게 한 주문이 결과에 남아 질문과 다른 답이 되는데, 안내가 개체 수를 셀 때로 한정하지 않는다."}
+ ]}

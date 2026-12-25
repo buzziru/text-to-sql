@@ -1,0 +1,7 @@
+{"task": "feat/dim-customers", "round": 1, "commit": "5591ac22efc63e0cdfb15dcb3aeb254d94783fb4", "date": "2026-12-15",
+ "evaluator": "code-evaluator", "rubric": ".claude/rubrics/code.md",
+ "inputs": ["sql/gold/02_dim_customers.sql", "src/text_to_sql/database.py"],
+ "findings": [
+  {"id": "F1", "item": "new", "severity": "should", "file": "src/text_to_sql/database.py", "line": 30, "summary": "enable_sql가 IPython을 import하지만 pyproject.toml과 uv.lock 어디에도 ipython·ipykernel이 없어, uv sync로 만든 환경만으로는 이 함수를 쓸 수 없고 노트북 커널 쪽 설치에 기댄다."},
+  {"id": "F2", "item": "new", "severity": "should", "file": "src/text_to_sql/database.py", "line": 34, "summary": "enable_sql의 셀 매직이 줄 인자 유무로 DataFrame 반환과 user_ns 저장을 가르는 분기에 테스트가 없다."}
+ ]}

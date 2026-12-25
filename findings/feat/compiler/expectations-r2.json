@@ -1,0 +1,26 @@
+[
+  {
+    "test": "test_filter_on_the_unlinked_name_matches_rows_without_links",
+    "expected": "지표는 order_count에 orders: all이므로 모든 상태의 주문을 센다. product_category는 order에서 order_contains_order_item(null_label '상품 없는 주문')을 지나 붙는다. 정본은 관계의 이름을 값으로 준 조건이 이어진 행이 하나도 없는 것을 가리킨다고 정한다. 그래서 '=': 상품 항목이 하나도 없는 주문 수. '!=': 상품 항목이 하나라도 있는 주문 수(전체에서 앞의 수를 뺀 값). 'in' ['상품 없는 주문', 'toys']: 상품 항목이 없거나 toys 카테고리 상품이 하나라도 든 주문 수. 세 값 모두 0보다 크고 전체 주문 수보다 작아야 틀린 해석과 갈린다. 테스트의 기대 SQL(NO_ITEMS, NOT NO_ITEMS, NO_ITEMS OR HAS_TOYS를 silver.orders에서 셈)과 같다.",
+    "canon": "ontology/CLAUDE.md:53, ontology/relationships/order_contains_order_item.yaml:15, ontology/CLAUDE.md:15, ontology/metrics/order_count.yaml:11-22",
+    "wrong_reading": "관계의 이름을 EXISTS 안의 이어진 행의 값과만 견주는 해석. 이러면 '='는 0건, '!='는 상품 없는 주문을 거꾸로 남기고, 'in'은 toys 주문만 센다. 0 < expected < 전체 단언과 세 사례가 이를 거른다."
+  },
+  {
+    "test": "test_top_n_per_city_ranks_within_city_and_state",
+    "expected": "customer_city는 group_with로 customer_state가 늘 함께 붙고, limit.per로 묶을 때도 함께 묶는다. product_amount는 배송 완료 주문(valid_order)의 상품 항목 가격 합이다. n=1이면 (도시, 주) 조합마다 한 행이 남으므로, 결과 행 수는 배송 완료 주문의 상품 항목이 있는 (customer_city, customer_state) 조합의 수다. 이름이 같은 도시가 여러 주에 있으므로 이 수는 도시 이름의 수보다 크다. 테스트의 값(배송 완료이고 상품 항목이 있는 주문의 DISTINCT 도시·주 조합 수, 그리고 도시 수 < 조합 수)과 같다.",
+    "canon": "ontology/CLAUDE.md:49, ontology/dimensions/order_customer/customer_city.yaml:8-9,27-28, src/text_to_sql/ir.py:764-767, ontology/metrics/product_amount.yaml:11-24",
+    "wrong_reading": "limit.per에 적힌 customer_city만으로 순위를 매기는 해석. 이러면 주가 다른 같은 이름의 도시가 한 묶음이 되어 행 수가 도시 이름의 수로 줄어든다. 도시 수 < 조합 수 단언과 행 수 대조가 이를 거른다. 다만 남은 행이 그 묶음의 1위 카테고리인지는 이 테스트가 보지 않는다."
+  },
+  {
+    "test": "test_negated_segment_drops_rows_the_rule_cannot_judge",
+    "expected": "order_count는 valid_order(order_status = 'delivered')만 센다. late_delivery의 판정은 CAST(delivered_at AS DATE) > estimated_delivery_date이고 배송 시각이 없으면 NULL이다. 판정이 NULL인 주문은 negate와 관계없이 뺀다. 그래서 값은 배송 완료 주문 가운데 판정이 거짓인(예정일 당일까지 받은) 주문 수이고, 판정이 NULL인 배송 완료 주문은 들지 않는다. 그런 주문이 1건 이상 있어야 틀린 해석과 갈린다. 테스트의 값(delivered AND NOT (late), 그리고 (late) IS NULL인 행 > 0)과 같다.",
+    "canon": "src/text_to_sql/ir.py:210-214, ontology/CLAUDE.md:56, ontology/business_rules/late_delivery.yaml:8-18, ontology/business_rules/valid_order.yaml:8-9",
+    "wrong_reading": "부정을 '규칙에 해당하지 않음'(IS NOT TRUE)으로 읽어 판정할 수 없는 주문을 지연이 아닌 쪽에 넣는 해석. NULL 판정 행이 있다는 단언과 NOT (late) 대조가 이를 거른다."
+  },
+  {
+    "test": "test_is_null_reads_the_value_before_naming_empty_ones",
+    "expected": "delivered_date는 날짜 차원이고 null_label('수령 기록 없음')이 있다. 날짜 차원의 빈 값은 NULL로 두므로 is_null은 원천 값 delivered_at이 빈 주문을 가리킨다. order_count는 배송 완료 주문만 세므로 값은 배송 완료이면서 delivered_at이 NULL인 주문 수이고 0보다 크다(late_delivery의 unknown_when이 이런 주문이 있음을 전제한다). 테스트의 값(delivered AND delivered_at IS NULL, > 0)과 같다.",
+    "canon": "ontology/CLAUDE.md:53, ontology/dimensions/order/delivered_date.yaml:10-16, src/text_to_sql/values.py:28-33, ontology/metrics/order_count.yaml:21-22",
+    "wrong_reading": "빈 값을 먼저 null_label로 바꾼 뒤 비었는지 보는 해석. 이러면 빈 값이 하나도 없어 0건이 된다. > 0 단언이 이를 거른다."
+  }
+]

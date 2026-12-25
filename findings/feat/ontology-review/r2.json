@@ -1,0 +1,12 @@
+{
+  "task": "feat/ontology-review",
+  "round": 2,
+  "commit": "f2459b72f919d6710a97cab78c626e77d650f7cc",
+  "date": "2026-12-14",
+  "evaluator": "code-evaluator",
+  "rubric": ".claude/rubrics/code.md",
+  "inputs": ["ontology/CLAUDE.md","ontology/business_rules/repeat_customer.yaml","ontology/business_rules/valid_order.yaml","ontology/concepts/Order.yaml","ontology/concepts/OrderItem.yaml","ontology/concepts/Payment.yaml","ontology/concepts/ProductCategory.yaml","ontology/concepts/Review.yaml","ontology/constraints/order.yaml","ontology/constraints/payment_amount.yaml","ontology/dimensions/customer_city.yaml","ontology/dimensions/customer_state.yaml","ontology/dimensions/product_category.yaml","ontology/dimensions/purchase_date.yaml","ontology/domain_knowledges/Brazil_CEP.yaml","ontology/metrics/customer_count.yaml","ontology/metrics/customer_spend.yaml","ontology/metrics/freight_amount.yaml","ontology/metrics/order_count.yaml","ontology/metrics/order_item_count.yaml","ontology/metrics/order_payment_values.yaml","ontology/metrics/product_revenue.yaml","ontology/metrics/ratios.yaml","ontology/relationships/customer_writes_reviews.yaml","ontology/relationships/order_has_payments.yaml","ontology/relationships/product_belongs_to_category.yaml","tests/test_ontology.py"],
+  "findings": [
+    {"id": "F1", "item": "new", "severity": "should", "file": "ontology/business_rules/repeat_customer.yaml", "line": 8, "summary": "condition은 이제 silver.orders에서도 실행되는데 valid_order를 충족하는 주문만 센다는 조건은 설명 문장에만 있고 원천이나 규칙 참조 키가 없어, 컴파일러가 silver.orders에 condition을 적용하면 배송 완료되지 않은 주문까지 세며, 테스트는 이미 걸러진 gold.fact_orders에서만 실행해 이를 잡지 못한다."}
+  ]
+}

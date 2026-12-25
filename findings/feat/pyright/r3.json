@@ -1,0 +1,6 @@
+{"task": "feat/pyright", "round": 3, "commit": "48a72f5093de178faca14d1917896883234dcae2", "date": "2026-12-22",
+ "evaluator": "code-evaluator", "rubric": ".claude/rubrics/code.md",
+ "inputs": ["src/load_data.py", "src/text_to_sql/build.py", "src/text_to_sql/database.py", "src/text_to_sql/ir.py", "src/text_to_sql/ir_forms.py", "src/text_to_sql/joins.py", "src/text_to_sql/ontology.py", "tests/conftest.py", "tests/test_build.py", "tests/test_database.py", "tests/test_eval_set.py", "tests/test_ir.py", "tests/test_joins.py", "tests/test_joins_db.py", "tests/test_ontology.py", "tests/test_ontology_models.py", "tests/test_review_diffs.py", "tests/test_stale_terms.py", "tests/test_test_handoff.py", "tests/test_type_rules.py"],
+ "findings": [
+  {"id": "F1", "item": "R2", "severity": "should", "file": "tests/test_type_rules.py", "line": 109, "summary": "수집 오류의 개수(errors=1)만 확인하고 규칙 위반 메시지는 보지 않아, conftest.py의 튜플 이름이나 argnames 키워드 처리가 고장 나 AttributeError나 IndexError가 나도 수집 오류 1건으로 세어져 101, 102줄 사례가 통과한다."}
+ ]}

@@ -1,0 +1,20 @@
+[
+  {
+    "test": "test_ir_that_does_not_fit_ontology_is_rejected",
+    "expected": "더한 네 사례 모두 거절 1건. purchase_date는 timestamp이고 grain이 없으므로 날짜 문자열은 그날 0시로 읽힌다. 그래서 <= 날짜와 between의 끝 날짜는 그날 0시 뒤의 주문을 빠뜨리고, > 날짜는 그날 주문을 넣어 '날짜 뒤'라는 뜻과 어긋난다. 셋 다 시각을 적거나 grain을 day로 적으라는 안내로 거절한다. estimated_date는 date라서 < 와 함께 쓴 시각 값(2018-05-01 09:00)은 날짜 꼴이 아니므로 거절하고 날짜(YYYY-MM-DD) 꼴을 안내한다.",
+    "canon": "ontology/dimensions/order/purchase_date.yaml:18, ontology/dimensions/order/estimated_date.yaml:13, src/text_to_sql/ontology.py:206-215, src/text_to_sql/values.py:37-43",
+    "wrong_reading": "크기 비교이면 시각 차원에 날짜를 모두 받는 해석(<=, >, between이 통과함), 날짜 차원의 크기 비교에 시각을 받는 해석"
+  },
+  {
+    "test": "test_ir_that_fits_ontology_passes",
+    "expected": "더하거나 바뀐 다섯 사례 모두 문제 없음. date 차원 <= 날짜는 하루 단위끼리의 비교다. timestamp 차원의 >= 날짜는 그날 0시부터, < 날짜는 그날 0시 앞이라 날짜로 읽은 뜻과 같다. timestamp 차원 <= 시각은 꼴이 맞다. grain이 day이면 날짜로 자른 값이라 <= 날짜가 그날을 모두 넣는다.",
+    "canon": "ontology/dimensions/order/purchase_date.yaml:18, ontology/dimensions/order/estimated_date.yaml:13, src/text_to_sql/values.py:40, src/text_to_sql/ontology.py:206-215",
+    "wrong_reading": "시각 차원에 날짜를 아예 받지 않는 해석, <=를 차원의 data_type이나 grain과 관계없이 거절하는 해석"
+  },
+  {
+    "test": "test_time_dimension_accepts_values_of_its_grain",
+    "expected": "is_exact 인자가 op로 바뀐 사례다. =이면 그 grain에서 실제로 나올 수 있는 값만 받는다: hour 9 참, '9' 거짓, 24 거짓. month_of_year 0, 13, 1.5 거짓. day_of_week 7 참, 8 거짓. month 2018-05-01 참, 05-15 거짓, 수 5 거짓. week 2018-05-07(월요일) 참, 05-08 거짓. quarter 04-01 참, 05-01 거짓. year 02-01 거짓. >=이면 꼴만 맞으면 된다: hour 24 참, month 05-15 참, month에 시각이 붙은 값은 거짓. grain이 없으면 = 2018-05-01T09:00 참이고, 없는 날짜 2018-02-30과 YYYY-MM-DD가 아닌 20180501, 2018-W18-2는 >=에서도 거짓.",
+    "canon": "src/text_to_sql/values.py:37-43, src/text_to_sql/values.py:60, src/text_to_sql/values.py:70, src/text_to_sql/ontology.py:206-215, ontology/dimensions/order/purchase_date.yaml:18",
+    "wrong_reading": "크기 비교에도 grain의 시작일이나 번호 범위를 요구하는 해석, 같은지 볼 때도 꼴만 보는 해석, ISO 날짜의 다른 꼴까지 받는 해석. 끝의 세 사례를 =에서 >=로 바꾼 덕에 '날짜라서 거절'과 '꼴이 틀려 거절'이 구분된다"
+  }
+]

@@ -1,0 +1,4 @@
+{"task": "feat/order-item-distance", "round": 2, "commit": "9ba027ba88c6d350c517459c1fb3219cd9cc8e33", "date": "2026-12-23",
+ "evaluator": "code-evaluator", "rubric": ".claude/rubrics/code.md",
+ "inputs": ["eval/dev.jsonl", "eval/test.jsonl", "ontology/concepts/Order.yaml", "ontology/concepts/OrderItem.yaml", "ontology/dimensions/delivery_distance.yaml", "ontology/dimensions/order_seller_count.yaml", "ontology/dimensions/same_state_shipping.yaml", "ontology/dimensions/seller_state.yaml", "ontology/metrics/late_delivery.yaml", "sql/gold/01_dim_locations.sql", "sql/gold/02_fact_order_items.sql", "sql/gold/03_fact_orders.sql", "sql/gold/04_dim_customers.sql", "sql/gold/05_customer_rfm.sql", "sql/gold/06_dim_sellers.sql", "tests/test_build.py", "tests/test_joins_db.py", "tests/test_locations.py", "tests/test_ontology.py", "tests/test_review_diffs.py"],
+ "findings": []}

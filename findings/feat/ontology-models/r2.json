@@ -1,0 +1,4 @@
+{"task": "feat/ontology-models", "round": 2, "commit": "7a58cbb665683c89936a5f44d073ae34f186d152", "date": "2026-12-22",
+ "evaluator": "code-evaluator", "rubric": ".claude/rubrics/code.md",
+ "inputs": ["ontology/concepts/Order.yaml", "ontology/concepts/Payment.yaml", "ontology/concepts/Review.yaml", "ontology/domain_knowledges/Brazil_CEP.yaml", "ontology/metrics/payment_amount.yaml", "ontology/relationships/order_contains_order_item.yaml", "src/text_to_sql/ontology.py", "tests/test_eval_set.py", "tests/test_ir.py", "tests/test_ontology.py", "tests/test_ontology_models.py"],
+ "findings": []}

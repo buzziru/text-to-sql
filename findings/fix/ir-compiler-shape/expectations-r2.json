@@ -1,0 +1,14 @@
+[
+  {
+    "test": "test_ir_that_does_not_fit_ontology_is_rejected",
+    "expected": "더한 사례 11개 모두 거절이고 이유는 하나씩이다. (1) 조건 양쪽의 fan-out을 결과 차원이 모두 지남: 리뷰 작성일은 review, 발송 기한은 order_item의 값이라 조건 하나가 one_to_many 관계 둘에 걸린다. 결과 차원 review_record_score와 seller_state가 이미 지난 관계도 센다. order_count는 중복 없이 세는 지표라 두 차원으로 나누는 것은 되고, 조건만 거절된다. (2) 도시만 바꿈: seller_city의 짝은 seller_state인데 customer_state가 남으므로 주를 seller_state로 바꾸라고 거절. (3) 주만 바꿈: customer_city의 짝은 customer_state인데 seller_state가 되므로 거절, 맞는 값은 customer_state. (4) 주만 뺌: customer_city가 주 없이 남아 거절, 맞는 값은 customer_state. (5) 도시를 바꾸고 주를 뺌: seller_city가 주 없이 남아 거절, 맞는 값은 seller_state. (6) 이름을 붙인 주를 두고 도시만 바꿈: (2)와 같고 참조 이름은 st. (7) 뺄 지표를 나눌 지표에서 주만 뺌: 나눌 지표는 뺄 지표의 split_by에 적힌 차원만 따르므로 split_by가 city는 customer_city, st는 null이 된다. customer_city가 주 없이 남아 거절, st의 맞는 값은 customer_state. divide만 보면 둘 다 빼고 minus만 보면 둘 다 고객의 것이라 거절 이유는 나눌 지표 하나뿐이다. (8) 바꾼 도시에 붙는 주가 이미 있음: 붙인 customer_state가 seller_state로 바뀌어 직접 적은 seller_state와 내용이 같아지므로 거절. (9) 수치 차원을 범주 차원으로 바꿈: review_score는 number, customer_state는 string이라 거절. (10) 붙일 주와 이름이 같은 다른 차원, (11) 붙일 주와 이름이 같은 지표: customer_city에 붙는 customer_state가 이미 쓰인 참조 이름과 겹쳐 거절.",
+    "canon": "ontology/CLAUDE.md:36, ontology/CLAUDE.md:37, ontology/CLAUDE.md:50, ontology/dimensions/order_customer/customer_city.yaml:17, ontology/dimensions/seller/seller_city.yaml:17, ontology/dimensions/order/review_score.yaml:19, ontology/dimensions/order_customer/customer_state.yaml:14, ontology/relationships/order_contains_order_item.yaml:13, ontology/relationships/order_has_reviews.yaml:9, src/text_to_sql/ir.py:12, src/text_to_sql/ir.py:416, src/text_to_sql/ir.py:529, src/text_to_sql/ir.py:638",
+    "wrong_reading": "(1) 이미 조인한 관계는 세지 않는다고 보면 받는다. (2)~(6) 직접 적은 주도 컴파일러가 함께 바꾸거나, 도시와 주를 서로 관계없는 차원으로 보면 받는다. (6) 짝을 참조 이름으로만 찾으면 주를 찾지 못한다. (7) divide와 minus의 split_by를 따로만 보면 받는다. (8) 사용자가 적은 차원만 겹치는지 보면 받는다. (9) 값의 종류를 보지 않으면 받는다. (10), (11) 붙이기 전의 이름만 보거나 이름이 같으면 이미 있는 짝으로 보면 받는다."
+  },
+  {
+    "test": "test_ir_that_fits_ontology_passes",
+    "expected": "더한 사례 3개 모두 통과. 도시와 주를 함께 바꿈: seller_city와 seller_state는 짝이 맞다. 도시와 주를 함께 뺌: 남는 도시가 없어 깨질 짝이 없고 전국 값을 모든 행에 놓는다. 도시만 뺌: 직접 적은 주가 남아 주 전체의 값이 된다. group_with는 도시에만 있고 주에는 없어 주만으로 나눌 수 있다. 다른 지표 order_count는 결과의 모든 차원으로 나누므로 형식 검사에도 걸리지 않는다.",
+    "canon": "ontology/CLAUDE.md:50, ontology/dimensions/order_customer/customer_city.yaml:17, ontology/dimensions/order_customer/customer_state.yaml:10, ontology/dimensions/seller/seller_city.yaml:17, src/text_to_sql/ir.py:530",
+    "wrong_reading": "늘 함께 나누는 차원을 직접 적은 split_by는 모두 거절한다고 보거나, 주도 도시가 있어야 한다고 양방향으로 읽으면(도시만 뺌) 거절한다."
+  }
+]

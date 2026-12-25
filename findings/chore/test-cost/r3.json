@@ -1,0 +1,7 @@
+{"task": "chore/test-cost", "round": 3, "commit": "3d090df8afd7e10a16eb05413b54128f623e6798", "date": "2026-12-25",
+ "evaluator": "code-evaluator", "rubric": ".claude/rubrics/code.md",
+ "inputs": ["tests/conftest.py", "tests/ir_checks.py", "tests/metric_sql.py", "tests/opened.py", "tests/silver_purchases.py", "tests/startup/sitecustomize.py", "tests/test_check_irs.py", "tests/test_column_classification.py", "tests/test_compiler_db.py", "tests/test_compiler_results_db.py", "tests/test_descriptions.py", "tests/test_eval_set.py", "tests/test_hook_settings.py", "tests/test_ir.py", "tests/test_joins.py", "tests/test_joins_db.py", "tests/test_metrics_db.py", "tests/test_ontology.py", "tests/test_ontology_models.py", "tests/test_opened.py", "tests/test_test_marks.py", "tests/test_type_rules.py", "tests/test_unchanged.py", "tests/test_validate.py", "tests/unchanged.py"],
+ "findings": [
+  {"id": "F1", "item": "R2", "severity": "should", "file": "tests/unchanged.py", "line": 8, "summary": "COMMON에 tests/conftest.py와 tests/unchanged.py는 있지만 이번에 conftest가 import하게 된 tests/opened.py와 자식 프로세스마다 도는 tests/startup/sitecustomize.py가 없어, 둘을 바꿔도 건너뛸 수 있는 테스트가 다시 돌지 않고, 둘은 기록 장치를 걸기 전에 읽혀 새 검사도 이 누락을 알리지 못한다."},
+  {"id": "F2", "item": "R2", "severity": "should", "file": "tests/opened.py", "line": 25, "summary": "take()가 부모의 기록을 자식의 기록으로 덮어써서, 테스트가 import하지 않은 저장소 스크립트를 경로로 띄우면 부모가 남긴 연 곳(테스트 파일)이 자식의 빈 이름으로 바뀌고, 실패 메시지가 READ_BY에 더해도 효과가 없는 `\"\": (\"파일\",),` 줄을 알린다."}
+ ]}

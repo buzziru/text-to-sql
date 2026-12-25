@@ -1,0 +1,4 @@
+{"task": "chore/rule-criteria-rubric", "round": 2, "commit": "4db762dc27eafc270aa359b639feb87d833bb965", "date": "2026-12-21",
+ "evaluator": "code-evaluator", "rubric": ".claude/rubrics/code.md",
+ "inputs": ["ontology/business_rules/overpaid_order.yaml", "ontology/constraints/payment_amount.yaml", "eval/briefs/brief_common.md", "eval/briefs/brief_test.md"],
+ "findings": []}

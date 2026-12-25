@@ -1,0 +1,7 @@
+{"task": "feat/pyright", "round": 1, "commit": "a4413d914e38a67dd5ca80e5de56018692c23bb1", "date": "2026-12-22",
+ "evaluator": "code-evaluator", "rubric": ".claude/rubrics/code.md",
+ "inputs": ["src/load_data.py", "src/text_to_sql/build.py", "src/text_to_sql/database.py", "src/text_to_sql/ir.py", "src/text_to_sql/ir_forms.py", "src/text_to_sql/joins.py", "src/text_to_sql/ontology.py", "tests/test_build.py", "tests/test_database.py", "tests/test_eval_set.py", "tests/test_ir.py", "tests/test_joins.py", "tests/test_joins_db.py", "tests/test_ontology.py", "tests/test_ontology_models.py", "tests/test_review_diffs.py", "tests/test_stale_terms.py", "tests/test_test_handoff.py"],
+ "findings": [
+  {"id": "F1", "item": "R4", "severity": "should", "file": "tests/test_joins.py", "line": 64, "summary": "이 브랜치가 tests/CLAUDE.md에 더한 규약(한 사례의 값이 여럿이고 타입이 섞이면 NamedTuple로 선언)과 달리 타입이 섞인 parametrize 사례가 맨 튜플로 남아 있다(test_joins.py:50, 64, 110, test_ir.py:292, test_ontology.py:280, test_review_diffs.py:11, 44, test_stale_terms.py:15, 53, test_test_handoff.py:43, 79)."},
+  {"id": "F2", "item": "new", "severity": "should", "file": "tests/test_joins_db.py", "line": 145, "summary": "literal이 value를 object로 받아 str()로 바꾸므로 None이 들어와도 pyright와 실행이 모두 막지 못하고 'None' 문자열과 비교하는 SQL이 된다. 이미 import한 Scalar로 적고 condition_sql에서 None을 먼저 걸러낼 수 있다."}
+ ]}

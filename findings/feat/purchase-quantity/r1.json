@@ -1,0 +1,7 @@
+{"task": "feat/purchase-quantity", "round": 1, "commit": "78e41785683adfeb93165b71fe88255f273d798b", "date": "2026-12-24",
+ "evaluator": "code-evaluator", "rubric": ".claude/rubrics/code.md",
+ "inputs": ["eval/briefs/brief_common.md", "eval/briefs/brief_test.md", "eval/dev.jsonl", "eval/test.jsonl", "src/text_to_sql/ir.py", "src/text_to_sql/ir_forms.py", "src/text_to_sql/joins.py", "src/text_to_sql/validate.py", "tests/test_agent_reads.py", "tests/test_eval_set.py", "tests/test_joins.py", "tests/test_joins_db.py", "tests/test_validate.py"],
+ "findings": [
+  {"id": "F1", "item": "R2", "severity": "should", "file": "src/text_to_sql/ir.py", "line": 262, "summary": "`per`에 같은 개체를 두 번 적으면 거절하는 분기(`_combination`)를 실행하는 테스트 사례가 하나도 없다."},
+  {"id": "F2", "item": "R5", "severity": "should", "file": "src/text_to_sql/ir.py", "line": 288, "summary": "\"같은 판매자에게 두 번 이상 주문한 적이 없는 고객 수\"를 customer_count에 per [\"customer\", \"seller\"], order_count < 2로 적으면 한 번만 주문한 판매자가 하나라도 있는 고객이 모두 남아 질문과 다른 답이 되는데, 거절도 안내도 없다(전체에서 >= 2인 고객을 `minus`로 빼는 길을 docstring이 알려 주지 않는다)."}
+ ]}

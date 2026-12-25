@@ -1,0 +1,4 @@
+{"task": "chore/silver-column-names", "round": 4, "commit": "ca3c68354a45355a40eeaea53f75297004e25ff4", "date": "2026-12-24",
+ "evaluator": "code-evaluator", "rubric": "C:/workspace/text-to-sql/.claude/rubrics/code.md",
+ "inputs": ["eval/dev.jsonl", "eval/test.jsonl", "ontology/concepts/Order.yaml", "ontology/concepts/OrderItem.yaml", "ontology/concepts/Product.yaml", "ontology/concepts/Review.yaml", "ontology/dimensions/estimated_date.yaml", "sql/gold/03_fact_orders.sql", "sql/silver/01_orders.sql", "sql/silver/02_order_items.sql", "sql/silver/04_order_reviews.sql", "sql/silver/05_products.sql", "sql/silver/11_v_order_quality.sql", "src/text_to_sql/ontology.py", "tests/conftest.py", "tests/test_build.py", "tests/test_joins_db.py", "tests/test_ontology.py", "tests/test_unchanged.py", "tests/unchanged.py"],
+ "findings": []}

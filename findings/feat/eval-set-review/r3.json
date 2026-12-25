@@ -1,0 +1,4 @@
+{"task": "feat/eval-set-review", "round": 3, "commit": "2a228e9792351472e70a87f7ebf192745f01baf0", "date": "2026-12-24",
+ "evaluator": "code-evaluator", "rubric": ".claude/rubrics/code.md",
+ "inputs": ["eval/briefs/brief_common.md", "eval/briefs/brief_test.md", "eval/dev.jsonl", "eval/test.jsonl", "ontology/concepts/Customer.yaml", "ontology/dimensions/item_price.yaml", "ontology/glossary.yaml", "ontology/metrics/product_amount.yaml", "ontology/metrics/ratios.yaml", "src/text_to_sql/ir.py", "src/text_to_sql/ontology.py", "tests/test_ir.py", "tests/test_ontology_models.py", "tests/test_test_marks.py"],
+ "findings": []}

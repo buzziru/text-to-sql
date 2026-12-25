@@ -1,0 +1,72 @@
+{
+  "task": "feat/compiler-calc",
+  "round": 2,
+  "commit": "886161a98acb357d79cbd8609cb10614c747aed3",
+  "date": "2026-12-24",
+  "evaluator": "code-evaluator",
+  "rubric": ".claude/rubrics/code.md",
+  "inputs": [
+    "eval/dev.jsonl",
+    "eval/test.jsonl",
+    "ontology/dimensions/order/purchase_date.yaml",
+    "ontology/dimensions/order_customer/customer_city.yaml",
+    "ontology/dimensions/order_customer/customer_state.yaml",
+    "ontology/dimensions/order_item/same_state_shipping.yaml",
+    "ontology/dimensions/product/product_category.yaml",
+    "ontology/dimensions/seller/seller_state.yaml",
+    "scripts/show_compiled.py",
+    "src/text_to_sql/aggregate.py",
+    "src/text_to_sql/compiler.py",
+    "src/text_to_sql/grouped.py",
+    "src/text_to_sql/ir.py",
+    "src/text_to_sql/joins.py",
+    "src/text_to_sql/ontology.py",
+    "src/text_to_sql/validate.py",
+    "src/text_to_sql/values.py",
+    "tests/conftest.py",
+    "tests/metric_sql.py",
+    "tests/rule_sql.py",
+    "tests/test_compiler_db.py",
+    "tests/test_compiler_results_db.py",
+    "tests/test_eval_set.py",
+    "tests/test_ir.py",
+    "tests/test_joins_db.py",
+    "tests/test_ontology.py",
+    "tests/test_unchanged.py",
+    "tests/unchanged.py"
+  ],
+  "findings": [
+    {
+      "id": "F1",
+      "item": "R5",
+      "severity": "should",
+      "file": "src/text_to_sql/ir.py",
+      "line": 1015,
+      "summary": "특정한 날을 빼는 조건(!=, not_in)까지 거절하는데 대신 적을 길이 없다. 질문 '블랙프라이데이 당일(2017-11-24)을 뺀 월별 주문 수는 전월보다 얼마나 늘었어?'의 IR {metrics:[{id:order_count, calc:[{type:change, time_dimension:purchase_date, shift:1, unit:month, output:difference}]}], dimensions:[{id:purchase_date, grain:month}], filters:[{kind:dimension, dimension:{id:purchase_date, grain:day}, op:'!=', value:'2017-11-24'}]}은 거절된다. time_range는 이어진 기간만 적고 having은 월 행만 고르므로 하루를 뺄 수 없다. 이 조건은 앞당기지 않고 그대로 걸면 11월 값과 12월의 비교 값에서 모두 그날이 빠져 뜻이 맞는다. 결과의 grain보다 작은 단위로 빼는 조건은 받을 수 있다."
+    },
+    {
+      "id": "F2",
+      "item": "R5",
+      "severity": "should",
+      "file": "src/text_to_sql/ir.py",
+      "line": 632,
+      "summary": "지표가 비교할 시간으로 나뉘지 않아 column이 None이면 compared_time이 피연산자의 차원을 보지 않고 늘 앞당기게 하므로, 그 시간으로 나눈 divide의 나눌 지표는 기간만 앞당겨지고 결합 키는 앞당겨지지 않는다. 질문 '2018년 상반기 월별 주문 수와, 상반기 전체 상품 매출을 그 달 주문 수로 나눈 값의 전년 대비 증감은?'의 IR {metrics:[{id:order_count}, {id:product_amount, split_by:{purchase_date:null}, calc:[{type:divide, metric:order_count}, {type:change, time_dimension:purchase_date, shift:1, unit:year, output:difference}]}], dimensions:[{id:purchase_date, grain:month}], filters:[purchase_date 2018-01-01~2018-07-01]}은 _check_change를 통과한다. 2018년 행의 비교 값은 비고, moved가 비어 adds_rows가 참이라 2017년 1~6월 행이 결과에 더해진다. 나눌 지표의 결과 열도 앞당기거나 이 조합을 거절해야 한다."
+    },
+    {
+      "id": "F3",
+      "item": "R5",
+      "severity": "should",
+      "file": "src/text_to_sql/ir.py",
+      "line": 1008,
+      "summary": "결과가 다른 시간 차원으로 나뉘었는데 change.time_dimension은 시간 범위에만 있으면, 기간만 앞당기고 결과 행의 날짜는 맞추지 않은 채 안내 없이 통과시킨다. 질문 '2018년 상반기에 주문된 건의 배송 완료 월별 주문 수는 전년 상반기 주문보다 얼마나 늘었어?'의 IR {metrics:[{id:order_count, calc:[{type:change, time_dimension:purchase_date, shift:1, unit:year, output:difference}]}], dimensions:[{id:delivered_date, grain:month}], filters:[purchase_date 2018-01-01~2018-07-01]}은 2018년 배송 월을 2017년 배송 월이 아니라 같은 2018년 배송 월과 비교해 증감이 거의 그 달의 주문 수 전체가 되고, 2017년 배송 월이 음수 행으로 더해진다. split_by로 purchase_date를 delivered_date로 바꾸고 time_dimension에 purchase_date를 적어도 같다. 코호트(first_purchase_date)처럼 앞당기지 않는 것이 맞는 차원도 있으므로, 거절하거나 안내할 조합을 정해야 한다."
+    },
+    {
+      "id": "F4",
+      "item": "R5",
+      "severity": "should",
+      "file": "src/text_to_sql/ir.py",
+      "line": 576,
+      "summary": "Change의 설명은 MetricFilter 안의 기간만 앞당기지 않는다고 적고, 똑같이 앞당기지 않는 EntityDimension의 filters는 적지 않았다. 질문 '2018년 상반기 구매 횟수별 고객 수는 작년 같은 기간보다 얼마나 늘었어?'의 IR {metrics:[{id:customer_count, calc:[{type:change, time_dimension:purchase_date, shift:1, unit:year, output:difference}]}], dimensions:[{metric:order_count, per:customer, name:orders, filters:[purchase_date 2018-01-01~2018-07-01]}], filters:[purchase_date 2018-01-01~2018-07-01]}은 통과하고, 2017년 상반기 고객을 2018년 상반기 구매 횟수로 나눠 비교한다. MetricFilter와 같은 규칙이면 설명에 함께 적는다."
+    }
+  ]
+}

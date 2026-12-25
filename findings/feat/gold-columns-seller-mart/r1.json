@@ -1,0 +1,31 @@
+{"task": "feat/gold-columns-seller-mart", "round": 1, "commit": "33cdf9f6298b09648a795fdacc889bd9aa861804", "date": "2026-12-21",
+ "evaluator": "code-evaluator", "rubric": ".claude/rubrics/code.md",
+ "inputs": [
+  "ontology/business_rules/delivery_date_recorded.yaml", "ontology/business_rules/late_delivery.yaml",
+  "ontology/business_rules/observable_30d.yaml", "ontology/business_rules/observable_90d.yaml",
+  "ontology/business_rules/observable_180d.yaml", "ontology/business_rules/observable_365d.yaml",
+  "ontology/business_rules/overpaid_order.yaml", "ontology/business_rules/payment_installment_eligibility.yaml",
+  "ontology/business_rules/repeat_customer.yaml", "ontology/business_rules/repeat_within_30d.yaml",
+  "ontology/business_rules/repeat_within_90d.yaml", "ontology/business_rules/repeat_within_180d.yaml",
+  "ontology/business_rules/repeat_within_365d.yaml", "ontology/business_rules/valid_order.yaml",
+  "ontology/concepts/Customer.yaml", "ontology/concepts/Order.yaml", "ontology/concepts/Seller.yaml",
+  "ontology/dimensions/credit_card_usage.yaml", "ontology/dimensions/customer_city.yaml",
+  "ontology/dimensions/customer_state.yaml", "ontology/dimensions/first_order_late.yaml",
+  "ontology/dimensions/first_order_review_score.yaml", "ontology/dimensions/product_category.yaml",
+  "ontology/dimensions/purchase_date.yaml", "ontology/dimensions/review_score.yaml",
+  "ontology/dimensions/seller_longest_streak.yaml", "ontology/dimensions/seller_revenue_decile.yaml",
+  "ontology/metrics/customer_count.yaml", "ontology/metrics/freight_amount.yaml",
+  "ontology/metrics/late_delivery.yaml", "ontology/metrics/order_count.yaml",
+  "ontology/metrics/order_item_count.yaml", "ontology/metrics/order_total_amount.yaml",
+  "ontology/metrics/payment_amount.yaml", "ontology/metrics/product_revenue.yaml",
+  "ontology/metrics/ratios.yaml", "ontology/metrics/repeat_customer.yaml",
+  "ontology/metrics/repeat_within_days.yaml", "ontology/metrics/review.yaml", "ontology/metrics/seller.yaml",
+  "sql/gold/01_fact_orders.sql", "sql/gold/02_dim_customers.sql", "sql/gold/04_dim_sellers.sql",
+  "src/text_to_sql/ir.py", "tests/test_ontology.py"
+ ],
+ "findings": [
+  {"id": "F1", "item": "R3", "severity": "should", "file": "ontology/business_rules/overpaid_order.yaml", "line": 6,
+   "summary": "설명은 결제액이 주문 금액보다 큰 주문이라고만 적었지만 condition이 가리키는 silver.v_order_quality.payment_amount_exceeds_order(sql/silver/11_v_order_quality.sql:87)는 0.01 넘게 클 때만 참이고 결제나 금액 기록이 없으면 NULL이라, 설명과 condition의 뜻이 다르다."},
+  {"id": "F2", "item": "new", "severity": "should", "file": "ontology/business_rules/repeat_customer.yaml", "line": 15,
+   "summary": "scope.table을 고객 단위인 gold.dim_customers(배송 완료 주문만으로 만든 표, order_id 없음)로 바꿨는데 주문 단위 규칙 valid_order를 applies_when으로 그대로 두어, 같은 표를 쓰는 새 고객 규칙(observable_Nd, repeat_within_Nd)과 어긋나고 컴파일러가 이 표에 걸 수 없는 선행 규칙이 남았다."}
+ ]}

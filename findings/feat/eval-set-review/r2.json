@@ -1,0 +1,6 @@
+{"task": "feat/eval-set-review", "round": 2, "commit": "d85e950b7adfcdcd11dc7d3f50c3f87287a746a4", "date": "2026-12-24",
+ "evaluator": "code-evaluator", "rubric": ".claude/rubrics/code.md",
+ "inputs": ["eval/briefs/brief_common.md", "eval/briefs/brief_test.md", "eval/dev.jsonl", "eval/test.jsonl", "ontology/concepts/Customer.yaml", "ontology/dimensions/item_price.yaml", "ontology/glossary.yaml", "ontology/metrics/product_amount.yaml", "ontology/metrics/ratios.yaml", "src/text_to_sql/ir.py", "src/text_to_sql/ontology.py", "tests/test_ir.py", "tests/test_ontology_models.py", "tests/test_test_marks.py"],
+ "findings": [
+  {"id": "F1", "item": "new", "severity": "should", "file": "eval/briefs/brief_common.md", "line": 57, "summary": "판 금액이 상품 매출인지 주문 금액인지 적고 그냥 \"매출\"은 되묻는다는 지시를 brief_test.md 57행에만 더하고 개발용 작성자가 받는 brief_common.md에는 예시만 고쳐서, 개발용 작성자는 뜻을 밝히지 않은 \"매출\" 질문을 다시 normal로 쓸 수 있다."}
+ ]}

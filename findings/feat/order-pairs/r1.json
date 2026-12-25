@@ -1,0 +1,8 @@
+{"task": "feat/order-pairs", "round": 1, "commit": "27f880f7d04230d3e667a8ab0a9809efe3545318", "date": "2026-12-25",
+ "evaluator": "code-evaluator", "rubric": ".claude/rubrics/code.md",
+ "inputs": ["eval/briefs/brief_common.md", "eval/briefs/brief_test.md", "eval/dev.jsonl", "eval/test.jsonl", "src/text_to_sql/aggregate.py", "src/text_to_sql/compiler.py", "src/text_to_sql/grouped.py", "src/text_to_sql/ir.py", "src/text_to_sql/ir_forms.py", "src/text_to_sql/joins.py", "src/text_to_sql/validate.py", "tests/test_compiler_results_db.py", "tests/test_ir.py", "tests/test_validate.py"],
+ "findings": [
+  {"id": "F1", "item": "R5", "severity": "should", "file": "src/text_to_sql/validate.py", "line": 237, "summary": "고객을 행으로 하는 지표를 짝으로 나누지 못하게 막아, \"함께 산 카테고리 짝마다 90일 안에 다시 산 고객의 비율은?\"(metrics repeat_rate_within days 90, dimensions pair product_category)을 거절하는데, 같은 짝의 customer_count와 repeat_customer_rate는 받고 이 거절은 PairDimension 설명에도 없으며 대신 적을 길이 없다."},
+  {"id": "F2", "item": "R2", "severity": "should", "file": "tests/test_validate.py", "line": 627, "summary": "_pair_problems의 not in_one_order 분기(validate.py 237행)를 실행하는 사례가 없어(짝으로 나눈 지표 사례 넷은 모두 상품 항목의 지표다), 이 조건을 빼면 median_days_to_second_purchase를 짝으로 나눈 IR이 통과하는데도 테스트가 실패하지 않는다."},
+  {"id": "F3", "item": "R2", "severity": "should", "file": "src/text_to_sql/compiler.py", "line": 510, "summary": "주의 결과 행 조건을 기간으로 옮기지 못할 때의 분기를 실행하는 사례가 없어(WEEK_CASES의 having은 모두 주 단위의 <와 >=다), found가 None인지 보는 조건을 빼면 having purchase_date != 2018-08-27을 건 주별 IR의 컴파일이 TypeError로 죽는데도 테스트가 통과한다."}
+ ]}

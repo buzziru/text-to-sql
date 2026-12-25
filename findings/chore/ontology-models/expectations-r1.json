@@ -1,0 +1,8 @@
+[
+  {
+    "test": "test_dimension_named_like_per_concept_does_not_hide_fan_out",
+    "expected": "두 사례 모두 Rejection. payment_amount는 SUM이고 grain은 payment다. (1) per=product: payment -> order(다대일) -> order_item(일대다) -> product라 행이 늘어난다. 이름이 product인 차원(원천 order_customer)은 늘지 않지만 per의 fan-out이 남는다. (2) per=order: 다대일이라 늘지 않는다. 이름이 order인 차원은 원천이 product라 order_contains_order_item에서 늘어난다. 어느 쪽이든 fan-out이 있으면 SUM을 나누지 못한다.",
+    "canon": "ontology/CLAUDE.md:34, ontology/CLAUDE.md:40, ontology/metrics/payment_amount.yaml:13, ontology/dimensions/product/product_category.yaml:11, ontology/dimensions/order_customer/customer_state.yaml:11, ontology/relationships/order_contains_order_item.yaml:13, ontology/relationships/order_has_payments.yaml:8",
+    "wrong_reading": "차원과 per의 이름이 같으면 하나만 남긴다. (1)은 차원이 per를 덮을 때, (2)는 per가 차원을 덮을 때 fan-out이 가려져 JoinPlan이 나온다"
+  }
+]

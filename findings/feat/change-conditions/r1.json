@@ -1,0 +1,47 @@
+{
+  "task": "feat/change-conditions",
+  "round": 1,
+  "commit": "e1c4519eec02b3ad7d6fc7bcf7fe2f68e33c1988",
+  "date": "2026-12-24",
+  "evaluator": "code-evaluator",
+  "rubric": ".claude/rubrics/code.md",
+  "inputs": [
+    "ontology/constraints/temporal.yaml",
+    "sql/checks/purchase_after_shipping_limit.sql",
+    "sql/checks/review_answered_before_creation.sql",
+    "src/text_to_sql/aggregate.py",
+    "src/text_to_sql/compiler.py",
+    "src/text_to_sql/ir.py",
+    "src/text_to_sql/validate.py",
+    "tests/test_build.py",
+    "tests/test_compiler_results_db.py",
+    "tests/test_ir.py",
+    "tests/test_validate.py"
+  ],
+  "findings": [
+    {
+      "id": "F1",
+      "item": "R5",
+      "severity": "should",
+      "file": "src/text_to_sql/validate.py",
+      "line": 335,
+      "summary": "거절 문구와 Change 설명(ir.py)이 시키는 대로 change의 시각만 바꾸면, 남은 구매 기간 조건이 그대로 있어 비교 값이 0에 가까운 IR이 거절이나 안내 없이 통과한다. _change_problems는 결과를 나눈 차원만 보고, 같은 주문의 다른 시각에 건 time_range는 보지 않으며 _moved도 옮기지 않는다. 질문 '2018년 상반기 구매 주문을 배송 월별로 세고 전년과 비교해 줘'의 IR {metrics:[{id:order_count, calc:[{type:change, time_dimension:delivered_date, shift:1, unit:year, output:difference}]}], dimensions:[{id:delivered_date, grain:month}], filters:[{kind:time_range, dimension:purchase_date, start:2018-01-01, end:2018-07-01}]}은 2017년에 배송되고 2018년에 구매한 주문을 비교 기간으로 센다. 나누지 않은 결과에서 change를 purchase_date로 하고 delivered_date의 2018년 time_range를 함께 걸어도 같다."
+    },
+    {
+      "id": "F2",
+      "item": "R5",
+      "severity": "should",
+      "file": "src/text_to_sql/validate.py",
+      "line": 331,
+      "summary": "비교할 시각이 결과 차원에 있으면 바로 끝내, 같은 주문의 다른 시각으로 함께 나눈 결과를 받는다. 이때도 비교 기간의 주문은 다른 행에 든다. 질문 '구매 월과 배송 월별 주문 수는 전년보다 얼마나 늘었어?'의 IR {metrics:[{id:order_count, calc:[{type:change, time_dimension:purchase_date, shift:1, unit:year, output:difference}]}], dimensions:[{id:purchase_date, grain:month}, {id:delivered_date, grain:month}]}은 (2018-03 구매, 2018-04 배송) 행을 (2017-03 구매, 2018-04 배송)과 결합해 비교 값이 거의 모두 0이 되고, 증감이 그 행의 주문 수 전체로 나온다. 정한 표는 범위를 통째로 옮길 때만 다루므로 이 경우를 거절할지 정해야 한다."
+    },
+    {
+      "id": "F3",
+      "item": "R2",
+      "severity": "should",
+      "file": "src/text_to_sql/aggregate.py",
+      "line": 453,
+      "summary": "_met_within_a_day에서 시각이 든 값의 분기 가운데 >=만 사례가 있다. 부정 조건을 없애는 분기(453), between의 하한만 자르는 분기(455), >를 >=로 바꾸는 식(457), in의 목록(458)을 실행하는 사례가 tests/에 없다. each가 day인 order_count에 purchase_date의 != '2018-03-10 12:00', between ['2018-03-10 12:00', '2018-03-20 12:00'], > '2018-03-10 12:00'을 건 IR이 그 분기를 지난다. 읽어서는 세 분기의 결과가 맞다."
+    }
+  ]
+}

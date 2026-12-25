@@ -1,0 +1,26 @@
+[
+  {
+    "test": "test_pair_condition_selects_entities_with_a_repeated_pair",
+    "expected": "사례 1: 배송 완료 주문 가운데, silver.order_items의 (order_id, product_id) 묶음에 행이 2개 이상인 묶음이 하나라도 있는 order_id. order_item_count는 상품 항목 행 수(COUNT)이므로 행을 센다. 사례 2: 배송 완료 주문만으로 구한 첫 구매일이 분석 시작일 이후이고 관측 종료일보다 90일 이상 앞선 고객 가운데, (customer_unique_id, seller_id) 묶음에 서로 다른 배송 완료 주문이 2건 이상인 묶음이 하나라도 있는 customer_unique_id. order_count는 COUNT_DISTINCT이므로 order_id를 중복 없이 센다. SQL은 돌리지 않고 테스트의 기대값 SQL을 읽어 같은 뜻임을 확인했다.",
+    "canon": "src/text_to_sql/ir.py:288-294, ontology/metrics/order_item_count.yaml:12, ontology/metrics/order_count.yaml:11, ontology/business_rules/observable.yaml:8-10, ontology/CLAUDE.md:37",
+    "wrong_reading": "둘째 개체를 빼고 주문이나 고객마다 세는 해석(서로 다른 상품을 하나씩 담은 주문, 서로 다른 판매자에게 한 번씩 주문한 고객도 남음). 사례 2는 주문 대신 상품 항목 행을 세는 해석(한 주문에서 같은 판매자의 상품을 2개 산 고객도 남음)도 걸러 낸다."
+  },
+  {
+    "test": "test_pair_condition_beside_its_dimension_keeps_only_repeated_pairs",
+    "expected": "사례 1: 배송 완료 주문의 상품 항목에서 행이 2개 이상인 (order_id, product_id) 묶음만. 사례 2: 관측할 수 있는 고객의 배송 완료 주문에서 서로 다른 주문이 2건 이상인 (customer_unique_id, seller_id) 묶음만. 조건을 만족하는 조합에 든 행만 남고, 결과를 나누는 상품이나 판매자 차원이 조건과 같은 fan-out 관계(order_contains_order_item)를 거치므로 조건과 차원이 같은 행을 본다. 테스트의 기대값 SQL을 읽어 같은 뜻임을 확인했다.",
+    "canon": "src/text_to_sql/ir.py:288-289, ontology/CLAUDE.md:35, ontology/CLAUDE.md:37",
+    "wrong_reading": "조건을 만족하는 주문이나 고객을 고른 뒤 그 개체의 모든 상품이나 판매자로 나누는 해석(한 번만 산 상품과 한 번만 주문한 판매자의 짝도 남음)."
+  },
+  {
+    "test": "test_per_concept_is_treated_as_a_grouping",
+    "expected": "order_contains_order_item은 one_to_many, 상품 항목에서 상품과 판매자는 many_to_one, 결제에서 주문은 many_to_one이다. order_count(grain 주문, COUNT_DISTINCT)는 seller나 [customer, seller]로 나누면 행이 늘어나므로 order_id를 조합마다 한 번만 반영한다(distinct_key order_id). order_item_count(grain 상품 항목)는 [order, product]에서 행이 늘지 않아 distinct_key가 없다. payment_amount(grain 결제, SUM)는 order로는 나뉘고(distinct_key 없음), product나 seller가 들면 거부한다. 거부 원인은 늘어나는 개체만이므로 [order, product]는 product만, [product, seller]는 둘 다 order_contains_order_item이다. EntityDimension으로 나눌 때는 원인의 키가 그 차원의 이름 group이다. 개체별 지표 조건(per seller)은 주문에서 fan-out 되므로 EXISTS 하나로 건다.",
+    "canon": "ontology/CLAUDE.md:34-35, ontology/CLAUDE.md:40, ontology/relationships/order_contains_order_item.yaml:13, ontology/relationships/order_has_payments.yaml:8, ontology/relationships/order_item_references_product.yaml:9, ontology/relationships/order_item_sold_by_seller.yaml:9, src/text_to_sql/joins.py:69-86(반환 타입의 docstring)",
+    "wrong_reading": "조합의 첫 개체만 보고 fan-out을 판정하는 해석([order, product]의 결제 금액을 허용함), 조합 전체를 원인으로 보는 해석(order도 거부 원인에 듦), 조합이면 늘 중복을 없애는 해석(order_item_count에도 distinct_key를 둠)."
+  },
+  {
+    "test": "test_entities_of_per_meet_in_one_row",
+    "expected": "관계를 many_to_one이나 one_to_one 방향으로만 따라가 모든 개체에 닿는 개념이 있으면 문제 0건, 없으면 1건이다. seller는 0건. [order, product]와 [customer, seller]는 상품 항목 한 행에서 주문(과 그 고객), 상품, 판매자가 하나씩 정해지므로 0건. [product, payment]는 상품이 상품 항목에서만, 결제가 결제에서만 정해지고 둘을 함께 정하는 개념이 없어 1건. [product, seller, review]는 상품과 판매자는 상품 항목에서 정해지지만 리뷰가 정해지지 않아 1건. 조건과 차원은 per를 적는 방법이 같으므로 결과도 같다. 거부한다는 규칙은 MetricFilter와 EntityDimension docstring에 없어 관계의 type과 joins.py의 docstring에서 구했다.",
+    "canon": "ontology/relationships/의 type, src/text_to_sql/joins.py:119-121(docstring), src/text_to_sql/ir.py:444",
+    "wrong_reading": "관계로 이어지기만 하면 조합할 수 있다고 보는 해석(상품과 결제가 주문을 거쳐 이어지므로 허용함), 앞의 두 개체만 보는 해석([product, seller, review]를 허용함)."
+  }
+]

@@ -1,0 +1,7 @@
+{"task": "feat/seller-first-sale", "round": 2, "commit": "65de94dd30e66d4a6b6b9bee2e0e908dc1a727cf", "date": "2026-12-25",
+ "evaluator": "code-evaluator", "rubric": ".claude/rubrics/code.md",
+ "inputs": ["eval/dev.jsonl", "eval/test.jsonl", "ontology/concepts/Seller.yaml", "ontology/dimensions/seller/seller_first_sale_date.yaml", "ontology/metrics/customer_count.yaml", "sql/gold/06_dim_sellers.sql", "src/text_to_sql/aggregate.py", "src/text_to_sql/compiler.py", "src/text_to_sql/ontology.py", "tests/test_compiler_results_db.py", "tests/test_ontology.py", "tests/test_ontology_models.py"],
+ "findings": [
+  {"id": "F1", "item": "new", "severity": "should", "file": "src/text_to_sql/compiler.py", "line": 495, "summary": "rows_chosen이 데이터의 끝만 막고 기간의 양 끝은 막지 않아, 최근 8주의 주별 주문 수에 having purchase_date < 2018-08-27을 걸어 덜 찬 주를 결과에서 빼도 2018-08-27 주가 다 차지 않았다는 안내가 그대로 붙는다."},
+  {"id": "F2", "item": "R2", "severity": "should", "file": "src/text_to_sql/compiler.py", "line": 522, "summary": "_period_of의 is_extracted 분기를 실행하는 사례가 없어(요일과 시간대 조건의 기존 사례는 in, <, <=뿐이다), 이 조건을 빼면 요일 = 1을 건 IR의 컴파일이 ValueError로 죽는데도 테스트가 통과한다."}
+ ]}

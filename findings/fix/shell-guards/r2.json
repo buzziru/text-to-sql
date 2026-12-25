@@ -1,0 +1,4 @@
+{"task": "fix/shell-guards", "round": 2, "commit": "2208e2e0de39682dc6273b8279f542e6f9c4457f", "date": "2026-12-25",
+ "evaluator": "code-evaluator", "rubric": ".claude/rubrics/code.md",
+ "inputs": ["tests/test_look.py", "tests/test_shell_guard.py", "tests/unchanged.py"],
+ "findings": []}

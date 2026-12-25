@@ -1,0 +1,7 @@
+{"task": "feat/count-values", "round": 3, "commit": "52ca3587861e7bf8ef361e2de7e16b4a8ece17ae", "date": "2026-12-25",
+ "evaluator": "code-evaluator", "rubric": "C:/workspace/text-to-sql/.claude/rubrics/code.md",
+ "inputs": ["eval/test.jsonl", "scripts/show_compiled.py", "src/text_to_sql/aggregate.py", "src/text_to_sql/compiler.py", "src/text_to_sql/ir.py", "src/text_to_sql/ir_forms.py", "src/text_to_sql/joins.py", "src/text_to_sql/ontology.py", "src/text_to_sql/validate.py", "tests/test_compiler_results_db.py", "tests/test_ir.py", "tests/test_validate.py"],
+ "findings": [
+  {"id": "F1", "item": "new", "severity": "should", "file": "src/text_to_sql/compiler.py", "line": 408, "summary": "나눌 가짓수의 name은 지표 열이 아니라 ValueCount.ref라서, '2017년과 2018년의 카테고리당 주문 수'를 filters가 다른 order_count 두 열로 적고 각각 같은 가짓수로 나누면 name, label, per가 모두 같은 항목 둘이 나와 어느 열의 빈 값인지 여전히 가르지 못한다(2라운드 F3이 divide에서는 닫히지 않음)."},
+  {"id": "F2", "item": "new", "severity": "should", "file": "src/text_to_sql/compiler.py", "line": 73, "summary": "빈 값의 수가 화면에 남은 행의 것과 다른 경우가 change 말고도 있는데 docstring에 없다: '카테고리 수가 많은 상위 5개 주'처럼 limit이나 having이 있으면 잘린 행의 개체까지 세고, 월별 상품 카테고리 수에 totals all을 붙이면 합계 행은 팔리지 않은 상품까지 다시 집계하는데 빈 값은 이번 수정으로 팔린 상품 것만 센다."}
+ ]}

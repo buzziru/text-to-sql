@@ -1,0 +1,39 @@
+{
+  "task": "feat/change-conditions",
+  "round": 2,
+  "commit": "ce160b03c533e9c63efcc8cbfda495a37bda33a5",
+  "date": "2026-12-24",
+  "evaluator": "code-evaluator",
+  "rubric": ".claude/rubrics/code.md",
+  "inputs": [
+    "ontology/constraints/temporal.yaml",
+    "sql/checks/purchase_after_shipping_limit.sql",
+    "sql/checks/review_answered_before_creation.sql",
+    "src/text_to_sql/aggregate.py",
+    "src/text_to_sql/compiler.py",
+    "src/text_to_sql/ir.py",
+    "src/text_to_sql/validate.py",
+    "tests/test_build.py",
+    "tests/test_compiler_results_db.py",
+    "tests/test_ir.py",
+    "tests/test_validate.py"
+  ],
+  "findings": [
+    {
+      "id": "F1",
+      "item": "R5",
+      "severity": "should",
+      "file": "src/text_to_sql/validate.py",
+      "line": 324,
+      "summary": "_change_problems가 change 앞의 divide는 보지 않아, 나눌 지표만 split_by로 다른 시각을 쓰면 같은 문제가 있는 IR이 통과한다. 질문 '2018년 상반기 월별로 배송 주문 수 대비 구매 주문 수의 비율이 전년보다 얼마나 변했어?'의 IR {metrics:[{id:order_count, calc:[{type:divide, metric:order_count, split_by:{purchase_date:delivered_date}}, {type:change, time_dimension:purchase_date, shift:1, unit:year, output:difference}]}], dimensions:[{id:purchase_date, grain:month}], filters:[{kind:time_range, dimension:purchase_date, start:2018-01-01, end:2018-07-01}]}에서 나눌 지표의 비교 기간은 delivered_date로 옮기는데(compared_time) 구매 기간은 2018년에 그대로 남는다. 2017년에 배송되고 2018년에 구매한 주문을 세므로 나눌 값이 거의 없어 증감이 안내 없이 비거나 틀린다."
+    },
+    {
+      "id": "F2",
+      "item": "R2",
+      "severity": "should",
+      "file": "src/text_to_sql/aggregate.py",
+      "line": 458,
+      "summary": "r1 F3에서 적은 분기 가운데 in의 목록(값을 목록으로 넘기는 쪽)을 실행하는 사례가 아직 없다. each가 day인 order_count에 purchase_date in ['2018-03-10 12:00', '2018-03-12 12:00']을 건 IR이 그 분기를 지난다. 읽어서는 결과가 맞다."
+    }
+  ]
+}

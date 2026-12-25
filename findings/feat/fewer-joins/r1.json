@@ -1,0 +1,6 @@
+{"task": "feat/fewer-joins", "round": 1, "commit": "1e2d2e63be8bf999a3c526855eae8ba6bff1cd6a", "date": "2026-12-24",
+ "evaluator": "code-evaluator", "rubric": ".claude/rubrics/code.md",
+ "inputs": ["src/text_to_sql/aggregate.py", "src/text_to_sql/copies.py", "src/text_to_sql/joins.py", "src/text_to_sql/validate.py", "tests/test_compiler_db.py", "tests/test_compiler_results_db.py", "tests/test_copies.py", "tests/test_joins_db.py", "tests/test_validate.py"],
+ "findings": [
+  {"id": "F1", "item": "new", "severity": "must", "file": "src/text_to_sql/aggregate.py", "line": 99, "summary": "EXISTS 안에서 nearest_column이 바깥 질의의 테이블을 고르면 self._aliases에 없어 KeyError가 난다. 예를 들어 order_count에 {kind: metric, metric: order_item_count, per: [order_customer, product], op: >=, value: 2}를 걸면(같은 주문 고객이 같은 상품을 2개 이상 산 주문 수) silver.customers.customer_id가 바깥의 silver.orders.customer_id로 바뀌며, 검증을 통과하고 고치기 전에는 컴파일되던 IR이 컴파일되지 않는다."}
+ ]}

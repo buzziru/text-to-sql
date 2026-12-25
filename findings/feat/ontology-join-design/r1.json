@@ -1,0 +1,10 @@
+{"task": "feat/ontology-join-design", "round": 1, "commit": "3634b887be512ae3999be5f53672d3851bffe659", "date": "2026-12-22",
+ "evaluator": "code-evaluator", "rubric": ".claude/rubrics/code.md",
+ "inputs": ["ontology/business_rules/late_delivery.yaml", "ontology/business_rules/overpaid_order.yaml", "ontology/business_rules/repeat_within_180d.yaml", "ontology/business_rules/repeat_within_30d.yaml", "ontology/business_rules/repeat_within_365d.yaml", "ontology/business_rules/repeat_within_90d.yaml", "ontology/concepts/Customer.yaml", "ontology/relationships/customer_has_order_customer.yaml", "src/text_to_sql/config.py", "src/text_to_sql/joins.py", "src/text_to_sql/ontology.py", "tests/test_joins.py", "tests/test_joins_db.py", "tests/test_ontology.py", "tests/test_stale_terms.py"],
+ "findings": [
+  {"id": "F1", "item": "new", "severity": "must", "file": "src/text_to_sql/joins.py", "line": 136, "summary": "고객 단위 지표에서 product_category != 'x'가 customer_state를 차원으로 두면 주문마다 'x 상품이 하나도 없음'(NOT EXISTS)이 되고 customer_state를 필터로 두면 'x가 아닌 상품이 하나라도 있음'(EXISTS)이 되어, 앞 단계 fan-out만 공유하는 같은 두 조건을 반대 규칙으로 처리하므로 규칙을 어느 쪽으로 읽어도 한쪽 계획은 틀린다."},
+  {"id": "F2", "item": "new", "severity": "should", "file": "src/text_to_sql/joins.py", "line": 148, "summary": "order_count에 product_category != 'x'와 != 'y'를 따로 걸면 EXISTS(둘 다 아닌 상품이 있음)가 되고 뜻이 같은 not_in ['x', 'y']는 NOT EXISTS가 되어 결과가 달라지는데, 규칙의 '다른 필터'에 부정 필터도 드는지는 정해져 있지 않다."},
+  {"id": "F3", "item": "new", "severity": "should", "file": "src/text_to_sql/joins.py", "line": 150, "summary": "고객 단위 지표에 late_delivery의 negate를 걸면 NOT EXISTS(late_delivery)만 남아 배송 완료 주문의 판정이 모두 NULL인 고객도 포함되므로, 판정이 NULL이면 부정해도 뺀다는 온톨로지 규칙과 어긋난다."},
+  {"id": "F4", "item": "R2", "severity": "should", "file": "tests/test_joins.py", "line": 108, "summary": "부정 필터를 다른 필터와 함께 거는 테스트가 주문 단위 지표에서 같은 상품 행을 보는 경우뿐이라, 고객 단위 지표에서 앞 단계 fan-out만 공유하는 조합(F1)이 틀려도 통과한다."},
+  {"id": "F5", "item": "R4", "severity": "should", "file": "tests/test_joins_db.py", "line": 121, "summary": "새로 만든 null_label 검사와 tests/test_ontology.py의 unknown_when 대조에 위반을 넣어 실패하는지 보는 테스트가 없어, 검사를 새로 만들면 그런 테스트를 함께 둔다는 tests/CLAUDE.md 규약에 어긋난다."}
+ ]}

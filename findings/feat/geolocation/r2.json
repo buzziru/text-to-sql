@@ -1,0 +1,4 @@
+{"task": "feat/geolocation", "round": 2, "commit": "0417eab01375621bb96bf104fd41b1e02347087f", "date": "2026-12-22",
+ "evaluator": "code-evaluator", "rubric": ".claude/rubrics/code.md",
+ "inputs": ["sql/checks/foreign_key.sql", "sql/checks/city_name_spacing.sql", "sql/checks/unapplied_city_correction.sql", "sql/gold/05_dim_locations.sql", "sql/silver/00_normalize_city.sql", "sql/silver/06_city_corrections.sql", "sql/silver/06_sellers.sql", "sql/silver/08_city_corrections.sql", "sql/silver/08_sellers.sql", "sql/silver/09_customers.sql", "sql/silver/10_geolocation.sql", "tests/test_build.py", "tests/test_locations.py"],
+ "findings": []}

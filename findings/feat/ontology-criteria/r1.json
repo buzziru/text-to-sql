@@ -1,0 +1,6 @@
+{"task": "feat/ontology-criteria", "round": 1, "commit": "57c95fb4652a118d831760b65a66e3ba1cfd6e87", "date": "2026-12-23",
+ "evaluator": "code-evaluator", "rubric": ".claude/rubrics/code.md",
+ "inputs": ["eval/dev.jsonl", "eval/test.jsonl", "ontology/concepts/Seller.yaml", "ontology/dimensions/seller_revenue_decile.yaml", "ontology/glossary.yaml", "ontology/metrics/ratios.yaml", "sql/gold/04_dim_customers.sql", "sql/gold/05_customer_rfm.sql", "sql/gold/06_dim_sellers.sql", "src/text_to_sql/ir.py", "src/text_to_sql/validate.py", "tests/test_agent_reads.py", "tests/test_check_irs.py", "tests/test_eval_set.py", "tests/test_evaluator_shell.py", "tests/test_ir.py", "tests/test_joins.py", "tests/test_ontology.py", "tests/test_ontology_models.py", "tests/test_test_run_guard.py", "tests/test_validate.py"],
+ "findings": [
+  {"id": "F1", "item": "new", "severity": "should", "file": "src/text_to_sql/ir.py", "line": 839, "summary": "divide 뒤 minus의 같은 지표 검사가 분자끼리만 비교해, Minus 설명(544~546행)대로면 분모가 서로 달라지는 IR(order_count를 split_by가 {customer_state: null}인 customer_count로 나눈 뒤, split_by가 {customer_state: customer_state}인 order_count를 뺌)도 '늘 같은 값이다'로 거절한다."}
+ ]}

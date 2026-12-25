@@ -1,0 +1,8 @@
+{"task": "feat/count-values", "round": 1, "commit": "27a440703357e42797ab9496421d8e2b2b12fd78", "date": "2026-12-25",
+ "evaluator": "code-evaluator", "rubric": "C:/workspace/text-to-sql/.claude/rubrics/code.md",
+ "inputs": ["eval/test.jsonl", "src/text_to_sql/aggregate.py", "src/text_to_sql/compiler.py", "src/text_to_sql/ir.py", "src/text_to_sql/ir_forms.py", "src/text_to_sql/joins.py", "src/text_to_sql/ontology.py", "src/text_to_sql/validate.py", "tests/test_compiler_results_db.py", "tests/test_ir.py", "tests/test_validate.py"],
+ "findings": [
+  {"id": "F1", "item": "R5", "severity": "should", "file": "src/text_to_sql/validate.py", "line": 282, "summary": "'주문 상태가 몇 가지야?'를 {\"aggregate\": \"count_distinct\", \"of\": {\"id\": \"order_status\"}, \"per\": \"order\", \"name\": \"n\"}로 적고 orders를 기본값으로 두면, ir_order_problems가 나누는 차원과 조건의 order_status만 보고 셀 값(of)은 보지 않아 배송 완료 주문만 센 1이 거절 없이 나온다."},
+  {"id": "F2", "item": "R5", "severity": "should", "file": "src/text_to_sql/ir.py", "line": 1155, "summary": "'주별 도시 수가 전체 도시 수에서 차지하는 비중'을 customer_city의 count_distinct(ValueAggregate)를 같은 조건의 ValueCount로 divide해 적으면 모든 행이 1인데, 같은 지표를 나누는 IR을 거절하는 검사가 MetricRef만 보아 통과시킨다."},
+  {"id": "F3", "item": "new", "severity": "should", "file": "src/text_to_sql/ir.py", "line": 758, "summary": "ValueAggregate docstring은 count_distinct를 서로 다른 값의 가짓수라고만 적어, group_with 차원(도시면 주)까지 한 값으로 세어 이름이 같은 다른 주의 도시를 따로 세는 동작이 IR을 적는 쪽에 드러나지 않는다."}
+ ]}

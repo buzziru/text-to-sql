@@ -1,0 +1,7 @@
+{"task": "feat/pyright", "round": 2, "commit": "f2c4760c88047107d430ac305301bc27637b2e9f", "date": "2026-12-22",
+ "evaluator": "code-evaluator", "rubric": ".claude/rubrics/code.md",
+ "inputs": ["src/text_to_sql/database.py", "src/text_to_sql/ontology.py", "tests/test_eval_set.py", "tests/test_ir.py", "tests/test_joins.py", "tests/test_joins_db.py", "tests/test_ontology.py", "tests/test_ontology_models.py", "tests/test_review_diffs.py", "tests/test_stale_terms.py", "tests/test_test_handoff.py", "tests/test_type_rules.py"],
+ "findings": [
+  {"id": "F1", "item": "R2", "severity": "should", "file": "tests/test_type_rules.py", "line": 58, "summary": "problems가 매개변수 이름의 개수와 타입만 비교하므로, 타입이 섞인 맨 튜플을 별칭 하나로 받는 test_eval_set.py의 Pair(21줄, tuple[str, int, Item, str], 119·130·153줄에서 사용)를 놓치며, 이 사례는 tests/CLAUDE.md의 NamedTuple 규약을 어긴 채 남아 있다."},
+  {"id": "F2", "item": "R2", "severity": "should", "file": "tests/test_type_rules.py", "line": 57, "summary": "problems가 직접 쓴 parametrize와 변수에 담은 표시만 찾아, test_ontology.py:39의 함수 each가 돌려주는 표시를 단 테스트 6개(76, 89, 139, 149, 163, 463줄)는 검사하지 않으므로 그 매개변수를 object로 적어도 통과한다."}
+ ]}

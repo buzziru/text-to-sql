@@ -1,0 +1,12 @@
+{"task": "claude/ir-schema-draft-46sg8e", "round": 1, "commit": "48d14ec0f230bf9bea272de199b12c29ff94efb9", "date": "2026-12-20",
+ "evaluator": "code-evaluator", "rubric": ".claude/rubrics/code.md",
+ "inputs": ["src/text_to_sql/ir.py", "tests/test_ir.py", "tests/test_ontology.py", "ontology/metrics/customer_spend.yaml", "ontology/dimensions/product_category.yaml"],
+ "findings": [
+  {"id": "F1", "item": "R2", "severity": "should", "file": "tests/test_ir.py", "line": 185, "summary": "'having에 is_null' 사례는 value가 1이라 Having의 COMPARISON_OPS 검사를 지워도 check_value가 is_null의 value를 거부해 통과하므로, having의 연산자 제한이 빠져도 잡지 못한다(op in과 목록 값을 쓰면 잡는다)."},
+  {"id": "F2", "item": "R2", "severity": "should", "file": "tests/test_ir.py", "line": 218, "summary": "'change.shift가 0' 사례는 dimensions도 시간 범위도 없어 shift의 ge=1을 지워도 _check_change가 거부하므로, shift 제한이 빠져도 잡지 못한다(MONTH 차원을 넣으면 잡는다)."},
+  {"id": "F3", "item": "R2", "severity": "should", "file": "tests/test_ir.py", "line": 156, "summary": "'id도 elapsed도 없다' 사례는 dimensions에 놓여 있어 DimensionRef가 둘 다 없는 경우를 허용해도 IR의 참조 이름 검사가 거부하므로, DimensionRef 검사가 약해져도 잡지 못한다(조건의 dimension에 놓으면 잡는다)."},
+  {"id": "F4", "item": "new", "severity": "should", "file": "src/text_to_sql/ir.py", "line": 412, "summary": "시간 차원으로 나누지 않은 change가 start나 end만 있는 열린 범위도 받아, 2018-01-01 이후를 1년 앞당기면 2017-01-01 이후 전체가 되어 비교 기간이 원래 기간을 포함한다."},
+  {"id": "F5", "item": "new", "severity": "should", "file": "docs/ir_questions.md", "line": 610, "summary": "Q44의 recency_days 원천인 gold.customer_rfm에는 2017년 전에 첫 구매한 고객이 없어 그 재구매 고객이 조건에서 빠지는데, 질문에는 그 제한이 없고 Q43과 달리 설명도 없다."},
+  {"id": "F6", "item": "R2", "severity": "should", "file": "tests/test_ontology.py", "line": 182, "summary": "test_item_amounts_match_fact_orders가 지표의 default_filters 대신 valid_order 규칙을 직접 걸어, customer_spend의 default_filters를 비워도(배송 완료가 아닌 주문까지 합산해도) 이 테스트와 test_base_metric이 모두 통과한다."},
+  {"id": "F7", "item": "R1", "severity": "should", "file": "docs/plan.md", "line": 50, "summary": "IR 일치에서 name은 빼고 calc와 limit.per는 비교한다고 정했는데, calc.within·calc.along·limit.per의 값이 바로 그 name일 수 있어(Q47의 purchase_month) 참조를 가리키는 차원으로 풀어 비교한다는 규칙이 없으면 이름만 다른 IR이 불일치가 된다."}
+ ]}

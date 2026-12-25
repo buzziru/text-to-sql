@@ -1,0 +1,14 @@
+[
+  {
+    "test": "test_only_tables_with_columns_not_at_hand_are_joined",
+    "expected": "바뀐 사례(상품 항목을 고객의 주로 나누고 구매 시각과 고객으로 거를 때 조인하지 않음): [\"gold.fact_order_items\"]. product_amount의 원천은 gold.fact_order_items이고 기본 필터 valid_order는 order_status를 쓴다. 필요한 컬럼 order_status, purchased_at, customer_state는 03_fact_order_items.sql이 gold.fact_orders에서 계산 없이 옮겼고, 그 셋의 온톨로지 원천도 gold.fact_orders다. customer 차원의 customer_unique_id는 gold.dim_customers와 gold.fact_orders를 잇는 조인 키이고 같은 SQL이 fact_orders에서 옮겼다. 상품 항목에서 주문, 주문 고객, 고객으로 가는 관계는 모두 여러 건에서 한 건으로 이어지므로 조인할 테이블이 없다.",
+    "canon": "ontology/CLAUDE.md:45, ontology/metrics/product_amount.yaml:20, ontology/relationships/customer_has_order_customer.yaml:15, sql/gold/03_fact_order_items.sql:5",
+    "wrong_reading": "속성의 원천 테이블을 그대로 조인하면 gold.fact_orders(와 gold.dim_customers)가 더해진다. 두 개념이 함께 쓰는 fact_orders의 같은 행을 알아보지 못해 customer_state만 조인하면 gold.fact_orders가 더해진다."
+  },
+  {
+    "test": "test_default_filters_and_prerequisite_rules_are_joined",
+    "expected": "행 필터는 valid_order 하나와 late_delivery, 조인은 gold.fact_orders 하나다. payment_amount의 원천은 silver.order_payments이고 기본 필터는 valid_order다. late_delivery의 applies_when도 valid_order라서 한 번만 건다. 두 규칙의 scope는 모두 order와 gold.fact_orders이고, 결제에서 주문으로는 order_has_payments의 order_id로 한 건에 이어지므로 조인은 한 번이다.",
+    "canon": "ontology/metrics/payment_amount.yaml:21, ontology/business_rules/valid_order.yaml:11, ontology/business_rules/late_delivery.yaml:13, ontology/relationships/order_has_payments.yaml:15",
+    "wrong_reading": "규칙마다 테이블을 따로 조인하면 gold.fact_orders가 두 번 나온다(목록으로 비교하므로 걸린다). valid_order를 옛 원천으로 읽으면 silver.orders가 더해진다. 선행 규칙을 따로 걸면 valid_order가 두 번 들어간다."
+  }
+]

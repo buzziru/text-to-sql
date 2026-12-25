@@ -1,0 +1,6 @@
+{"task": "feat/change-blanks", "round": 1, "commit": "88a52b2a702b7d867273aaa10d54d57cfcfa5a98", "date": "2026-12-25",
+ "evaluator": "code-evaluator", "rubric": ".claude/rubrics/code.md",
+ "inputs": ["scripts/show_compiled.py", "src/text_to_sql/aggregate.py", "src/text_to_sql/compiler.py", "src/text_to_sql/ir.py", "src/text_to_sql/joins.py", "src/text_to_sql/notes.py", "src/text_to_sql/periods.py", "tests/test_compiler_results_db.py", "tests/test_validate.py"],
+ "findings": [
+  {"id": "F1", "item": "new", "severity": "should", "file": "src/text_to_sql/aggregate.py", "line": 414, "summary": "bins 없는 금액 지표나 ntile, top_percent로 묶은 EntityDimension은 빈 값 이름의 첫째가 늘 \"값 없음\"이라, 전체 주문 수를 상품별 판매 건수의 ntile(orders all, filters 없음)로 나누면 상품 없는 주문만 든 NULL 행의 null_labels가 \"값 없음\"이 되어, 어느 지표든 \"값 없음\"에 넣지 않고 관계의 null_label로 남긴다는 ontology/CLAUDE.md 62행과 어긋난다."}
+ ]}

@@ -1,0 +1,21 @@
+{"task": "chore/ontology-models", "round": 1, "commit": "fd2ba90ec4bccd345eba25e3478e5751b9de4e6d", "date": "2026-12-24",
+ "evaluator": "code-evaluator", "rubric": ".claude/rubrics/code.md",
+ "inputs": [
+  "ontology/concepts/Product.yaml",
+  "ontology/concepts/ProductCategory.yaml",
+  "ontology/dimensions/product/product_category.yaml",
+  "ontology/excluded_columns.yaml",
+  "ontology/relationships/product_belongs_to_category.yaml",
+  "src/text_to_sql/joins.py",
+  "src/text_to_sql/ontology.py",
+  "src/text_to_sql/validate.py",
+  "src/text_to_sql/values.py",
+  "tests/test_column_classification.py",
+  "tests/test_eval_set.py",
+  "tests/test_joins.py",
+  "tests/test_joins_db.py",
+  "tests/test_ontology.py",
+  "tests/test_ontology_models.py",
+  "tests/test_validate.py"
+ ],
+ "findings": []}

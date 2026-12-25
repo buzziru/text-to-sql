@@ -1,0 +1,8 @@
+{"task": "feat/reader-nudge", "round": 2, "commit": "64fb86b5f247f2ac29bffb67c1c6cf66c876344a", "date": "2026-12-23",
+ "evaluator": "code-evaluator", "rubric": ".claude/rubrics/code.md",
+ "inputs": ["tests/test_lookup_total.py", "tests/test_read_limit.py", "tests/test_scripts.py"],
+ "findings": [
+  {"id": "F1", "item": "new", "severity": "should", "file": "scripts/column_usage.py", "line": 20, "summary": "texts()의 read가 path.stem을 키로 써서 이름이 같은 파일이 서로 덮어쓰므로, ontology/business_rules와 ontology/metrics에 함께 있는 late_delivery, repeat_customer, repeat_within은 한쪽만 검색되고 gold.dim_customers.purchase_date_count를 쓰는 business_rules/repeat_customer.yaml 같은 쓰임이 결과에서 빠진다."},
+  {"id": "F2", "item": "R2", "severity": "should", "file": "tests/test_lookup_total.py", "line": 43, "summary": "조회가 아닌 셸 명령의 사례가 look.py 쪽을 보지 않아, SHELL_LOOKUP의 look\\.py가 명령 자리와 상관없이 맞는 것(예: uv run pytest -q tests/test_look.py, git add .claude/harness/look.py)을 조회로 세는데도 테스트가 통과한다."},
+  {"id": "F3", "item": "new", "severity": "should", "file": "scripts/session_usage.py", "line": 60, "summary": "조회 결과를 호출 순서가 아니라 결과가 나온 때의 마지막 구간에 넣으므로, 한 묶음에서 Read와 Edit(또는 Agent)를 함께 부르면 Read의 글자 수가 끊긴 뒤의 새 구간에 들어가 호출 순서로 세는 lookup_total.py의 구간과 달라진다."}
+ ]}

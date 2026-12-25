@@ -1,0 +1,4 @@
+{"task": "feat/gold-sources", "round": 1, "commit": "0d7f086d6ecf456498dc4ca5f9b215732739b820", "date": "2026-12-24",
+ "evaluator": "code-evaluator", "rubric": ".claude/rubrics/code.md",
+ "inputs": ["ontology/concepts/Product.yaml", "ontology/concepts/Seller.yaml", "ontology/excluded_columns.yaml", "ontology/metrics/product_count.yaml", "ontology/relationships/order_item_references_product.yaml", "ontology/relationships/order_item_sold_by_seller.yaml", "sql/gold/02_fact_order_items.sql", "sql/gold/06_dim_sellers.sql", "tests/test_compiler_db.py"],
+ "findings": []}

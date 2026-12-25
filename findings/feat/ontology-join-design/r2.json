@@ -1,0 +1,6 @@
+{"task": "feat/ontology-join-design", "round": 2, "commit": "d365e4bcb8509db306bdbd6a561d0c7054ebccf8", "date": "2026-12-22",
+ "evaluator": "code-evaluator", "rubric": ".claude/rubrics/code.md",
+ "inputs": ["ontology/business_rules/late_delivery.yaml", "ontology/business_rules/overpaid_order.yaml", "ontology/business_rules/repeat_within_180d.yaml", "ontology/business_rules/repeat_within_30d.yaml", "ontology/business_rules/repeat_within_365d.yaml", "ontology/business_rules/repeat_within_90d.yaml", "ontology/concepts/Customer.yaml", "ontology/relationships/customer_has_order_customer.yaml", "src/text_to_sql/config.py", "src/text_to_sql/joins.py", "src/text_to_sql/ontology.py", "tests/test_joins.py", "tests/test_joins_db.py", "tests/test_ontology.py", "tests/test_stale_terms.py"],
+ "findings": [
+  {"id": "F1", "item": "new", "severity": "should", "file": "src/text_to_sql/joins.py", "line": 42, "summary": "NOT EXISTS 안에서 판정이 NULL인 행을 만족한 것으로 보면 정시 배송 주문과 판정할 수 없는 주문이 함께 있는 고객도 late_delivery 부정에서 빠지는데, 사용자가 정한 것은 판정할 수 없는 주문만 있는 고객을 빼는 것이고 ontology/CLAUDE.md의 규칙도 섞인 경우를 말하지 않아 이 동작의 근거가 정본에 없다."}
+ ]}

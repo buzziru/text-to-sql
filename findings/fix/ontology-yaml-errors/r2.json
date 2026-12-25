@@ -1,0 +1,17 @@
+{
+  "task": "fix/ontology-yaml-errors",
+  "round": 2,
+  "commit": "eecf7ba223bb050f478d20ebb45a85d3b487ae9b",
+  "date": "2026-12-14",
+  "evaluator": "code-evaluator",
+  "rubric": ".claude/rubrics/code.md",
+  "inputs": [
+    "ontology/concepts/OrderItem.yaml",
+    "ontology/concepts/Payment.yaml",
+    "ontology/concepts/Review.yaml",
+    "ontology/domain_knowledges/Brazil_CEP.yaml",
+    "ontology/metrics/order_payment_values.yaml",
+    "ontology/relationships/customer_writes_reviews.yaml"
+  ],
+  "findings": []
+}

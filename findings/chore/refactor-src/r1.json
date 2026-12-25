@@ -1,0 +1,20 @@
+{"task": "chore/refactor-src", "round": 1, "commit": "916197d840f51cb834dc2dd2d67a12467d4f1f01", "date": "2026-12-24",
+ "evaluator": "code-evaluator", "rubric": ".claude/rubrics/code.md",
+ "inputs": [
+  "src/load_data.py", "src/text_to_sql/ir.py", "src/text_to_sql/ir_forms.py", "src/text_to_sql/joins.py", "src/text_to_sql/ontology.py", "src/text_to_sql/validate.py", "src/text_to_sql/values.py",
+  "tests/test_agent_reads.py", "tests/test_joins.py", "tests/test_joins_db.py", "tests/test_ontology.py", "tests/test_ontology_models.py", "tests/test_validate.py",
+  "ontology/dimensions/customer/customer.yaml", "ontology/dimensions/customer/customer_purchase_type.yaml", "ontology/dimensions/customer/f_score.yaml", "ontology/dimensions/customer/first_order_late.yaml", "ontology/dimensions/customer/first_order_review_score.yaml", "ontology/dimensions/customer/first_purchase_date.yaml", "ontology/dimensions/customer/last_purchase_date.yaml", "ontology/dimensions/customer/m_score.yaml", "ontology/dimensions/customer/purchase_date_count.yaml", "ontology/dimensions/customer/r_score.yaml", "ontology/dimensions/customer/recency_days.yaml", "ontology/dimensions/customer/rfm_monetary.yaml", "ontology/dimensions/customer/rfm_segment.yaml", "ontology/dimensions/customer/second_purchase_date.yaml",
+  "ontology/dimensions/order/approved_date.yaml", "ontology/dimensions/order/carrier_date.yaml", "ontology/dimensions/order/delivered_date.yaml", "ontology/dimensions/order/estimated_date.yaml", "ontology/dimensions/order/late_delivery_status.yaml", "ontology/dimensions/order/order.yaml", "ontology/dimensions/order/order_status.yaml", "ontology/dimensions/order/purchase_date.yaml", "ontology/dimensions/order/review_score.yaml",
+  "ontology/dimensions/order_customer/customer_city.yaml", "ontology/dimensions/order_customer/customer_state.yaml",
+  "ontology/dimensions/order_item/item_freight.yaml", "ontology/dimensions/order_item/item_price.yaml", "ontology/dimensions/order_item/same_state_shipping.yaml", "ontology/dimensions/order_item/shipping_distance.yaml", "ontology/dimensions/order_item/shipping_limit_date.yaml",
+  "ontology/dimensions/payment/payment_installments.yaml", "ontology/dimensions/payment/payment_type.yaml",
+  "ontology/dimensions/product/product.yaml", "ontology/dimensions/product/product_photo_count.yaml", "ontology/dimensions/product/product_weight.yaml",
+  "ontology/dimensions/product_category/product_category.yaml",
+  "ontology/dimensions/review/review_answered_date.yaml", "ontology/dimensions/review/review_created_date.yaml", "ontology/dimensions/review/review_record_score.yaml",
+  "ontology/dimensions/seller/seller.yaml", "ontology/dimensions/seller/seller_city.yaml", "ontology/dimensions/seller/seller_longest_streak.yaml", "ontology/dimensions/seller/seller_state.yaml"
+ ],
+ "findings": [
+  {"id": "F1", "item": "R4", "severity": "should", "file": "src/text_to_sql/ir.py", "line": 305, "summary": "파일 안에서만 쓰는 모듈 상수에 _가 빠진 곳이 남아 src/CLAUDE.md의 이름 규약과 어긋난다: ir.py:305의 UNBOUNDED, joins.py:29의 ADDITIVE, validate.py:36의 ORDER_STATUS와 DELIVERED(tests의 같은 이름은 테스트가 따로 정의한 것이다)."},
+  {"id": "F2", "item": "R4", "severity": "should", "file": "src/text_to_sql/ontology.py", "line": 302, "summary": "Section은 ontology.py 안에서만 쓰고 YAML 모델도 아니며 공개 함수의 인자나 반환 타입에도 나오지 않는데(_read의 인자일 뿐이다) _가 없어, 파일 안에서만 쓰는 클래스에 _를 붙인다는 src/CLAUDE.md 규약과 어긋난다."},
+  {"id": "F3", "item": "R2", "severity": "should", "file": "src/text_to_sql/ontology.py", "line": 344, "summary": "_misplaced_dimensions가 차원을 읽은 실제 경로가 아니라 있어야 할 경로에 파일이 있는지만 봐서, 두 차원 파일의 내용이 서로 바뀌면(customer/r_score.yaml에 f_score, customer/f_score.yaml에 r_score) 자리가 틀려도 통과한다."}
+ ]}

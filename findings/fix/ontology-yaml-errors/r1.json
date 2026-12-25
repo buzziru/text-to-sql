@@ -1,0 +1,34 @@
+{
+  "task": "fix/ontology-yaml-errors",
+  "round": 1,
+  "commit": "0402fa943c2e6a0cf459ce95b0ef69e7df1fd2ef",
+  "date": "2026-12-14",
+  "evaluator": "code-evaluator",
+  "rubric": ".claude/rubrics/code.md",
+  "inputs": [
+    "ontology/concepts/OrderItem.yaml",
+    "ontology/concepts/Payment.yaml",
+    "ontology/concepts/Review.yaml",
+    "ontology/domain_knowledges/Brazil_CEP.yaml",
+    "ontology/metrics/order_payment_values.yaml",
+    "ontology/relationships/customer_writes_reviews.yaml"
+  ],
+  "findings": [
+    {
+      "id": "F1",
+      "item": "new",
+      "severity": "should",
+      "file": "ontology/concepts/Review.yaml",
+      "line": 27,
+      "summary": "identity 설명은 같은 리뷰 ID가 여러 주문에 나타날 수 있다고 고쳤는데, review_id 속성 설명은 '리뷰 고유 식별자'로 남아 같은 파일 안에서 어긋난다."
+    },
+    {
+      "id": "F2",
+      "item": "new",
+      "severity": "should",
+      "file": "ontology/concepts/OrderItem.yaml",
+      "line": 32,
+      "summary": "컬럼 이름은 order_item_id로 고쳤는데, 같은 속성의 name은 고치기 전 복수형 표기인 'Order Items ID'로 남았다."
+    }
+  ]
+}

@@ -1,0 +1,16 @@
+{"task": "chore/refactor-src", "round": 2, "commit": "cd3a0611fc484ced9a1b4ab2869efb18cb75c385", "date": "2026-12-24",
+ "evaluator": "code-evaluator", "rubric": ".claude/rubrics/code.md",
+ "inputs": [
+  "src/load_data.py", "src/text_to_sql/ir.py", "src/text_to_sql/ir_forms.py", "src/text_to_sql/joins.py", "src/text_to_sql/ontology.py", "src/text_to_sql/validate.py", "src/text_to_sql/values.py",
+  "tests/test_agent_reads.py", "tests/test_joins.py", "tests/test_joins_db.py", "tests/test_ontology.py", "tests/test_ontology_models.py", "tests/test_validate.py",
+  "ontology/dimensions/customer/customer.yaml", "ontology/dimensions/customer/customer_purchase_type.yaml", "ontology/dimensions/customer/f_score.yaml", "ontology/dimensions/customer/first_order_late.yaml", "ontology/dimensions/customer/first_order_review_score.yaml", "ontology/dimensions/customer/first_purchase_date.yaml", "ontology/dimensions/customer/last_purchase_date.yaml", "ontology/dimensions/customer/m_score.yaml", "ontology/dimensions/customer/purchase_date_count.yaml", "ontology/dimensions/customer/r_score.yaml", "ontology/dimensions/customer/recency_days.yaml", "ontology/dimensions/customer/rfm_monetary.yaml", "ontology/dimensions/customer/rfm_segment.yaml", "ontology/dimensions/customer/second_purchase_date.yaml",
+  "ontology/dimensions/order/approved_date.yaml", "ontology/dimensions/order/carrier_date.yaml", "ontology/dimensions/order/delivered_date.yaml", "ontology/dimensions/order/estimated_date.yaml", "ontology/dimensions/order/late_delivery_status.yaml", "ontology/dimensions/order/order.yaml", "ontology/dimensions/order/order_status.yaml", "ontology/dimensions/order/purchase_date.yaml", "ontology/dimensions/order/review_score.yaml",
+  "ontology/dimensions/order_customer/customer_city.yaml", "ontology/dimensions/order_customer/customer_state.yaml",
+  "ontology/dimensions/order_item/item_freight.yaml", "ontology/dimensions/order_item/item_price.yaml", "ontology/dimensions/order_item/same_state_shipping.yaml", "ontology/dimensions/order_item/shipping_distance.yaml", "ontology/dimensions/order_item/shipping_limit_date.yaml",
+  "ontology/dimensions/payment/payment_installments.yaml", "ontology/dimensions/payment/payment_type.yaml",
+  "ontology/dimensions/product/product.yaml", "ontology/dimensions/product/product_photo_count.yaml", "ontology/dimensions/product/product_weight.yaml",
+  "ontology/dimensions/product_category/product_category.yaml",
+  "ontology/dimensions/review/review_answered_date.yaml", "ontology/dimensions/review/review_created_date.yaml", "ontology/dimensions/review/review_record_score.yaml",
+  "ontology/dimensions/seller/seller.yaml", "ontology/dimensions/seller/seller_city.yaml", "ontology/dimensions/seller/seller_longest_streak.yaml", "ontology/dimensions/seller/seller_state.yaml"
+ ],
+ "findings": []}

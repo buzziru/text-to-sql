@@ -1,0 +1,11 @@
+{"task": "feat/order-and-time", "round": 1, "commit": "a40eafcbc68b1ace4ede6ecf3011b5c76aeb7955", "date": "2026-12-25",
+ "evaluator": "code-evaluator", "rubric": ".claude/rubrics/code.md",
+ "inputs": ["eval/dev.jsonl", "eval/test.jsonl", "ontology/dimensions/order/purchase_date.yaml", "ontology/ontology.yaml", "src/text_to_sql/aggregate.py", "src/text_to_sql/compiler.py", "src/text_to_sql/ir.py", "src/text_to_sql/values.py", "tests/test_compiler_results_db.py", "tests/test_ontology_models.py"],
+ "findings": [
+  {"id": "F1", "item": "new", "severity": "must", "file": "src/text_to_sql/compiler.py", "line": 109, "summary": "limit.per에 요일 차원을 적으면 묶음을 _sort_key가 아니라 요일 이름 열로 정렬해, 요일마다 주문이 많은 주 3곳 같은 결과가 월요일부터가 아니라 글자순(금, 목, 수, 월, 일, 토, 화)으로 놓인다(요일은 월요일부터 정렬한다는 결정과 어긋나고, bins 차원도 같다)."},
+  {"id": "F2", "item": "new", "severity": "should", "file": "src/text_to_sql/compiler.py", "line": 466, "summary": "덜 찬 주를 데이터가 끝나는 기준일이 아니라 적힌 범위의 끝으로만 판정해, 2018년(2018-01-01~2019-01-01) 주별 주문 수에는 결과에 없는 2018-12-31 주의 안내가 붙고, 끝이 없는 범위까지 포함해 실제로 잘린 2018-08-27 주의 안내는 빠진다."},
+  {"id": "F3", "item": "new", "severity": "should", "file": "src/text_to_sql/compiler.py", "line": 458, "summary": "IR과 지표의 시간 범위를 교집합으로 합치지 않고 하나씩 판정해, 주별 결과에 IR 범위 3월 전체와 지표 filters의 2018-03-05~03-26을 함께 걸면 지표에 들지 않는 2018-02-26 주와 03-26 주가 덜 찼다는 안내가 붙는다."},
+  {"id": "F4", "item": "new", "severity": "should", "file": "src/text_to_sql/compiler.py", "line": 453, "summary": "안내가 지표 열의 filters와 each만 보아, minus·divide 피연산자의 each(week)나 최근 N주 filters, 개체별 조건(MetricFilter)과 EntityDimension의 filters에 든 최근 N주에는 덜 찬 주가 섞여도 안내가 붙지 않는다."},
+  {"id": "F5", "item": "R5", "severity": "should", "file": "src/text_to_sql/ir.py", "line": 52, "summary": "hour를 쓸 수 있게 됐는데 each day의 결과를 hour로 나누는 IR은 거절되어, 뜻이 분명한 '2018년 3월 시간대별 하루 평균 주문 수'(order_count, each day avg, 차원 purchase_date/hour)를 적을 길이 없다."},
+  {"id": "F6", "item": "new", "severity": "should", "file": "ontology/CLAUDE.md", "line": 51, "summary": "eval/CLAUDE.md가 정답 SQL의 차원 열 꼴로 가리키는 '결과에 보이는 차원값의 꼴'에 요일 이름과 월요일부터의 정렬, 시간대 번호가 없어 바뀐 결과의 꼴을 이 정본에서 알 수 없다."}
+ ]}

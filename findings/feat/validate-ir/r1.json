@@ -1,0 +1,8 @@
+{"task": "feat/validate-ir", "round": 1, "commit": "80d36091e256eb707f6c0e537ed72eb061d7cdd9", "date": "2026-12-24",
+ "evaluator": "code-evaluator", "rubric": ".claude/rubrics/code.md",
+ "inputs": ["eval/test.jsonl", "src/text_to_sql/ir.py", "src/text_to_sql/ir_forms.py", "src/text_to_sql/joins.py", "src/text_to_sql/ontology.py", "src/text_to_sql/validate.py", "src/text_to_sql/values.py", "tests/test_eval_set.py", "tests/test_ir.py", "tests/test_joins.py", "tests/test_ontology_models.py", "tests/test_validate.py"],
+ "findings": [
+  {"id": "F1", "item": "R5", "severity": "must", "file": "src/text_to_sql/ir.py", "line": 877, "summary": "metric_uses가 divide 뒤의 minus에서 나눌 지표를 뺄 지표의 split_by로 다시 집계하는 자리(Minus docstring과 _check_calc의 moved)를 내지 않아, '고객 주별 상품 매출/결제 금액 비율에서 판매자 주별 배송비/결제 금액 비율을 뺀 값'을 묻는 IR {metrics: [{id: product_amount, calc: [{type: divide, metric: payment_amount}, {type: minus, metric: freight_amount, split_by: {customer_state: seller_state}}]}], dimensions: [{id: customer_state}]}이 SUM 지표 payment_amount를 fan-out 차원 seller_state로 나누는데도 validate를 통과한다."},
+  {"id": "F2", "item": "R5", "severity": "should", "file": "src/text_to_sql/ontology.py", "line": 210, "summary": "TimeDimension.accepts가 값의 꼴만 보고 grain이 낼 수 있는 값인지는 보지 않아, '2018년 5월 주문 수'를 purchase_date(grain month) = 2018-05-15로 적거나 month_of_year = 13, hour = 24로 적은 IR이 늘 0인 답인데도 통과한다."},
+  {"id": "F3", "item": "R4", "severity": "should", "file": "src/text_to_sql/validate.py", "line": 169, "summary": "새 함수 ir_dimension_problems와 ir_join_problems(251행)는 validate.py 안에서만 부르는데 이름에 _가 없어, 파일 안에서만 쓰는 함수에 _를 붙이는 src/CLAUDE.md 규약과 어긋난다."}
+ ]}

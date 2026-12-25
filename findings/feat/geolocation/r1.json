@@ -1,0 +1,9 @@
+{"task": "feat/geolocation", "round": 1, "commit": "ba1d6aa770a197d2eea330f7889ef0e0875677a8", "date": "2026-12-22",
+ "evaluator": "code-evaluator", "rubric": ".claude/rubrics/code.md",
+ "inputs": ["sql/checks/foreign_key.sql", "sql/checks/split_city_name.sql", "sql/checks/unapplied_city_correction.sql", "sql/gold/05_dim_locations.sql", "sql/silver/00_normalize_city.sql", "sql/silver/06_city_corrections.sql", "sql/silver/06_sellers.sql", "sql/silver/08_city_corrections.sql", "sql/silver/08_sellers.sql", "sql/silver/09_customers.sql", "sql/silver/10_geolocation.sql", "tests/test_build.py", "tests/test_locations.py"],
+ "findings": [
+  {"id": "F1", "item": "new", "severity": "should", "file": "sql/silver/06_city_corrections.sql", "line": 23, "summary": "geolocation에서 같은 도시의 이름이 갈리는데 교정표에 빠진 것이 있다: 45936 'itabatan (mucuri)'(itabata), 27598 'penedo (itatiaia)'(penedo), 78278 'lambari d%26apos%3boeste'(lambari doeste), 88058 'florian&oacute;polis'(florianopolis), 87365 '4o. centenario'와 '4º centenario'."},
+  {"id": "F2", "item": "R2", "severity": "should", "file": "sql/checks/split_city_name.sql", "line": 15, "summary": "공백을 뺀 이름이 같은 것만 비교하므로 철자, 괄호, 주 이름, 깨진 문자로 갈린 이름(F1의 이름, 'embu'나 'parati' 교정 행을 지운 경우)은 갈려 있어도 통과한다."},
+  {"id": "F3", "item": "R2", "severity": "should", "file": "tests/test_locations.py", "line": 31, "summary": "geolocation에 없는 우편번호를 비교에서 빼고 foreign_key 검사는 행이 있는지만 보므로, 고객과 판매자 테이블에서 채운 도시와 주가 틀려도 통과한다."},
+  {"id": "F4", "item": "new", "severity": "should", "file": "sql/silver/06_city_corrections.sql", "line": 115, "summary": "도시 칸의 주 약어 'sp'는 교정했는데, 같은 꼴로 도시명이 아닌 값인 판매자의 'bahia'(48602, geolocation은 paulo afonso), 'minas gerais'(37165, campo do meio), '04482255'(22790), 'vendas@creditparts.com.br'(87025)와 geolocation의 '* cidade'(81470)는 그대로 남는다."}
+ ]}

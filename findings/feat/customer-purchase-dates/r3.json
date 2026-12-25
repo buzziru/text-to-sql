@@ -1,0 +1,4 @@
+{"task": "feat/customer-purchase-dates", "round": 3, "commit": "9df80e00534f302c09f6ab27adac957d32914197", "date": "2026-12-21",
+ "evaluator": "code-evaluator", "rubric": ".claude/rubrics/code.md",
+ "inputs": ["ontology/concepts/Customer.yaml", "ontology/concepts/Product.yaml", "ontology/concepts/Review.yaml", "ontology/dimensions/customer_city.yaml", "ontology/dimensions/customer_state.yaml", "ontology/dimensions/first_purchase_date.yaml", "ontology/dimensions/last_purchase_date.yaml", "ontology/dimensions/purchase_date.yaml", "ontology/glossary.yaml", "ontology/metrics/order_item_count.yaml", "eval/dev.jsonl", "eval/test.jsonl", "tests/test_ontology.py"],
+ "findings": []}

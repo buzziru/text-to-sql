@@ -1,0 +1,14 @@
+[
+  {
+    "test": "test_result_follows_the_rule",
+    "expected": "split_city_beside_its_named_state: 배송 완료 주문을 고객 도시와 고객 주로 센 수와, 판매자 도시와 판매자 주로 센 수를 (도시, 주) 짝으로 결합한 네 열. 한쪽에만 있는 짝도 남기고 없는 개수는 0이다. split_by에 seller_city와 seller_state를 함께 적어 짝이 유지되므로 받는다. share_within_a_city_keeps_its_named_state: 고객 도시, 고객 주, 구매 연도별 배송 완료 주문 수를 같은 (도시, 주)의 전체 주문 수로 나눈 값. 도시와 주는 늘 함께 나누는 차원이라, 주를 name을 붙여 직접 적어도 분모를 도시와 주로 나눈다.",
+    "canon": "ontology/CLAUDE.md:50, ontology/CLAUDE.md:41, ontology/CLAUDE.md:47, ontology/dimensions/order_customer/customer_city.yaml:9, ontology/dimensions/order_customer/customer_city.yaml:17, ontology/dimensions/seller/seller_city.yaml:17, src/text_to_sql/ir.py:523",
+    "wrong_reading": "split_city_beside_its_named_state: 도시만 판매자 도시로 바꾸고 주는 고객 주로 나눈다. share_within_a_city_keeps_its_named_state: 분모를 도시 이름으로만 나눠 이름이 같은 다른 주의 도시를 합친다."
+  },
+  {
+    "test": "test_condition_across_two_fan_outs_is_rejected",
+    "expected": "여섯 사례 모두 거절. 리뷰 작성일은 review, 발송 기한은 order_item의 값이고 주문에서 두 개념으로 가는 관계 order_has_reviews와 order_contains_order_item이 모두 one_to_many다. 조건 하나가 서로 다른 fan-out 관계 둘에 걸린다. 지표의 grain(product_amount의 order_item)이나 결과 차원(shipping_limit_date, review_record_score)이 이미 지난 관계도 세므로 차원이 하나든 둘이든 결과가 같다. 걸린 관계는 order_contains_order_item과 order_has_reviews다.",
+    "canon": "ontology/CLAUDE.md:37, ontology/relationships/order_contains_order_item.yaml:13, ontology/relationships/order_has_reviews.yaml:9, ontology/dimensions/order_item/shipping_limit_date.yaml:11, ontology/dimensions/review/review_created_date.yaml:11, ontology/metrics/product_amount.yaml:14",
+    "wrong_reading": "결과 차원이나 grain이 이미 조인한 fan-out 관계는 세지 않아, 두 관계를 모두 조인한 질의에서는 조인한 행에 조건을 걸어 받는다."
+  }
+]

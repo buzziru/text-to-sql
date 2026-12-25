@@ -1,0 +1,4 @@
+{"task": "claude/ir-schema-draft-46sg8e", "round": 2, "commit": "1cf9aeae9f2fa583188a9f479397c685c3d6c81f", "date": "2026-12-20",
+ "evaluator": "code-evaluator", "rubric": ".claude/rubrics/code.md",
+ "inputs": ["src/text_to_sql/ir.py", "tests/test_ir.py", "tests/test_ontology.py", "ontology/metrics/customer_spend.yaml", "ontology/dimensions/product_category.yaml"],
+ "findings": []}

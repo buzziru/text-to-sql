@@ -1,0 +1,45 @@
+{
+  "task": "feat/compiler",
+  "round": 2,
+  "commit": "ed0a8cd8072d2defe55014bea54030265788d48c",
+  "date": "2026-12-24",
+  "evaluator": "code-evaluator",
+  "rubric": ".claude/rubrics/code.md",
+  "inputs": [
+    "src/text_to_sql/compiler.py",
+    "src/text_to_sql/compare.py",
+    "src/text_to_sql/ir.py",
+    "ontology/concepts/OrderItem.yaml",
+    "eval/dev.jsonl",
+    "eval/test.jsonl",
+    "tests/eval_set.py",
+    "tests/ir_checks.py",
+    "tests/rule_sql.py",
+    "tests/test_compare.py",
+    "tests/test_compiler_db.py",
+    "tests/test_eval_set.py",
+    "tests/test_ir.py",
+    "tests/test_joins_db.py",
+    "tests/test_ontology.py",
+    "pyproject.toml",
+    "uv.lock"
+  ],
+  "findings": [
+    {
+      "id": "F1",
+      "item": "R5",
+      "severity": "should",
+      "file": "src/text_to_sql/compiler.py",
+      "line": 481,
+      "summary": "범주가 아닌 차원에 관계의 null_label을 값으로 주면 _dimension_condition이 차원 자신의 이름과 구분하지 않고 `값 IS NULL`로 옮겨, _accepts_unlinked가 더한 '이어진 행 없음'에 값이 빈 행까지 섞인다. 질문 '상품이 없는 주문 수'의 IR {metrics:[{id:order_count, orders:all}], filters:[product_weight = '상품 없는 주문']}은 validate를 통과하고(validate.py 223줄) 무게 기록이 없는 상품이 든 주문도 세는데, ontology/CLAUDE.md 53줄은 관계의 이름을 준 조건이 이어진 행이 하나도 없는 것만 가리킨다고 정한다('!='는 그런 주문을 거꾸로 뺀다)."
+    },
+    {
+      "id": "F2",
+      "item": "R2",
+      "severity": "should",
+      "file": "src/text_to_sql/compiler.py",
+      "line": 488,
+      "summary": "1라운드 F3을 고친 분기(빈 값 이름이 있는 날짜·수치 차원의 값이 NULL이면 같은지 보는 조건을 거짓으로 판정)를 값이 NULL인 행으로 실행하는 사례가 없다. tests/test_compiler_db.py의 차원 조건은 customer_state '=', product_category '=', '!=', 'in', delivered_date is_null뿐이고 평가셋에 '!='와 not_in이 없어, 이 줄을 예전 식으로 되돌려도 통과한다(다음 PR로 넘긴 1라운드 F4의 '수치 차원의 빈 값 이름 조건'과 같은 자리다)."
+    }
+  ]
+}

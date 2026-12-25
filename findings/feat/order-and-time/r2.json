@@ -1,0 +1,7 @@
+{"task": "feat/order-and-time", "round": 2, "commit": "2cbdcacddbe722cba3caa38cb7e32d02a0d702eb", "date": "2026-12-25",
+ "evaluator": "code-evaluator", "rubric": ".claude/rubrics/code.md",
+ "inputs": ["eval/dev.jsonl", "eval/test.jsonl", "ontology/dimensions/order/purchase_date.yaml", "ontology/ontology.yaml", "src/text_to_sql/aggregate.py", "src/text_to_sql/compiler.py", "src/text_to_sql/ir.py", "src/text_to_sql/values.py", "tests/test_compiler_results_db.py", "tests/test_ontology_models.py"],
+ "findings": [
+  {"id": "F1", "item": "new", "severity": "should", "file": "src/text_to_sql/compiler.py", "line": 468, "summary": "기준일 이후에 시작하는 범위에서도 끝을 기준일로 당겨 시작이 끝과 같거나 늦어지는데 이를 거르지 않아, 2018년 9월(2018-09-01~2018-10-01) 주별 배송 완료 주문 수는 결과가 비는데도 2018-08-27 주가 2018-09-01부터의 값이라는 안내와 2018-08-31까지의 값이라는 안내가 함께 붙는다."},
+  {"id": "F2", "item": "new", "severity": "should", "file": "src/text_to_sql/compiler.py", "line": 465, "summary": "TimeRangeFilter만 기간으로 보고 배송 완료 지표에는 늘 기준일을 끝으로 넣어, 기간을 DimensionFilter(purchase_date, grain month, = 2018-03-01)로 좁힌 주별 주문 수에 결과에 없는 2018-08-27 주의 안내가 새로 붙고 실제로 잘린 2018-02-26 주와 2018-03-26 주의 안내는 빠진다."}
+ ]}

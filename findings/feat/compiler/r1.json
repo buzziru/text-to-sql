@@ -1,0 +1,85 @@
+{
+  "task": "feat/compiler",
+  "round": 1,
+  "commit": "04f859aa0210c9d0c7cd58202756e6643e92b8f2",
+  "date": "2026-12-24",
+  "evaluator": "code-evaluator",
+  "rubric": ".claude/rubrics/code.md",
+  "inputs": [
+    "src/text_to_sql/compiler.py",
+    "src/text_to_sql/compare.py",
+    "src/text_to_sql/ir.py",
+    "ontology/concepts/OrderItem.yaml",
+    "eval/dev.jsonl",
+    "eval/test.jsonl",
+    "tests/eval_set.py",
+    "tests/ir_checks.py",
+    "tests/rule_sql.py",
+    "tests/test_compare.py",
+    "tests/test_compiler_db.py",
+    "tests/test_eval_set.py",
+    "tests/test_ir.py",
+    "tests/test_joins_db.py",
+    "tests/test_ontology.py",
+    "pyproject.toml",
+    "uv.lock"
+  ],
+  "findings": [
+    {
+      "id": "F1",
+      "item": "R5",
+      "severity": "must",
+      "file": "src/text_to_sql/compiler.py",
+      "line": 477,
+      "summary": "관계의 null_label을 값으로 준 필터가 fan-out 되어 EXISTS 안에 놓이면 그 안에는 이어진 행만 있어 이름이 절대 맞지 않는다. 질문 '상품이 없는 주문은 몇 건이야?'의 IR {metrics:[{id:order_count, orders:all}], filters:[product_category = '상품 없는 주문']}은 validate를 통과하고(validate.py 223줄이 null_label 값을 받는다) 0건을 내는데, 같은 지표를 product_category로 나누면 '상품 없는 주문' 행이 0보다 크다(test_unlinked_rows_and_empty_values_get_their_own_names). '!=', '결제 기록 없음'(payment_type)도 같은 원인으로 이어진 행이 없는 주문을 거꾸로 남긴다."
+    },
+    {
+      "id": "F2",
+      "item": "new",
+      "severity": "must",
+      "file": "src/text_to_sql/compiler.py",
+      "line": 105,
+      "summary": "그룹별 상위 N의 PARTITION BY와 앞쪽 ORDER BY가 limit.per에 적힌 차원만 쓰고 group_with로 붙인 차원을 넣지 않는다. 질문 '고객 도시마다 상품 매출 상위 3개 카테고리'의 IR {dimensions:[customer_city, product_category], limit:{n:3, per:[customer_city]}}는 주가 다른 같은 이름의 도시를 한 묶음으로 순위를 매겨, 그 도시들에서 행이 조용히 빠진다(ontology/CLAUDE.md는 group_with를 늘 함께 나눠야 하는 차원으로 정한다)."
+    },
+    {
+      "id": "F3",
+      "item": "R5",
+      "severity": "should",
+      "file": "src/text_to_sql/compiler.py",
+      "line": 440,
+      "summary": "NOT EXISTS 안의 lenient(IS NOT FALSE)가 규칙 판정뿐 아니라 차원 비교에도 걸려, null_label이 있는 수치·날짜 차원의 빈 값이 '해당하는 행'으로 세어진다. 질문 '무게가 500g인 상품이 없는 주문 수'의 IR {metrics:[order_count], filters:[product_weight != 500]}은 무게 기록이 없는 상품이 든 주문을 빼는데, ontology/CLAUDE.md는 차원값이 NULL이면 null_label을 값으로 본다고 정했고 범주 차원(product_category != 'toys')은 그런 주문을 남긴다."
+    },
+    {
+      "id": "F4",
+      "item": "R2",
+      "severity": "should",
+      "file": "tests/test_compiler_db.py",
+      "line": 28,
+      "summary": "컴파일러의 여러 분기를 실행하는 사례가 없다. 평가셋 IR에 is_null, is_not_null, in, not_in, negate가 없고 between은 아직 옮기지 않는 DimensionHaving에만 있으며 직접 쓴 테스트 다섯에도 없어, _compare의 BETWEEN, _dimension_condition의 IS NULL·IS NOT NULL과 범주가 아닌 차원의 빈 값 이름 분기(compiler.py 479~489줄), SegmentFilter negate(433줄), elapsed의 week 단위(362줄)가 한 번도 돌지 않는다."
+    },
+    {
+      "id": "F5",
+      "item": "R2",
+      "severity": "should",
+      "file": "tests/test_compiler_db.py",
+      "line": 40,
+      "summary": "test_same_ir_compiles_to_same_sql은 한 프로세스에서 같은 IR 객체를 두 번 컴파일해 비교하므로, 집합 순회 순서처럼 프로세스마다 달라지는 비결정성을 잡지 못하고 D01 하나만 본다. 계획의 '같은 IR에서는 늘 같은 SQL'을 어긴 구현이 들어와도 통과한다."
+    },
+    {
+      "id": "F6",
+      "item": "new",
+      "severity": "should",
+      "file": "src/text_to_sql/compiler.py",
+      "line": 386,
+      "summary": "null_labels가 차원 자신의 이름이 없을 때 Ontology.null_labels가 낸 관계 이름 가운데 글자순 첫째를 고른다. 이 집합은 지표의 바탕과 무관하게 그 개념으로 가는 모든 경로의 관계를 모은 것이라, 이번 질의가 지나지 않는 관계의 이름이 나오거나 여럿일 때 SQL 쪽(_Scope.unlinked의 바탕에 가까운 것부터)과 다른 이름이 나올 수 있다."
+    },
+    {
+      "id": "F7",
+      "item": "R4",
+      "severity": "should",
+      "file": "src/text_to_sql/compiler.py",
+      "line": 379,
+      "summary": "함수 null_labels는 compiler.py 안(115줄)에서만 부르는데 `_` 없이 적었다. src/CLAUDE.md는 그 파일 안에서만 쓰는 함수에 `_`를 붙이게 한다."
+    }
+  ]
+}

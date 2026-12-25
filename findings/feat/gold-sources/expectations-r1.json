@@ -1,0 +1,26 @@
+[
+  {
+    "test": "test_only_tables_with_columns_not_at_hand_are_joined",
+    "expected": "사례 '바탕 테이블에 있는 속성은 조인하지 않음': [gold.fact_orders]. order_count의 grain이 주문이라 원천은 gold.fact_orders다. customer_state(silver.customers), purchased_at과 order_status(silver.orders)는 fact_orders의 정의가 그대로 옮긴 컬럼이고, 주문과 주문 고객은 one_to_one에 null_label이 없으므로 조인하지 않는다.",
+    "canon": "ontology/CLAUDE.md:45, sql/gold/03_fact_orders.sql:5-10, ontology/relationships/order_customer_associated_with_order.yaml:9",
+    "wrong_reading": "속성의 source에 적힌 silver.customers와 silver.orders를 늘 조인한다"
+  },
+  {
+    "test": "test_only_tables_with_columns_not_at_hand_are_joined",
+    "expected": "사례 '상품 항목을 구매 시각과 고객으로 거를 때 조인하지 않음': [gold.fact_order_items]. product_amount의 원천은 gold.fact_order_items다. purchased_at과 order_status는 silver.orders에서, customer_unique_id는 silver.customers에서 그대로 옮겼다. customer 차원의 gold.dim_customers.customer_unique_id는 silver.customers.customer_unique_id와 잇는 조인 키라 값이 같다. 상품 항목에서 주문, 주문 고객, 고객으로 가는 관계는 모두 한 행으로 이어지고 이 방향에 없을 수 있다는 표시가 없다.",
+    "canon": "ontology/CLAUDE.md:45, sql/gold/02_fact_order_items.sql:5-8, ontology/relationships/customer_has_order_customer.yaml:16-21",
+    "wrong_reading": "구매 시각이나 고객으로 거르려면 silver.orders, silver.customers, gold.dim_customers를 조인한다"
+  },
+  {
+    "test": "test_only_tables_with_columns_not_at_hand_are_joined",
+    "expected": "사례 '거쳐 가는 테이블을 빼고 바로 이음': [gold.dim_products, gold.fact_order_items]. product_category_name_english는 팩트에 없어 gold.dim_products를 조인한다. 조인 키 product_id는 silver.order_items에서 팩트로 그대로 옮긴 컬럼이라 silver.order_items를 거치지 않는다.",
+    "canon": "ontology/CLAUDE.md:45, sql/gold/02_fact_order_items.sql:9, ontology/relationships/order_item_references_product.yaml:16-21",
+    "wrong_reading": "관계의 mapping에 적힌 silver.order_items를 거쳐 상품에 잇는다"
+  },
+  {
+    "test": "test_only_tables_with_columns_not_at_hand_are_joined",
+    "expected": "사례 '이어진 행이 여럿일 수 있으면 조인함': [gold.fact_orders, silver.order_reviews]. order_has_reviews는 one_to_many이고 null_label이 있으므로 리뷰의 점수는 조인해서 읽는다. fact_orders의 review_score는 AVG로 계산한 값이라 대신 쓸 수도 없다. 조인 키 order_id는 팩트에 있어 silver.orders는 필요 없다.",
+    "canon": "ontology/CLAUDE.md:45, ontology/relationships/order_has_reviews.yaml:9-11, sql/gold/03_fact_orders.sql:43",
+    "wrong_reading": "이름이 같은 gold.fact_orders.review_score(주문별 평균)를 리뷰 한 건의 점수로 읽는다"
+  }
+]

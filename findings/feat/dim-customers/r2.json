@@ -1,0 +1,4 @@
+{"task": "feat/dim-customers", "round": 2, "commit": "80cac0419a7924fb40441d640286b0599bc9463f", "date": "2026-12-15",
+ "evaluator": "code-evaluator", "rubric": ".claude/rubrics/code.md",
+ "inputs": ["sql/gold/02_dim_customers.sql", "src/text_to_sql/database.py", "tests/test_database.py"],
+ "findings": []}

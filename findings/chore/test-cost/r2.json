@@ -1,0 +1,4 @@
+{"task": "chore/test-cost", "round": 2, "commit": "98f83493e803ccc2e586eab5c8b6c277fa3e21a7", "date": "2026-12-25",
+ "evaluator": "code-evaluator", "rubric": "C:/workspace/text-to-sql/.claude/rubrics/code.md",
+ "inputs": ["tests/ir_checks.py", "tests/metric_sql.py", "tests/silver_purchases.py", "tests/test_check_irs.py", "tests/test_column_classification.py", "tests/test_compiler_db.py", "tests/test_compiler_results_db.py", "tests/test_descriptions.py", "tests/test_eval_set.py", "tests/test_hook_settings.py", "tests/test_ir.py", "tests/test_joins.py", "tests/test_joins_db.py", "tests/test_metrics_db.py", "tests/test_ontology.py", "tests/test_ontology_models.py", "tests/test_test_marks.py", "tests/test_type_rules.py", "tests/test_unchanged.py", "tests/test_validate.py", "tests/unchanged.py"],
+ "findings": []}

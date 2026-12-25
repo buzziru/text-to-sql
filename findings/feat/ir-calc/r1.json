@@ -1,0 +1,16 @@
+{"task": "feat/ir-calc", "round": 1, "commit": "4407086603f8440ce61af126ac566a2bcbbd2336", "date": "2026-12-23",
+ "evaluator": "code-evaluator", "rubric": ".claude/rubrics/code.md",
+ "inputs": ["eval/dev.jsonl", "eval/test.jsonl", "ontology/business_rules/overpaid_order.yaml", "ontology/dimensions/same_state_shipping.yaml", "ontology/dimensions/seller_state.yaml", "ontology/metrics/payment_amount.yaml", "src/text_to_sql/ir.py", "src/text_to_sql/ir_forms.py", "src/text_to_sql/validate.py", "tests/test_eval_set.py", "tests/test_ir.py", "tests/test_validate.py"],
+ "findings": [
+  {"id": "F1", "item": "R1", "severity": "must", "file": "eval/dev.jsonl", "line": 17, "summary": "D18의 정답 IR은 end가 2018-08-31인데 TimeRangeFilter의 end는 포함하지 않으므로 8월 31일이 빠지고, 1년 앞당긴 비교 기간에서도 2017-08-31이 빠져 1~8월 전체를 세는 정답 SQL과 기간이 다르다(2018-09-01이어야 한다)."},
+  {"id": "F2", "item": "R1", "severity": "must", "file": "eval/dev.jsonl", "line": 23, "summary": "D25의 정답 IR은 end가 2017-12-31이라 12월 31일에 처음 산 고객이 빠져, 2017년 첫 구매 고객 전체를 세는 질문과 정답 SQL과 다르다(2018-01-01이어야 한다)."},
+  {"id": "F3", "item": "R1", "severity": "must", "file": "eval/test.jsonl", "line": 25, "summary": "T25의 정답 IR은 end가 2017-12-31이라 12월 31일에 처음 산 고객이 2017년 12월 코호트에서 빠져 정답 SQL과 다르다(2018-01-01이어야 한다)."},
+  {"id": "F4", "item": "R1", "severity": "must", "file": "eval/test.jsonl", "line": 39, "summary": "T39의 정답 IR은 end가 2018-06-30이라 6월 30일에 작성된 리뷰가 두 해 모두 빠져, 1~6월 전체를 세는 질문과 정답 SQL과 다르다(2018-07-01이어야 한다)."},
+  {"id": "F5", "item": "R1", "severity": "must", "file": "eval/test.jsonl", "line": 40, "summary": "T40의 정답 IR은 end가 2017-12-31이라 12월 31일 주문의 배송비가 빠져, 2017년 전체를 세는 질문과 정답 SQL과 다르다(2018-01-01이어야 한다)."},
+  {"id": "F6", "item": "new", "severity": "should", "file": "docs/ir_questions.md", "line": 818, "summary": "F1~F5와 같은 원인으로 예시 IR Q62(end 2018-03-31)와 Q64(859행, end 2018-12-31)도 마지막 날을 빼며, Q64는 6개월 앞당긴 상반기에서도 6월 30일이 빠진다."},
+  {"id": "F7", "item": "new", "severity": "should", "file": "src/text_to_sql/ir.py", "line": 356, "summary": "DimensionHaving은 calc를 마친 뒤 거른다고 적었지만 같은 having 목록의 지표 조건 Having은 'SQL의 HAVING'이라고만 적어, 누적과 비교를 계산하기 전에 행을 거르는지 뒤에 거르는지에 따라 running_total과 moving_average의 값이 갈린다."},
+  {"id": "F8", "item": "new", "severity": "should", "file": "src/text_to_sql/ir.py", "line": 339, "summary": "share 뒤의 change가 '비교 기간에서도 비중을 구한다'고만 적어, 결과를 시간 차원으로 나누고 within에 그 차원이 없을 때 비교 행의 분모가 원래 범위의 전체인지 앞당긴 범위의 전체인지 정해지지 않는다."},
+  {"id": "F9", "item": "new", "severity": "should", "file": "src/text_to_sql/ir.py", "line": 221, "summary": "Subtrahend는 한쪽 값이 없으면 차이를 비운다고 하고 ontology/CLAUDE.md는 지표를 결합할 때 없는 개수 지표를 0으로 채운다고 해서, 개수 지표를 뺄 때 한쪽에만 있는 차원값이나 개체의 차이가 빈 값인지 0으로 계산한 값인지 갈린다."},
+  {"id": "F10", "item": "new", "severity": "should", "file": "src/text_to_sql/ir.py", "line": 372, "summary": "DimensionFilter는 bins를 막지만 DimensionHaving은 bins로 묶은 차원도 가리킬 수 있는데, 그때 value를 구간의 무엇과 비교하는지 정하지 않아 컴파일러의 해석이 갈린다."},
+  {"id": "F11", "item": "new", "severity": "should", "file": "src/text_to_sql/ir.py", "line": 281, "summary": "running_total은 값이 작은 행부터 더한다고만 적어, 예로 든 판매자 매출 십분위처럼 null_label이 있는 수치 차원에서 NULL 행을 처음에 더하는지, 끝에 더하는지, 빼는지 정해지지 않는다."}
+ ]}

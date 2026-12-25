@@ -1,0 +1,4 @@
+{"task": "chore/question-check", "round": 1, "commit": "c0ec3264f100bc7a13a1ca7da2f9f5df76427e9d", "date": "2026-12-24",
+ "evaluator": "code-evaluator", "rubric": ".claude/rubrics/code.md",
+ "inputs": ["tests/test_agent_reads.py", "tests/test_check_irs.py"],
+ "findings": [{"id": "F1", "item": "R2", "severity": "should", "file": "tests/test_check_irs.py", "line": 92, "summary": "result_problems가 IR의 order_by를 정렬 열 위치로 바꿔 순서까지 비교하는 부분(.claude/harness/check_irs.py:91)을 실행하는 사례가 없어, 정렬이 다른 정답 SQL을 통과시키거나 위치를 잘못 잡아도 테스트가 잡지 못한다."}]}

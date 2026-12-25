@@ -1,0 +1,10 @@
+{"task": "feat/eval-set", "round": 2, "commit": "0ef987fed72a1d1ada51d68e78824b2da6d42118", "date": "2026-12-21",
+ "evaluator": "code-evaluator", "rubric": ".claude/rubrics/code.md",
+ "inputs": ["eval/test.jsonl", "eval/dev.jsonl", "eval/briefs/brief_common.md", "eval/briefs/brief_test.md", "src/text_to_sql/ir_forms.py", "tests/test_eval_set.py", "tests/test_ir.py", "tests/test_ontology.py", "tests/test_review_diffs.py", "ontology/business_rules/overpaid_order.yaml"],
+ "findings": [
+  {"id": "F1", "item": "new", "severity": "should", "file": "eval/dev.jsonl", "line": 8, "summary": "D08을 빼면서 개발용에 '최근 기간' 질문이 하나도 남지 않았고, D09의 ir을 비운 뒤로는 개발용 정답 IR 가운데 last, share·totals, segment 필터를 쓰는 것이 없어 eval/CLAUDE.md 8줄(두 작성자가 모든 IR 형태를 덮게 한다)을 어기며, ir_forms로 양쪽의 형태 덮음을 검사하는 테스트도 없어 이 빠짐이 드러나지 않는다."},
+  {"id": "F2", "item": "R2", "severity": "should", "file": "tests/test_eval_set.py", "line": 30, "summary": "match_key는 metrics, dimensions, filters를 목록 순서대로 직렬화하므로, 지표나 차원 순서만 다른 개발용·테스트용 정답 IR 중복을 test_dev_shares_no_gold_ir_with_test가 잡지 못한다(docs/plan.md 평가 절의 IR 일치는 순서를 비교 요소로 두지 않는다)."},
+  {"id": "F3", "item": "R2", "severity": "should", "file": "tests/test_eval_set.py", "line": 75, "summary": "test_gold_matches_kind는 ir_pending 칸이 있는지만 보고 값이 비어 있는지는 보지 않아, ir이 빈 까닭을 빈 문자열로 둔 행도 통과시킨다."},
+  {"id": "F4", "item": "new", "severity": "should", "file": "tests/test_ontology.py", "line": 306, "summary": "population()은 같은 파일 metric_sql()의 default_filters WHERE 조립을 그대로 다시 써서, 규칙 적용 방식을 바꿀 때 두 곳을 함께 고쳐야 한다(metric_sql에 DISTINCT 키 식을 넘겨 재사용할 수 있다)."},
+  {"id": "F5", "item": "new", "severity": "should", "file": "tests/test_review_diffs.py", "line": 33, "summary": "test_pick_base_prefers_explicit_then_findings 앞에 빈 줄이 세 개 있어 PEP 8(E303)을 어긴다."}
+ ]}

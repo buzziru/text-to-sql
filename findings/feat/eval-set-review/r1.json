@@ -1,0 +1,4 @@
+{"task": "feat/eval-set-review", "round": 1, "commit": "6fc44df6e93933e53a2d9f2c03a9f16da8a4482b", "date": "2026-12-24",
+ "evaluator": "code-evaluator", "rubric": ".claude/rubrics/code.md",
+ "inputs": ["eval/dev.jsonl", "eval/test.jsonl", "src/text_to_sql/ir.py", "tests/test_ir.py", "tests/test_test_marks.py"],
+ "findings": []}

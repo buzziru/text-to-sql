@@ -1,0 +1,28 @@
+{"task": "feat/ontology-definitions", "round": 1, "commit": "3fc7232fe38a6e337c26fee503d6687a055063e1", "date": "2026-12-22",
+ "evaluator": "code-evaluator", "rubric": ".claude/rubrics/code.md",
+ "inputs": [
+  "ontology/business_rules/payment_installment_eligibility.yaml",
+  "ontology/constraints/payment_installment.yaml",
+  "ontology/constraints/temporal.yaml",
+  "ontology/metrics/customer_count.yaml",
+  "ontology/metrics/freight_amount.yaml",
+  "ontology/metrics/late_delivery.yaml",
+  "ontology/metrics/order_count.yaml",
+  "ontology/metrics/order_item_count.yaml",
+  "ontology/metrics/order_total_amount.yaml",
+  "ontology/metrics/payment_amount.yaml",
+  "ontology/metrics/product_revenue.yaml",
+  "ontology/metrics/repeat_customer.yaml",
+  "ontology/metrics/repeat_within_days.yaml",
+  "ontology/metrics/review.yaml",
+  "ontology/metrics/seller.yaml",
+  "ontology/relationships/customer_writes_reviews.yaml",
+  "tests/test_joins.py",
+  "tests/test_ontology.py",
+  "tests/test_test_handoff.py"
+ ],
+ "findings": [
+  {"id": "F1", "item": "R2", "severity": "should", "file": "tests/test_ontology.py", "line": 234, "summary": "있는 키만 검사하도록 바뀌어 조건에 left가 없거나 right와 value가 모두 없어도(키 오타 포함) test_constraint가 통과한다. 전에는 KeyError로 실패했다."},
+  {"id": "F2", "item": "R2", "severity": "should", "file": "tests/test_test_handoff.py", "line": 50, "summary": "ontology/ 경로는 막지 않는 CLAUDE.md 사례만 있어, hook의 UNIT_PATHS에서 ontology/가 빠져 온톨로지 커밋을 놓쳐도 테스트가 모두 통과한다."},
+  {"id": "F3", "item": "R2", "severity": "should", "file": "ontology/metrics/late_delivery.yaml", "line": 67, "summary": "average_delay_days를 독립 경로로 계산하는 검산이 없고 값이 0보다 큰지만 보므로, 60bc423의 `테스트: 없음` 이유 가운데 기존 검산이 같은 값을 다시 본다는 말은 operation을 쓰는 지표 셋 중 이 지표에는 맞지 않는다."}
+ ]}

@@ -1,0 +1,4 @@
+{"task": "feat/seller-first-sale", "round": 3, "commit": "a860c7a17b56598facabce2256bcf8d4b3244312", "date": "2026-12-25",
+ "evaluator": "code-evaluator", "rubric": ".claude/rubrics/code.md",
+ "inputs": ["eval/dev.jsonl", "eval/test.jsonl", "ontology/concepts/Seller.yaml", "ontology/dimensions/seller/seller_first_sale_date.yaml", "ontology/metrics/customer_count.yaml", "sql/gold/06_dim_sellers.sql", "src/text_to_sql/aggregate.py", "src/text_to_sql/compiler.py", "src/text_to_sql/ontology.py", "tests/test_compiler_results_db.py", "tests/test_ontology.py", "tests/test_ontology_models.py"],
+ "findings": []}

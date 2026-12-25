@@ -1,0 +1,6 @@
+{"task": "feat/eval-supplement-tests", "round": 1, "commit": "4e662eadf6e73f7933901cb698cabcd61bfc80fd", "date": "2026-12-21",
+ "evaluator": "code-evaluator", "rubric": ".claude/rubrics/code.md",
+ "inputs": ["eval/dev.jsonl", "eval/test.jsonl", "src/load_data.py", "src/text_to_sql/config.py", "src/text_to_sql/database.py", "src/text_to_sql/ir.py", "tests/test_build.py", "tests/test_eval_set.py", "tests/test_ir.py", "tests/test_ontology.py"],
+ "findings": [
+  {"id": "F1", "item": "R2", "severity": "should", "file": "tests/test_ontology.py", "line": 230, "summary": "test_gold_sql_dates_are_reference_dates는 gold SQL의 날짜 리터럴이 reference_dates 값 집합에 드는지만 보므로, 지운 test_gold_sql_uses_reference_dates가 잡던 위반(03_customer_rfm.sql의 start_date와 as_of_date 값을 서로 바꾸거나 04_dim_sellers.sql의 start_date에 as_of_date 값을 쓰는 것, 날짜 리터럴을 CURRENT_DATE로 바꿔 빈 집합이 되는 것)이 들어가도 통과한다."}
+ ]}

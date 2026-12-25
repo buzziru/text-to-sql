@@ -1,0 +1,7 @@
+{"task": "feat/seller-first-sale", "round": 1, "commit": "66b3340cca328b56249dcc7f126eee0d3f1aac73", "date": "2026-12-25",
+ "evaluator": "code-evaluator", "rubric": ".claude/rubrics/code.md",
+ "inputs": ["eval/dev.jsonl", "eval/test.jsonl", "ontology/concepts/Seller.yaml", "ontology/dimensions/seller/seller_first_sale_date.yaml", "ontology/metrics/customer_count.yaml", "sql/gold/06_dim_sellers.sql", "src/text_to_sql/aggregate.py", "src/text_to_sql/compiler.py", "src/text_to_sql/ontology.py", "tests/test_compiler_results_db.py", "tests/test_ontology.py", "tests/test_ontology_models.py"],
+ "findings": [
+  {"id": "F1", "item": "new", "severity": "should", "file": "src/text_to_sql/compiler.py", "line": 485, "summary": "다른 시간 조건을 filters에서만 찾고 결과 행을 고르는 DimensionHaving은 보지 않아, 주별 주문 수에 having purchase_date < 2018-03-01을 걸면 결과에 없는 2018-08-27 주가 다 차지 않았다는 안내가 그대로 붙는다."},
+  {"id": "F2", "item": "R2", "severity": "should", "file": "tests/test_compiler_results_db.py", "line": 755, "summary": "DimensionFilter가 있는 WEEK_CASES가 purchase_date 월 조건 하나뿐이라 _is_time의 elapsed 분기와 시간이 아닌 차원 분기를 실행하는 사례가 없고, elapsed를 빼먹거나 _is_time이 늘 참을 내도(고객 주 조건만 건 주별 주문 수에서 안내가 사라져도) 테스트가 통과한다."}
+ ]}

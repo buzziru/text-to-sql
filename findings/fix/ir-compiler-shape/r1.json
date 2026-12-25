@@ -1,0 +1,8 @@
+{"task": "fix/ir-compiler-shape", "round": 1, "commit": "ce6bc5672e2249882d4374303470b4ec4716b604", "date": "2026-12-25",
+ "evaluator": "code-evaluator", "rubric": ".claude/rubrics/code.md",
+ "inputs": ["src/text_to_sql/aggregate.py", "src/text_to_sql/compiler.py", "src/text_to_sql/grouped.py", "src/text_to_sql/ir.py", "src/text_to_sql/joins.py", "src/text_to_sql/ontology.py", "src/text_to_sql/validate.py", "tests/test_compiler_results_db.py", "tests/test_joins.py", "tests/test_ontology_models.py", "tests/test_validate.py"],
+ "findings": [
+  {"id": "F1", "item": "R5", "severity": "should", "file": "src/text_to_sql/validate.py", "line": 216, "summary": "_split_problems를 metrics와 operands에만 돌리고 divide 뒤 minus의 나눌 지표(divisor_of가 두 split_by를 합친 것)는 보지 않아, dimensions가 customer_city(name city)와 customer_state(name st)이고 divide의 split_by가 {city: null, st: null}, minus의 split_by가 {city: customer_city}인 IR(도시별 배송비의 전국 매출 대비 비율에서 도시별 비율을 뺀 값)이 도시만 남고 주가 빠진 짝으로 검증을 통과한 뒤 _names_of_empty_values(compiler.py 278줄)에서 KeyError를 내고, name을 붙이지 않으면 이름이 같은 다른 주의 도시를 합친 값으로 나눈다."},
+  {"id": "F2", "item": "R5", "severity": "should", "file": "src/text_to_sql/validate.py", "line": 218, "summary": "컴파일러가 붙인 차원까지 바꾼 뒤 내용이 같은 차원이 두 번 생기는지는 보지 않아, dimensions가 customer_city와 seller_state이고 한 지표의 split_by가 {customer_city: seller_city}인 IR(고객 도시와 판매자 주별 주문 수 옆의 판매자 도시 기준 주문 수)이 통과해 그 지표가 seller_state를 두 열에 놓고 두 주가 같은 행에만 값을 내는데, customer_state를 직접 적은 같은 뜻의 IR은 _check_distinct가 거절한다."},
+  {"id": "F3", "item": "new", "severity": "should", "file": "ontology/CLAUDE.md", "line": 44, "summary": "지표 키를 grain.attribute의 원천 컬럼으로 구하게 바꿨는데(joins.py 210줄 부근), 규약은 지표의 원천 테이블이 grain.attribute와 이름이 같은 컬럼으로 조인한다고 남아 있어 속성 id와 컬럼 이름이 다르면 문서와 코드가 다른 컬럼을 가리킨다."}
+ ]}

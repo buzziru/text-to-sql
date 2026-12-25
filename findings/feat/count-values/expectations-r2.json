@@ -1,0 +1,8 @@
+[
+  {
+    "test": "test_entities_without_the_counted_value_are_reported",
+    "expected": "네 사례 모두 이름은 '카테고리 없음'이고, 센 수는 카테고리가 빈 per 개체의 수다. [상품 전체] per product. 상품 테이블에는 주문 상태가 없어 배송 완료로 좁히지 않으므로 카테고리가 빈 모든 상품의 수이고, 사용자가 확인한 610이다. [팔린 상품 항목] per order_item. 배송 완료 주문의 상품 항목 가운데 상품의 카테고리가 빈 항목의 수. 같은 상품이 여러 번 팔리면 항목마다 센다. [달마다 나눠도 전체에서 한 번] 앞 사례에 구매 시각이 2017-01-01 이상 2018-01-01 미만인 조건을 더한 수 하나. [나눌 가짓수] order_count를 나누는 가짓수에도 기간 조건이 없으므로 '팔린 상품 항목'과 같은 수. gold의 영어 카테고리가 비는 것은 silver의 product_category_name이 빈 것과 같다(번역이 없는 이름은 sql/checks가 막는다). 테스트의 SQL과 방법이 같다. 610 외의 실제 값은 DB를 조회하지 못해 구하지 않았다. 달마다 나눌 때 달별이 아니라 전체에서 한 번만 낸다는 것은 정본 문장에 따로 적혀 있지 않고 '결과와 함께 낸다'를 결과마다 하나로 읽은 것이다.",
+    "canon": "ontology/CLAUDE.md:82, ontology/CLAUDE.md:47, ontology/dimensions/product/product_category.yaml:16, sql/gold/07_dim_products.sql:4, sql/checks/missing_category_translation.sql:1",
+    "wrong_reading": "per와 관계없이 빈 상품의 수를 세거나, 배송 완료가 아닌 주문의 항목이나 기간 밖의 항목까지 세거나, 달마다 따로 내거나, divide 안의 가짓수에서는 알리지 않는다"
+  }
+]

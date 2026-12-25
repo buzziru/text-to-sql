@@ -1,0 +1,4 @@
+{"task": "feat/eval-set", "round": 4, "commit": "708a65b23b25ca389865ceac556f80bfa44d8bc6", "date": "2026-12-21",
+ "evaluator": "code-evaluator", "rubric": ".claude/rubrics/code.md",
+ "inputs": ["eval/test.jsonl", "eval/dev.jsonl", "eval/briefs/brief_common.md", "eval/briefs/brief_test.md", "src/text_to_sql/ir_forms.py", "tests/test_eval_set.py", "tests/test_ir.py", "tests/test_ontology.py", "tests/test_review_diffs.py", "ontology/business_rules/overpaid_order.yaml"],
+ "findings": []}

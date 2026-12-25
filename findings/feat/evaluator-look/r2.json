@@ -1,0 +1,4 @@
+{"task": "feat/evaluator-look", "round": 2, "commit": "e4b2ed0bf1bae1b24b2302fc3ce753d7551dc47d", "date": "2026-12-22",
+ "evaluator": "code-evaluator", "rubric": ".claude/rubrics/code.md",
+ "inputs": ["tests/test_evaluator_shell.py", "tests/test_look.py", "tests/test_read_limit.py", "tests/test_shell_guard.py"],
+ "findings": []}

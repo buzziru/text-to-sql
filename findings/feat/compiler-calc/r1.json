@@ -1,0 +1,111 @@
+{
+  "task": "feat/compiler-calc",
+  "round": 1,
+  "commit": "7c7fe2a997f85c472cfc6bfd1bb2aa174cfff3fb",
+  "date": "2026-12-24",
+  "evaluator": "code-evaluator",
+  "rubric": ".claude/rubrics/code.md",
+  "inputs": [
+    "eval/dev.jsonl",
+    "eval/test.jsonl",
+    "ontology/dimensions/order/purchase_date.yaml",
+    "ontology/dimensions/order_customer/customer_city.yaml",
+    "ontology/dimensions/order_customer/customer_state.yaml",
+    "ontology/dimensions/order_item/same_state_shipping.yaml",
+    "ontology/dimensions/product/product_category.yaml",
+    "ontology/dimensions/seller/seller_state.yaml",
+    "scripts/show_compiled.py",
+    "src/text_to_sql/aggregate.py",
+    "src/text_to_sql/compiler.py",
+    "src/text_to_sql/grouped.py",
+    "src/text_to_sql/ir.py",
+    "src/text_to_sql/joins.py",
+    "src/text_to_sql/ontology.py",
+    "src/text_to_sql/validate.py",
+    "src/text_to_sql/values.py",
+    "tests/conftest.py",
+    "tests/metric_sql.py",
+    "tests/rule_sql.py",
+    "tests/test_compiler_db.py",
+    "tests/test_compiler_results_db.py",
+    "tests/test_eval_set.py",
+    "tests/test_joins_db.py",
+    "tests/test_ontology.py",
+    "tests/test_unchanged.py",
+    "tests/unchanged.py"
+  ],
+  "findings": [
+    {
+      "id": "F1",
+      "item": "R5",
+      "severity": "must",
+      "file": "src/text_to_sql/compiler.py",
+      "line": 342,
+      "summary": "change가 TimeRangeFilter만 앞당기고 같은 시간 차원에 건 DimensionFilter는 그대로 두어, 비교 기간의 행이 걸러지고 그 값이 0으로 채워진다. 질문 '2018년 3월 주문 수는 전월보다 얼마나 늘었어?'의 IR {metrics:[{id:order_count, calc:[{type:change, time_dimension:purchase_date, shift:1, unit:month, output:difference}]}], dimensions:[{id:purchase_date, grain:month}], filters:[{kind:dimension, dimension:{id:purchase_date, grain:month}, op:'=', value:'2018-03-01'}]}은 validate를 통과하고, 2월 값을 0으로 보아 3월 주문 수 전체를 증가분으로 낸다. ir.py의 Change는 비교 기간의 값을 시간 범위 밖에서도 가져온다고 정하고, 시간 차원의 DimensionFilter는 >=와 <로 범위를 적는 것까지 받는다(ontology.py 211줄, 230줄)."
+    },
+    {
+      "id": "F2",
+      "item": "R5",
+      "severity": "must",
+      "file": "src/text_to_sql/compiler.py",
+      "line": 270,
+      "summary": "_times가 그 지표가 split_by로 실제로 나눈 차원이 아니라 결과의 차원에서 change.time_dimension을 찾는다(165줄, 266줄). 질문 '월별 주문 수와, 그 달에 배송 완료된 주문 수의 전월 대비 증감은?'의 IR {metrics:[{id:order_count}, {id:order_count, name:delivered_change, split_by:{purchase_date:delivered_date}, calc:[{type:change, time_dimension:delivered_date, shift:1, unit:month, output:difference}]}], dimensions:[{id:purchase_date, grain:month}]}은 _check_change가 split 뒤의 차원으로 보아 통과시키지만, 컴파일러는 결합 키를 앞당기지 않아 같은 달끼리 빼므로 늘 0을 낸다. 반대로 split_by로 뺀 시간 차원을 change에 적으면 나누지 않은 지표인데도 키를 앞당긴다. change와 split_by를 함께 쓴 테스트는 없다."
+    },
+    {
+      "id": "F3",
+      "item": "R5",
+      "severity": "should",
+      "file": "src/text_to_sql/compiler.py",
+      "line": 256,
+      "summary": "결과를 시간 차원으로 나눴어도 divide의 나눌 지표에 걸린 고정 기간을 함께 앞당긴다. 질문 '2018년 월별 상품 매출을 2017년 월평균으로 나눈 배율이 전월보다 얼마나 변했어?'의 IR {metrics:[{id:product_amount, filters:[purchase_date 2018-01-01~2019-01-01], calc:[{type:divide, metric:product_amount, filters:[purchase_date 2017-01-01~2018-01-01], split_by:{purchase_date:null}, each:{id:purchase_date, grain:month, stat:avg}}, {type:change, time_dimension:purchase_date, shift:1, unit:month, output:difference}]}], dimensions:[{id:purchase_date, grain:month}]}은 validate를 통과하는데 전월 배율의 분모를 2016-12~2017-11 평균으로 바꾼다. ir.py 613~614줄은 결과를 그 시간 차원으로 나누지 않았을 때만 나눌 지표의 기간을 앞당긴다고 적었고, share의 분모는 _whole_moves가 이 경우를 가린다."
+    },
+    {
+      "id": "F4",
+      "item": "R5",
+      "severity": "should",
+      "file": "src/text_to_sql/compiler.py",
+      "line": 342,
+      "summary": "change가 MetricFilter 안쪽 filters의 기간을 앞당기지 않는데 거절도 안내도 없고 Change의 설명에도 적혀 있지 않다. 질문 '2018년 1~8월에 두 번 이상 주문한 고객의 비율은 작년 같은 기간보다 얼마나 늘었어?'의 IR {metrics:[{id:customer_count, name:repeat_rate, filters:[{kind:metric, metric:order_count, per:customer, op:'>=', value:2, filters:[purchase_date 2018-01-01~2018-09-01]}], calc:[{type:divide, metric:customer_count}, {type:change, time_dimension:purchase_date, shift:1, unit:year, output:difference}]}], filters:[purchase_date 2018-01-01~2018-09-01]}은 통과하고, 작년 비율을 '2017년에 주문한 고객 가운데 2018년에 두 번 이상 주문한 고객'으로 센다. 고정한 집단을 뜻하는지 기간마다 다시 고르는지 정해 설명이나 검사에 두어야 한다."
+    },
+    {
+      "id": "F5",
+      "item": "R5",
+      "severity": "should",
+      "file": "src/text_to_sql/compiler.py",
+      "line": 198,
+      "summary": "날짜·수치 차원의 DimensionHaving이 빈 값의 이름을 이 질의의 조인에서 나온 이름(self._empty_names)으로만 골라내, validate가 ontology.null_labels로 받아 준 다른 이름은 수치 컬럼과 문자열의 비교로 남아 실행할 때 변환 오류가 난다. 질문 '상품 무게별 상품 항목 수를 상품 없는 주문은 빼고 보여 줘'의 IR {metrics:[{id:order_item_count}], dimensions:[{id:product_weight}], having:[{dimension:product_weight, op:'!=', value:'상품 없는 주문'}]}은 통과하지만 `무게 IN ('상품 없는 주문')`이 된다. filters 쪽의 _matches(aggregate.py 462줄)는 ontology.null_labels로 빼서 이 문제가 없다."
+    },
+    {
+      "id": "F6",
+      "item": "R5",
+      "severity": "should",
+      "file": "src/text_to_sql/compiler.py",
+      "line": 225,
+      "summary": "빈 값의 이름을 metrics의 조인에서만 모으고 minus·divide의 피연산자와 Having 지표의 조인은 보지 않는데, 이들의 집계도 결과 행을 더한다. 질문 '모든 상태의 주문에서 상품 가격별로 상품 항목 수를 주문 수로 나눈 값은?'의 IR {metrics:[{id:order_item_count, orders:all, calc:[{type:divide, metric:order_count, orders:all}]}], dimensions:[{id:item_price}]}은 나눌 지표에서 상품 없는 주문의 NULL 행이 생기지만 Compiled.null_labels가 비어, 빈 값 이름을 결과와 함께 낸다는 ontology/CLAUDE.md의 NULL 규칙을 어긴다."
+    },
+    {
+      "id": "F7",
+      "item": "R1",
+      "severity": "should",
+      "file": "src/text_to_sql/compiler.py",
+      "line": 116,
+      "summary": "Compiled.notes는 '결과와 함께 보여 줄 안내'라고 적었는데 합계 안내만 담고 온톨로지의 result_notes는 넣지 않는다. seller_longest_streak로 product_amount, order_count, order_item_count를 나누면 온톨로지에 적힌 기간 안내가 빠지고 src의 다른 곳도 result_notes를 내지 않는다. docs/plan.md 115줄은 result_notes와 합계 안내를 함께 캡션으로 보이기로 정했으므로, 여기에 넣거나 어디서 붙일지 적어야 한다."
+    },
+    {
+      "id": "F8",
+      "item": "R2",
+      "severity": "should",
+      "file": "src/text_to_sql/compiler.py",
+      "line": 195,
+      "summary": "실행하는 사례가 없는 분기가 남았다. DimensionHaving에서 문자열 차원의 값을 견주는 분기(195~196줄)와 참·거짓을 라벨로 바꾸는 _labelled(352~355줄)는 평가셋과 HAVING_CASES에 없고(문자열 차원은 is_null 하나뿐), is_not_null은 DimensionHaving(191줄)과 조건(aggregate.py 452줄) 어느 쪽에서도 돌지 않는다. 뒤의 것은 앞 PR 1라운드 F4에서 넘긴 IS NOT NULL 분기다."
+    },
+    {
+      "id": "F9",
+      "item": "R4",
+      "severity": "should",
+      "file": "src/text_to_sql/aggregate.py",
+      "line": 117,
+      "summary": "함수 plan_of(117줄)와 상수 NO_VALUE(32줄)는 aggregate.py 안에서만 쓰는데 `_` 없이 적었다. src/CLAUDE.md는 그 파일 안에서만 쓰는 함수와 모듈 상수에 `_`를 붙이게 한다."
+    }
+  ]
+}

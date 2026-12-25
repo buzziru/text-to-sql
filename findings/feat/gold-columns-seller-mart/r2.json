@@ -1,0 +1,29 @@
+{"task": "feat/gold-columns-seller-mart", "round": 2, "commit": "b6ab79846e5c6bfa34a16e5a37b111ee4cad10e9", "date": "2026-12-21",
+ "evaluator": "code-evaluator", "rubric": ".claude/rubrics/code.md",
+ "inputs": [
+  "ontology/business_rules/delivery_date_recorded.yaml", "ontology/business_rules/late_delivery.yaml",
+  "ontology/business_rules/observable_30d.yaml", "ontology/business_rules/observable_90d.yaml",
+  "ontology/business_rules/observable_180d.yaml", "ontology/business_rules/observable_365d.yaml",
+  "ontology/business_rules/overpaid_order.yaml", "ontology/business_rules/payment_installment_eligibility.yaml",
+  "ontology/business_rules/repeat_customer.yaml", "ontology/business_rules/repeat_within_30d.yaml",
+  "ontology/business_rules/repeat_within_90d.yaml", "ontology/business_rules/repeat_within_180d.yaml",
+  "ontology/business_rules/repeat_within_365d.yaml", "ontology/business_rules/valid_order.yaml",
+  "ontology/concepts/Customer.yaml", "ontology/concepts/Order.yaml", "ontology/concepts/Seller.yaml",
+  "ontology/dimensions/credit_card_usage.yaml", "ontology/dimensions/customer_city.yaml",
+  "ontology/dimensions/customer_state.yaml", "ontology/dimensions/first_order_late.yaml",
+  "ontology/dimensions/first_order_review_score.yaml", "ontology/dimensions/product_category.yaml",
+  "ontology/dimensions/purchase_date.yaml", "ontology/dimensions/review_score.yaml",
+  "ontology/dimensions/seller_longest_streak.yaml", "ontology/dimensions/seller_revenue_decile.yaml",
+  "ontology/metrics/customer_count.yaml", "ontology/metrics/freight_amount.yaml",
+  "ontology/metrics/late_delivery.yaml", "ontology/metrics/order_count.yaml",
+  "ontology/metrics/order_item_count.yaml", "ontology/metrics/order_total_amount.yaml",
+  "ontology/metrics/payment_amount.yaml", "ontology/metrics/product_revenue.yaml",
+  "ontology/metrics/ratios.yaml", "ontology/metrics/repeat_customer.yaml",
+  "ontology/metrics/repeat_within_days.yaml", "ontology/metrics/review.yaml", "ontology/metrics/seller.yaml",
+  "sql/gold/01_fact_orders.sql", "sql/gold/02_dim_customers.sql", "sql/gold/04_dim_sellers.sql",
+  "src/text_to_sql/ir.py", "tests/test_ontology.py"
+ ],
+ "findings": [
+  {"id": "F1", "item": "R3", "severity": "should", "file": "ontology/business_rules/overpaid_order.yaml", "line": 6,
+   "summary": "고친 설명은 결제나 주문 상품 기록이 없는 주문만 판정하지 않는다고 적었지만 condition의 payment_amount_exceeds_order(sql/silver/11_v_order_quality.sql:83)는 배송 완료가 아닌 주문도 NULL이라, 배송 완료 주문만 판정한다는 뜻이 설명에 빠져 있다."}
+ ]}

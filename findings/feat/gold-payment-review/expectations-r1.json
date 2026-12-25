@@ -1,0 +1,14 @@
+[
+  {
+    "test": "test_facts_keep_every_silver_row_and_value",
+    "expected": "네 팩트의 행은 원천 silver 테이블(orders, order_items, order_payments, order_reviews)의 행과 하나씩 대응하고, 이름이 같은 컬럼의 값이 같다. 주문 쪽 컬럼(order_status, purchased_at, customer_id, customer_unique_id, customer_state)은 그 주문의 silver.orders와 silver.customers 값과 같다. 따라서 양방향 EXCEPT ALL의 결과가 모두 빈 목록이다. 구한 방법: 팩트에는 모든 상태의 주문이 들어 있으므로 상태로 거르지 않고, 옮기는 컬럼은 식으로 감싸지 않으므로 값이 바뀌지 않는다. order_id가 silver.orders에 모두 있고 customer_id가 고객 한 행으로 정해지므로 조인으로 행이 늘거나 줄지 않는다.",
+    "canon": "ontology/CLAUDE.md:4, sql/CLAUDE.md:27, sql/CLAUDE.md:39, sql/silver/03_order_payments.sql:10, sql/silver/04_order_reviews.sql:12",
+    "wrong_reading": "팩트에 배송 완료 주문의 결제와 리뷰만 담는 해석, 여러 주문에 나타나는 review_id를 한 행으로 합치는 해석, 조인으로 행이 늘거나 빠지는 경우, 주문 쪽 값을 다른 주문이나 다른 컬럼에서 가져온 경우"
+  },
+  {
+    "test": "test_only_tables_with_columns_not_at_hand_are_joined",
+    "expected": "사례 '이어진 행이 여럿일 수 있으면 조인함': [gold.fact_orders, gold.fact_reviews]. 구한 방법: order_count는 grain이 주문이라 gold.fact_orders를 읽는다. review_record_score는 리뷰 개념의 review_score이고 리뷰의 원천은 gold.fact_reviews다. order_has_reviews는 one_to_many이고 이어진 행이 없을 수도 있어(null_label) 조인을 줄이지 않는다.",
+    "canon": "ontology/CLAUDE.md:4, ontology/CLAUDE.md:45, ontology/relationships/order_has_reviews.yaml:9-23, ontology/dimensions/review/review_record_score.yaml:15-17",
+    "wrong_reading": "이름이 같은 gold.fact_orders.review_score(주문에 하나인 평균 점수)를 읽어 gold.fact_reviews를 조인하지 않는 해석, order_id와 order_status가 gold.fact_reviews에도 있다고 gold.fact_orders를 빼서 리뷰 없는 주문이 빠지는 해석"
+  }
+]

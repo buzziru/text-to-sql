@@ -1,0 +1,4 @@
+{"task": "fix/ir-compiler-shape", "round": 2, "commit": "70dc8476f5d1a8f6d13fee796e9ad817f6392988", "date": "2026-12-25",
+ "evaluator": "code-evaluator", "rubric": ".claude/rubrics/code.md",
+ "inputs": ["src/text_to_sql/aggregate.py", "src/text_to_sql/compiler.py", "src/text_to_sql/grouped.py", "src/text_to_sql/ir.py", "src/text_to_sql/joins.py", "src/text_to_sql/ontology.py", "src/text_to_sql/validate.py", "tests/test_compiler_results_db.py", "tests/test_joins.py", "tests/test_ontology_models.py", "tests/test_validate.py"],
+ "findings": []}

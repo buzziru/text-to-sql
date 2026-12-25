@@ -1,0 +1,6 @@
+{"task": "feat/customer-purchase-dates", "round": 2, "commit": "1833bb4836058ac69d8376ec49e69d74adf73806", "date": "2026-12-21",
+ "evaluator": "code-evaluator", "rubric": ".claude/rubrics/code.md",
+ "inputs": ["ontology/concepts/Customer.yaml", "ontology/concepts/Product.yaml", "ontology/concepts/Review.yaml", "ontology/dimensions/customer_city.yaml", "ontology/dimensions/customer_state.yaml", "ontology/dimensions/first_purchase_date.yaml", "ontology/dimensions/last_purchase_date.yaml", "ontology/dimensions/purchase_date.yaml", "ontology/glossary.yaml", "ontology/metrics/order_item_count.yaml", "eval/dev.jsonl", "eval/test.jsonl", "tests/test_ontology.py"],
+ "findings": [
+  {"id": "F1", "item": "new", "severity": "should", "file": "tests/test_ontology.py", "line": 424, "summary": "함수 중간에 둔 문자열 리터럴은 docstring이 아니라 주석 구실만 하는 실행되지 않는 식이고, Customer.yaml이 정한 first_purchase_at의 조건을 테스트에 다시 적은 사본이라 주석 금지 규칙과 정본 사실을 다시 적지 않는 규칙에 어긋난다."}
+ ]}

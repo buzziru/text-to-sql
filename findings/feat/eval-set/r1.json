@@ -1,0 +1,19 @@
+{"task": "feat/eval-set", "round": 1, "commit": "10538d0281403081365d917548f1ba596e0377cd", "date": "2026-12-21",
+ "evaluator": "code-evaluator", "rubric": ".claude/rubrics/code.md",
+ "inputs": ["eval/test.jsonl", "eval/dev.jsonl", "eval/briefs/brief_common.md", "eval/briefs/brief_test.md", "tests/test_eval_set.py", "tests/test_review_diffs.py", "ontology/business_rules/overpaid_order.yaml"],
+ "findings": [
+  {"id": "F1", "item": "new", "severity": "must", "file": "eval/dev.jsonl", "line": 17, "summary": "D17은 문장이 '증감률도 보여 줘'라고 하고 정답 IR에도 pct_change 지표가 있는데, 정답 SQL은 2018년과 2017년 고객 수 두 열만 내고 증감률 열이 없어 맞는 답을 실행 결과 일치에서 틀리게 본다."},
+  {"id": "F2", "item": "new", "severity": "must", "file": "eval/dev.jsonl", "line": 9, "summary": "D09의 정답 IR은 totals: true인데 ir.py 344~345줄은 합계 행을 filters만 건 전체로 다시 집계하므로(전체 고객 수, share 1), 문장과 정답 SQL이 요구한 '10곳 합계'와 다른 결과를 낸다."},
+  {"id": "F3", "item": "new", "severity": "must", "file": "eval/dev.jsonl", "line": 12, "summary": "D12의 두 번째 문장 '재구매 고객들'은 온톨로지 규칙 repeat_customer(purchase_date_count >= 2, T14·T35의 정답도 이 뜻)로 읽히는데 정답은 원문의 '주문을 두 번 이상'(order_count >= 2)만 있어, 바꿔 쓴 문장이 다른 고객 집합을 가리킨다."},
+  {"id": "F4", "item": "new", "severity": "must", "file": "eval/test.jsonl", "line": 26, "summary": "T26의 정답 SQL은 gold.customer_rfm에 INNER JOIN해 2017년 이전 첫 구매 고객을 빼는데, rfm_segment 차원은 null_label 'RFM 대상 아님'이 있고 ontology/CLAUDE.md가 차원 값이 없는 행을 빼지 않는다고 정하므로 정답 IR의 결과에는 그 행이 더 붙어 정답 SQL과 다르다."},
+  {"id": "F5", "item": "new", "severity": "should", "file": "eval/test.jsonl", "line": 19, "summary": "T19의 정답 IR에는 revenue_yoy_pct(pct_change)가 있으나 정답 SQL은 두 해의 매출 두 열만 내서 IR과 SQL 짝의 결과 열이 다르고, 3단계 완료 조건(정답 IR을 컴파일한 결과가 정답 SQL과 같다)을 맞출 수 없다."},
+  {"id": "F6", "item": "new", "severity": "should", "file": "eval/test.jsonl", "line": 23, "summary": "T23의 '최근 8주'는 2018-09-01에서 56일 전인 2018-07-07(토요일)부터 세어 DATE_TRUNC('week')로 묶으므로 이틀만 든 첫 주를 포함해 9개 주 행이 나오고, '최근 3개월'(T10·D08)이 달 경계에 맞춘 것과 기준이 어긋난다."},
+  {"id": "F7", "item": "new", "severity": "should", "file": "eval/dev.jsonl", "line": 14, "summary": "D14의 두 번째 문장은 '500건 넘는'(>500)으로 원문의 '이상'(>=500)과 경계가 다르고, '주문당'을 빼 T15에서 freight_per_item으로 정답을 둔 '평균 배송비'와 같은 말이 됐는데 정답은 freight_per_order 하나뿐이다."},
+  {"id": "F8", "item": "new", "severity": "should", "file": "eval/dev.jsonl", "line": 18, "summary": "D18의 두 번째 문장 '결제 수단 비중'은 원문의 '결제 금액 구성비'에서 금액 기준을 빼서 결제 건수 비중으로도 읽힌다."},
+  {"id": "F9", "item": "new", "severity": "should", "file": "eval/dev.jsonl", "line": 8, "summary": "D08의 readings에 있는 '주문 수(order_count)'는 온톨로지로 적히는 해석인데 ir과 sql에 그 답이 없어 eval/CLAUDE.md 31줄(readings 가운데 온톨로지로 적히는 해석의 답을 둔다)을 어긴다."},
+  {"id": "F10", "item": "new", "severity": "should", "file": "eval/test.jsonl", "line": 35, "summary": "T35의 readings 가운데 '많이 산다'의 상품 수 기준(repeat_customer × order_item_count)은 온톨로지로 적히는데 ir과 sql에 매출 기준 답 하나만 있다."},
+  {"id": "F11", "item": "R2", "severity": "should", "file": "tests/test_eval_set.py", "line": 26, "summary": "canonical()이 name을 남긴 채 비교하므로, docs/plan.md 평가 절이 IR 일치에서 비교하지 않는다고 한 name만 다른 개발용·테스트용 정답 IR 중복을 test_dev_shares_no_gold_ir_with_test가 잡지 못한다."},
+  {"id": "F12", "item": "R2", "severity": "should", "file": "tests/test_eval_set.py", "line": 38, "summary": "test_gold_matches_kind는 칸 표의 'readings는 ambiguous에만, reason은 reject에만'을 검사하지 않고, ambiguous 행의 ir이 비어 있어도 통과시킨다."},
+  {"id": "F13", "item": "R3", "severity": "should", "file": "ontology/business_rules/overpaid_order.yaml", "line": 6, "summary": "설명을 '결제 금액이 주문 금액보다 큰 주문'으로 줄였으나 condition이 쓰는 payment_amount_exceeds_order(sql/silver/11_v_order_quality.sql 82~88줄)는 0.01 넘게 클 때만 참이고 기록이 없으면 NULL이어서, ontology/CLAUDE.md가 정한 '규칙의 설명은 condition이 구현하는 업무 정의'와 어긋난다."},
+  {"id": "F14", "item": "new", "severity": "should", "file": "eval/briefs/brief_test.md", "line": 1, "summary": "eval/CLAUDE.md 9줄은 테스트용 작성자에게 brief_common.md에 brief_test.md를 더 준다고 하는데, brief_test.md는 A·B·E절을 다시 적은 사본이고 D절 지시(정의는 적지 않는다)가 brief_common.md D절(기간, 숫자, 조건은 분명히 적는다, 모호한 질문만 일부러 모호하게)과 다르다."}
+ ]}

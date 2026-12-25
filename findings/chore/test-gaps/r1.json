@@ -1,0 +1,4 @@
+{"task": "chore/test-gaps", "round": 1, "commit": "2857498b6fa60879a14c2dd7357be686b5ab99f4", "date": "2026-12-23",
+ "evaluator": "code-evaluator", "rubric": ".claude/rubrics/code.md",
+ "inputs": ["tests/test_ir.py"],
+ "findings": []}

@@ -1,0 +1,7 @@
+{"task": "feat/product-mart", "round": 1, "commit": "62c99f653510ed468f7836e86ab9f47036f822ee", "date": "2026-12-24",
+ "evaluator": "code-evaluator", "rubric": ".claude/rubrics/code.md",
+ "inputs": ["eval/dev.jsonl", "eval/test.jsonl", "ontology/concepts/Product.yaml", "ontology/constraints/temporal.yaml", "ontology/excluded_columns.yaml", "sql/gold/07_dim_products.sql", "src/text_to_sql/ir.py", "src/text_to_sql/joins.py", "src/text_to_sql/ontology.py", "src/text_to_sql/validate.py", "src/text_to_sql/values.py", "tests/test_eval_set.py", "tests/test_joins.py", "tests/test_joins_db.py", "tests/test_ontology_models.py", "tests/test_validate.py"],
+ "findings": [
+  {"id": "F1", "item": "R4", "severity": "should", "file": "ontology/concepts/Product.yaml", "line": 75, "summary": "ontology/CLAUDE.md 4행은 속성의 원천을 silver로 두고 gold에만 있는 값만 gold로 두라고 하는데, silver.products에도 있는 사진 수(75행)와 무게(86행)의 원천을 gold.dim_products로 바꾸면서 이 규칙은 고치지 않아 정본과 규약이 어긋난다."},
+  {"id": "F2", "item": "new", "severity": "should", "file": "eval/test.jsonl", "line": 15, "summary": "T15의 정답 SQL만 상품 무게를 silver.products에서 읽어, 무게를 gold.dim_products에서 읽는다고 적은 excluded_columns.yaml과 product_weight 차원의 원천, 나머지 상품 정답 SQL과 원천이 다르다(값은 같아 정답은 바뀌지 않는다)."}
+ ]}

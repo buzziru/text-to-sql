@@ -1,0 +1,8 @@
+{"task": "feat/count-values", "round": 2, "commit": "a42a7eed04d8215fc8c8340b337707960c1f8ebf", "date": "2026-12-25",
+ "evaluator": "code-evaluator", "rubric": "C:/workspace/text-to-sql/.claude/rubrics/code.md",
+ "inputs": ["eval/test.jsonl", "scripts/show_compiled.py", "src/text_to_sql/aggregate.py", "src/text_to_sql/compiler.py", "src/text_to_sql/ir.py", "src/text_to_sql/ir_forms.py", "src/text_to_sql/joins.py", "src/text_to_sql/ontology.py", "src/text_to_sql/validate.py", "tests/test_compiler_results_db.py", "tests/test_ir.py", "tests/test_validate.py"],
+ "findings": [
+  {"id": "F1", "item": "R5", "severity": "should", "file": "src/text_to_sql/aggregate.py", "line": 210, "summary": "'월별로 팔린 상품의 카테고리 수'를 product_category의 count_distinct, per product, dimensions purchase_date(month)로 적으면 가짓수는 차원이 주문을 조인해 배송 완료 주문의 상품만 세는데, without_value는 차원을 지운 채 조인 계획을 다시 세워 이 조건이 빠지므로 배송 완료로 팔린 적 없는 상품까지 빈 값의 수에 넣는다(per customer의 rfm_segment를 customer_state로 나눌 때도 같다)."},
+  {"id": "F2", "item": "R5", "severity": "should", "file": "src/text_to_sql/compiler.py", "line": 397, "summary": "'2018년 1~8월의 1년 전 같은 기간에 팔린 카테고리 수'를 product_category의 count_distinct, per order_item, 2018년 1~8월 time_range, change(output previous, 1 year)로 적으면 결과는 2017년 값인데, metric_uses가 비교 기간을 내지 않아 빈 값의 수는 2018년 것만 안내 없이 나온다."},
+  {"id": "F3", "item": "new", "severity": "should", "file": "src/text_to_sql/compiler.py", "line": 403, "summary": "WithoutValue에 어느 지표의 것인지가 없어, 지표별 filters로 2017년과 2018년 카테고리 수를 두 열로 내면 label과 per가 같은 항목 둘이 나와 결과를 보여 주는 쪽이 어느 열의 빈 값인지 가르지 못한다."}
+ ]}

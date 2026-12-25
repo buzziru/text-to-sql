@@ -1,0 +1,6 @@
+{"task": "feat/validate-ir", "round": 3, "commit": "95682be6980c0a8dcf48444a772f5d382aa00d4c", "date": "2026-12-24",
+ "evaluator": "code-evaluator", "rubric": ".claude/rubrics/code.md",
+ "inputs": ["eval/test.jsonl", "src/text_to_sql/ir.py", "src/text_to_sql/ir_forms.py", "src/text_to_sql/joins.py", "src/text_to_sql/ontology.py", "src/text_to_sql/validate.py", "src/text_to_sql/values.py", "tests/test_eval_set.py", "tests/test_ir.py", "tests/test_joins.py", "tests/test_ontology_models.py", "tests/test_validate.py"],
+ "findings": [
+  {"id": "F1", "item": "R5", "severity": "should", "file": "src/text_to_sql/ontology.py", "line": 225, "summary": "accepts가 크기 비교이면 grain 없는 timestamp 차원과 날짜의 비교를 연산자와 상관없이 받아, '2018년 5월 1일까지의 주문 수'를 grain 없이 purchase_date <= \"2018-05-01\"로 적은 IR이 통과하고 시각까지 견주면 5월 1일 0시 뒤의 주문이 빠지며(> 는 '5월 1일보다 뒤'에 5월 1일 주문을 넣는다), 211행의 안내도 크기 비교에 날짜를 쓰라고만 적는다. >= 와 < 는 날짜로 적어도 뜻이 맞는다."}
+ ]}

@@ -1,0 +1,33 @@
+{
+  "task": "feat/sql-build",
+  "round": 2,
+  "commit": "dee443ccc97f32afc8dbd6d58c04779dbfd81540",
+  "date": "2026-12-15",
+  "evaluator": "code-evaluator",
+  "rubric": ".claude/rubrics/code.md",
+  "inputs": [
+    "sql/checks/duplicate_category_translation.sql",
+    "sql/checks/foreign_key.sql",
+    "sql/checks/missing_category_translation.sql",
+    "sql/checks/negative_amount.sql",
+    "sql/checks/primary_key.sql",
+    "sql/checks/purchase_after_approval.sql",
+    "sql/checks/unapplied_city_correction.sql",
+    "sql/gold/01_fact_orders.sql",
+    "sql/silver/01_orders.sql",
+    "sql/silver/02_order_items.sql",
+    "sql/silver/03_order_payments.sql",
+    "sql/silver/04_order_reviews.sql",
+    "sql/silver/05_products.sql",
+    "sql/silver/06_sellers.sql",
+    "sql/silver/07_category_translation.sql",
+    "sql/silver/08_city_corrections.sql",
+    "sql/silver/09_customers.sql",
+    "sql/silver/10_geolocation.sql",
+    "sql/silver/11_v_order_quality.sql",
+    "src/text_to_sql/build.py",
+    "src/text_to_sql/config.py",
+    "tests/test_build.py"
+  ],
+  "findings": []
+}
