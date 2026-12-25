@@ -43,8 +43,8 @@
 
 ## LLM
 
-- 모델은 Claude Haiku 5.5(`claude-haiku-5-5`)와 Sonnet 5.6(`claude-sonnet-5-6`)을 개발용 문항으로 비교해 고른다. Claude Console API 키로 부르고, 비용은 Max 구독에 딸린 Console 크레딧에서 낸다.
-- 제공자는 바꿀 수 있게 만든다. Pydantic 응답 모델을 계약으로 두고, `generate_response(messages, response_schema) -> Response` 하나만 가진 어댑터를 제공자마다 둔다. 처음에는 Anthropic SDK 어댑터만 구현한다.
+- 모델은 Claude Haiku 5.5(`claude-haiku-5-5`), Sonnet 5.6(`claude-sonnet-5-6`), Gemma 4 31B를 개발용 문항으로 비교해 고른다. Gemma는 30B 안팎의 사내 서빙 모델을 가정한 후보이고 OpenRouter로 부른다. Claude는 Console API 키로 부르고, 비용은 Max 구독에 딸린 Console 크레딧에서 낸다.
+- 제공자는 바꿀 수 있게 만든다. Pydantic 응답 모델을 계약으로 두고, `generate_response(messages, response_schema) -> Response` 하나만 가진 어댑터를 제공자마다 둔다. Anthropic SDK 어댑터와, OpenRouter와 vLLM에 함께 쓰는 OpenAI 호환 어댑터를 둔다.
 
 ## 평가
 
