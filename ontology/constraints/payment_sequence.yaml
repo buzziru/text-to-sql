@@ -1,0 +1,14 @@
+constraints:
+  - id: payment_sequence_from_one
+    name: Payment Sequence From One
+    concept: payment
+    type: completeness
+
+    description: >
+      한 주문의 결제 순번은 1번부터 빈 번호 없이 이어져야 한다.
+      이어지지 않으면 빠진 결제 기록이 있을 수 있다.
+
+    attributes:
+      - payment_sequential
+
+    severity: warning
