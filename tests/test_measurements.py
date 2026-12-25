@@ -3,7 +3,7 @@ from pathlib import Path
 
 import duckdb
 import pytest
-from evaluate import grade_or_error, kept_rows, not_asked, read_rows, right_at_first, summary, unused
+from evaluate import grade_or_error, is_silently_wrong, kept_rows, not_asked, read_rows, right_at_first, summary, unused
 
 from text_to_sql.ask import Attempt, Reply
 from text_to_sql.baseline import SqlAnswer
@@ -23,6 +23,9 @@ def row(method: str, id_: str, round_: int, right: bool, sentence: str = "질문
         "right_at_first": right,
         "ir_right": right,
         "expected": "normal",
+        "got": "answer",
+        "stopped": None,
+        "attempts": [{"problems": []}],
         "difficulty": "조인",
         "cost": 0.01,
         "seconds": 1.0,
@@ -37,6 +40,25 @@ def test_rounds_are_averaged_and_compared_question_by_question() -> None:
     assert "기준선(스키마만): 1 / 2, 평균 1.0 " in text
     assert "맞았다 틀렸다 함: D01" in text
     assert "IR 방식이 더 맞힘 1, 덜 맞힘 1, 같음 0" in text
+
+
+@pytest.mark.parametrize(("change", "silent"), [
+    ({}, True),
+    ({"right": True}, False),
+    ({"got": "reject"}, False),
+    ({"got": None, "attempts": []}, False),
+    ({"stopped": "시간이 넘음"}, False),
+    ({"attempts": [{"problems": ["없는 id"]}]}, False),
+    ({"attempts": [{"problems": ["없는 id"]}, {"problems": []}]}, True),
+    ({"expected": "ambiguous"}, True),
+])
+def test_only_wrong_answers_shown_as_normal_are_silent(change: Row, silent: bool) -> None:
+    assert is_silently_wrong(row("ir", "D01", 1, False) | change) is silent
+
+
+def test_silently_wrong_answers_are_reported() -> None:
+    rows = [row("ir", "D01", 1, False), row("ir", "D02", 1, True), row("ir", "D03", 1, False) | {"got": "reject"}]
+    assert "오류 없이 틀린 답: 1/3 (틀린 답 2 가운데): D01" in summary(rows)
 
 
 def test_rephrased_sentences_count_as_one_question() -> None:

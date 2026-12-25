@@ -210,6 +210,7 @@ def summary(records: list[Record]) -> str:
             f"{sum(right_shares(rows, 'right_at_first').values()):.1f}, ${cost:.3f}, "
             f"가운데 시간 {sorted(float(str(row['seconds'])) for row in rows)[len(rows) // 2]}초",
             *(f"  {label}: {score}" for label, score in split(rows).items()),
+            _silent_line(rows),
             f"  늘 틀림: {', '.join(id_ for id_, share in shares[method].items() if share == 0)}",
             f"  맞았다 틀렸다 함: {', '.join(id_ for id_, share in shares[method].items() if 0 < share < 1)}",
         ]
@@ -223,6 +224,21 @@ def summary(records: list[Record]) -> str:
             f"덜 맞힘 {sum(a < b for a, b in pairs)}, 같음 {sum(a == b for a, b in pairs)}"
         )
     return "\n".join(lines)
+
+
+def is_silently_wrong(row: Record) -> bool:
+    """틀린 숫자를 정상인 답처럼 냈는지. 검증이나 실행에서 멈춘 것과, 잘못 되묻거나 거절한 것은 넣지 않는다."""
+    attempts = row["attempts"]
+    if row["got"] != "answer" or row["right"] or row["stopped"] or not isinstance(attempts, list):
+        return False
+    return not attempts[-1]["problems"]
+
+
+def _silent_line(rows: list[Record]) -> str:
+    silent = [row for row in rows if is_silently_wrong(row)]
+    ids = dict.fromkeys(str(row["id"]) for row in silent)
+    wrong = sum(not row["right"] for row in rows)
+    return f"  오류 없이 틀린 답: {len(silent)}/{len(rows)} (틀린 답 {wrong} 가운데): {', '.join(ids)}"
 
 
 def right_shares(rows: list[Record], key: str = "right") -> dict[str, float]:
