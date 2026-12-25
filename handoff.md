@@ -21,17 +21,18 @@
 3. 테스트용 정답 SQL의 비교(`_workspace/findings/eval_answers/2026-12-25-test.md`), T37 수정, 커넥터 차단을 #58로 병합했다.
 4. 3단계를 닫는 작업을 #59로 병합했다. 월과 카테고리처럼 함께 나누면 데이터가 하나도 없는 기간만 한 행으로 낸다(사용자 결정).
    - 점검 질문 `order-and-time`의 W06은 2016년의 빈 주가 0으로 더 나와 그때의 정답 SQL과 다르다. 그때의 기록이라 고치지 않았다.
-5. 다음은 4단계다. `docs/plan.md`의 4단계와 "4단계에서 할 일"을 보고, 시작할 때 범위를 사용자와 정한다. 먼저 Console 크레딧의 잔액과 만료일을 사용자에게 확인한다.
-   - 1번(LLM 연결)은 https://github.com/buzziru/text-to-sql/pull/60 으로 병합됐다. 비교할 모델은 Haiku 5.5, Sonnet 5.6, Gemma 4 31B(OpenRouter의 PrimeIntellect)다(사용자 결정).
+5. 다음은 4단계다. `docs/plan.md`의 4단계와 "4단계에서 할 일"을 보고, 시작할 때 범위를 사용자와 정한다.
+   - 1번(LLM 연결)은 https://github.com/buzziru/text-to-sql/pull/60 으로 병합됐다. 모델은 Gemma 4 31B(OpenRouter의 PrimeIntellect)로 정했다(사용자 결정). Claude는 재지 않는다.
    - Gemma로는 질문에서 결과까지 돌았고, 질문 하나에 약 $0.002다. Claude는 실제로 부르지 못했다.
    - Claude API 키는 사용자의 Doppler에 있어 LLM 호출은 사용자의 컴퓨터에서 한다. `doppler run --project text-to-sql --config dev -- uv run python scripts/ask.py "<질문>"`으로 부른다. 키 값은 출력하지 않는다.
    - Gemma 4 31B는 이 클라우드 환경에서 부를 수 있다. Doppler의 `OPENROUTER_API`를 `api.doppler.com`에서 받아 그 명령에만 넘긴다(Doppler 토큰은 환경의 Network secrets, `openrouter.ai`는 허용 도메인). 키 값은 출력하지 않는다.
    - 클라우드 세션에서는 Doppler의 키를 받아도 Claude API가 403(Access restricted by network policy)으로 거절한다(2026-12-25 확인).
-   - 2번(평가 실행기)은 작업 브랜치에 있다(`scripts/evaluate.py`, `src/text_to_sql/evaluate.py`, `baseline.py`). Gemma의 첫 점수는 `eval/runs/dev-gemma-4-31b-it-1d20a1a.jsonl`. 같은 코드의 IR 방식도 돌릴 때마다 29~34개로 달라져, 여러 번 재는 방법을 정해야 한다. 평가, 검토, PR이 남았다.
+   - 2번(평가 실행기)은 작업 브랜치에 있다(`scripts/evaluate.py`). 평가와 검토 2라운드 뒤 PR을 연다.
    - 사용자 결정: IR 방식은 세 번씩 잰다. 기준선은 테이블 구조만 받는 SQL(`--methods schema`)이다. 평가 문장을 고친 `86b4fb8` 뒤의 측정으로 기준선과 정의까지 준 SQL(`sql`)을 고정하고 다시 재지 않는다. IR이나 온톨로지를 고치면 IR 방식만 재고 `--baseline`에 그 결과 파일을 준다.
-   - 첫 측정의 IR 오답: 형식이나 규칙에 걸려 끝난 것 D15, D20, D29, D30, D34. `dimension`이 `DimensionFilter`에서는 객체, `TimeRangeFilter`에서는 문자열이라 다시 받으며 반대쪽을 틀린다. D27은 `per`로 고른 판매자에 기간을 빠뜨려 조용히 틀린다. D17, D18은 비교한 원래 값을 내지 않는다. D12, D15는 두 방식 모두 "두 번 이상 주문"을 재구매 규칙(서로 다른 날짜)으로 읽는다.
+   - 3번(개선)에서 볼 것: 세 번 모두 틀린 D15(날짜 조건 `>`), D26(`split_by`를 쓰지 못함), D27(`per`로 고른 개체에 기간을 빠뜨림), D29(그달에 처음 판 판매자), D30(`each`의 꼴). `dimension`이 `DimensionFilter`에서는 객체, `TimeRangeFilter`에서는 문자열이다.
    - 평가 문장은 D10, D13, D26, D28, D30과 T34, T45, T52를 사용자 확인을 받아 고쳤다. 정답은 그대로다.
-   - 사용자 답을 기다리는 것: Claude를 컴퓨터와 GitHub Actions 가운데 어디서 부를지.
+   - 사용자 결정: 테스트용은 마지막 측정 때 IR 방식, 기준선, 정의까지 준 SQL을 모두 잰다.
+   - 사용자 답을 기다리는 것: 테스트용 T22("1회"인데 정답은 할부 0회 2건도 셈)와 T43 첫 문장("주마다")을 고칠지.
 
 ## 다음 작업 PR에 함께 넣을 것
 
