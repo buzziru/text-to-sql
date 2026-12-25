@@ -41,7 +41,7 @@ Claude가 `src/`, `sql/`, `ontology/`를 바꾼 커밋의 메시지에는 `테�
 
 `pr-reviewer`는 `git`을 돌리지 못한다. 볼 것 나누기 절의 `rest.diff` 경로를 지시문에 넣는다. 지시문에는 라운드, 이미 확인한 사실(돌린 검사와 결과, 2라운드면 앞 라운드의 평가 findings 경로)을 함께 둔다. 2라운드는 그때 만든 diff(수정 커밋의 diff)와 직전 지적만 넘긴다. 표시한 테스트가 있으면 `test_marks.py list` 출력과 findings 폴더 아래 `<작업>/expectations-r<N>.json`의 절대 경로를 준다. 2라운드에는 새로 표시했거나 기대값이 바뀐 테스트만 넘긴다. 검토 결과는 답 메시지로 받는다. 평가와 검토의 라운드별 판정, 지적 수와 주요 지적, 반영 커밋을 PR 첫 댓글 하나에 함께 남긴다.
 
-PR 본문을 쓰기 전에 `node .claude/harness/scripts/signals.mjs pending --task <작업> --markdown`을 돌리고, 출력이 있으면 그 절을 본문에 넣는다. PR은 작업 브랜치를 원격에 올린 뒤 `gh pr create --head <작업>`으로 만든다.
+PR 본문을 쓰기 전에 `node .claude/harness/scripts/signals.mjs pending --task <작업> --markdown`을 돌리고, 출력이 있으면 그 절을 본문에 넣는다. PR은 작업 브랜치를 원격에 올린 뒤 `uv run --no-sync python .claude/harness/open_pr.py --head <작업> --title <제목> --body-file <파일>`로 만든다. 클라우드 세션에서는 `gh pr`이 막히므로 댓글은 `gh api repos/<소유자>/<저장소>/issues/<번호>/comments`로, 본문 고치기는 `gh api -X PATCH`로 한다.
 
 ## 멈춤
 
