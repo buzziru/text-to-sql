@@ -3,7 +3,7 @@
 import json
 import math
 from collections import defaultdict
-from collections.abc import Collection, Iterable, Sequence
+from collections.abc import Collection, Hashable, Iterable, Sequence
 from datetime import datetime, time
 from decimal import Decimal
 from itertools import product
@@ -57,7 +57,7 @@ def same_answer(
     if not expected:
         return True
     expected, actual = (
-        [tuple(None if value in blanks else value for value in row) for row in rows] for rows in (expected, actual)
+        [tuple(_named(value, blanks) for value in row) for row in rows] for rows in (expected, actual)
     )
     needed = [
         i
@@ -78,6 +78,12 @@ def same_answer(
         ):
             return True
     return False
+
+
+def _named(value: object, blanks: Collection[object]) -> object:
+    if not isinstance(value, Hashable):
+        return str(value)
+    return None if value in blanks else value
 
 
 def _is_dispensable(values: Sequence[object]) -> bool:

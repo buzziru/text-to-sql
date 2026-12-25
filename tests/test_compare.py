@@ -97,3 +97,8 @@ def test_unnamed_column_is_not_compared() -> None:
 def test_name_of_a_blank_equals_null() -> None:
     assert same_answer([("카테고리 없음", 3), ("a", 1)], [(None, 3), ("a", 1)], 1, blanks={"카테고리 없음"})
     assert not same_answer([("카테고리 없음", 3), ("a", 1)], [(None, 3), ("a", 1)], 1)
+
+
+def test_answer_with_a_list_column_is_compared() -> None:
+    assert same_answer([("a", 1)], [("a", 1, ["b", "c"])], 1, blanks={"합계"})
+    assert not same_answer([("a", 1)], [(["a"], 1)], 1, blanks={"합계"})

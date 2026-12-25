@@ -10,6 +10,7 @@ import json
 import subprocess
 import time
 from collections import defaultdict
+from collections.abc import Collection
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict
 from pathlib import Path
@@ -20,7 +21,7 @@ from text_to_sql.ask import Reply, ask, ask_checked
 from text_to_sql.baseline import SQL_RESPONSE, run_select, sql_check, table_definitions
 from text_to_sql.catalog import dimension_values, schema_prompt, sql_prompt, system_prompt
 from text_to_sql.config import DB_PATH
-from text_to_sql.evaluate import Question, confidence, grade, load_questions
+from text_to_sql.evaluate import Grade, Question, confidence, grade, load_questions
 from text_to_sql.ir_forms import ir_forms
 from text_to_sql.llm import PRICES, Effort, StoppedEarly, connect
 from text_to_sql.ontology import load_ontology
@@ -37,7 +38,16 @@ def main(
     methods: list[str], baseline: Path | None,
 ) -> None:
     commit = None if ids else committed()
+    path = EVAL / "runs" / f"{name}-{model.split('/')[-1]}-{commit}-{effort}-{'-'.join(methods)}.jsonl"
+    if path.exists():
+        raise SystemExit(f"이미 쟀다: {path}")
     questions = [question for question in load_questions(EVAL / f"{name}.jsonl") if not ids or question.id in ids]
+    asked = {
+        (question.id, sentence)
+        for question in questions
+        for sentence in (question.sentences if every_sentence else question.sentences[:1])
+    }
+    kept = kept_rows(baseline, asked, methods) if baseline else []
     ontology = load_ontology()
     con = duckdb.connect(str(DB_PATH), read_only=True, config={"enable_external_access": "false"})
     values = dimension_values(con, ontology)
@@ -63,7 +73,11 @@ def main(
             stopped = None
         seconds = time.monotonic() - started
         response = reply.response if reply.attempts else None
-        graded = grade(question, response, lambda sql: run_select(cursor, sql), ontology)
+        try:
+            graded = grade(question, response, lambda sql: run_select(cursor, sql), ontology)
+        except duckdb.Error as error:
+            graded = Grade(False)
+            stopped = str(error)
         return {
             "id": question.id,
             "method": method,
@@ -93,15 +107,11 @@ def main(
     with ThreadPoolExecutor(AT_ONCE) as pool:
         records = list(pool.map(lambda job: answer(*job), jobs))
     if commit:
-        path = EVAL / "runs" / f"{name}-{model.split('/')[-1]}-{commit}.jsonl"
-        lines = [json.dumps({"model": model, "commit": commit, **record}, ensure_ascii=False) for record in records]
+        run = {"model": model, "commit": commit, "effort": effort}
+        lines = [json.dumps({**run, **record}, ensure_ascii=False) for record in records]
         path.write_text("\n".join(lines) + "\n", encoding="utf-8")
         print(path)
-    if baseline:
-        kept = [json.loads(line) for line in baseline.read_text(encoding="utf-8").splitlines()]
-        asked = {(record["id"], record["sentence"]) for record in records}
-        records += [row for row in kept if row["method"] not in methods and (row["id"], row["sentence"]) in asked]
-    print(summary(records))
+    print(summary(records + kept))
 
 
 def committed() -> str:
@@ -116,31 +126,41 @@ def committed() -> str:
     return head.stdout.strip()
 
 
+def kept_rows(baseline: Path, asked: set[tuple[str, str]], methods: Collection[str]) -> list[Record]:
+    """앞서 쓴 결과에서 이번에 재지 않는 방식의 줄. `asked`의 문장이 하나라도 없으면 견줄 수 없어 멈춘다."""
+    rows = [json.loads(line) for line in baseline.read_text(encoding="utf-8").splitlines()]
+    rows = [row for row in rows if row["method"] not in methods and (row["id"], row["sentence"]) in asked]
+    for method in {row["method"] for row in rows} or {"다른 방식"}:
+        found = {(row["id"], row["sentence"]) for row in rows if row["method"] == method}
+        if missing := sorted({id_ for id_, _ in asked - found}):
+            raise SystemExit(f"{baseline.name}의 {method}에 지금 문장이 없는 문항: {', '.join(missing)}")
+    return rows
+
+
 def summary(records: list[Record]) -> str:
+    """방식마다 맞힌 수와, IR 방식과 다른 방식을 문항마다 견준 것. 문장을 여럿 물은 문항은 맞힌 비율로 센다."""
     lines = []
-    shares: dict[str, dict[tuple[str, str], float]] = {}
+    shares: dict[str, dict[str, float]] = {}
     for method, title in METHODS.items():
         rows = [record for record in records if record["method"] == method]
         if not rows:
             continue
         by_round: dict[object, list[Record]] = defaultdict(list)
-        by_question: dict[tuple[str, str], list[Record]] = defaultdict(list)
         for row in rows:
-            by_round[row.get("round", 1)].append(row)
-            by_question[str(row["id"]), str(row["sentence"])].append(row)
-        shares[method] = {key: count(group, "right") / len(group) for key, group in by_question.items()}
-        asked = len(by_question)
+            by_round[row["round"]].append(row)
+        shares[method] = right_shares(rows)
+        asked = len(shares[method])
         mean = sum(shares[method].values())
         low, high = confidence(mean, asked)
         cost = sum(float(str(row["cost"])) for row in rows)
         lines += [
-            f"{title}: {', '.join(str(count(group, 'right')) for group in by_round.values())} / {asked}, "
+            f"{title}: {', '.join(f'{sum(right_shares(group).values()):g}' for group in by_round.values())} / {asked}, "
             f"평균 {mean:.1f} (95% 신뢰구간 {low:.0%}~{high:.0%}), 첫 응답 평균 "
-            f"{count(rows, 'right_at_first') / len(by_round):.1f}, ${cost:.3f}, "
+            f"{sum(right_shares(rows, 'right_at_first').values()):.1f}, ${cost:.3f}, "
             f"가운데 시간 {sorted(float(str(row['seconds'])) for row in rows)[len(rows) // 2]}초",
             *(f"  {label}: {score}" for label, score in split(rows).items()),
-            f"  늘 틀림: {', '.join(id_ for (id_, _), share in shares[method].items() if share == 0)}",
-            f"  맞았다 틀렸다 함: {', '.join(id_ for (id_, _), share in shares[method].items() if 0 < share < 1)}",
+            f"  늘 틀림: {', '.join(id_ for id_, share in shares[method].items() if share == 0)}",
+            f"  맞았다 틀렸다 함: {', '.join(id_ for id_, share in shares[method].items() if 0 < share < 1)}",
         ]
         if method == "ir":
             answerable = sum(row["expected"] == "normal" for row in rows)
@@ -152,6 +172,13 @@ def summary(records: list[Record]) -> str:
             f"덜 맞힘 {sum(a < b for a, b in pairs)}, 같음 {sum(a == b for a, b in pairs)}"
         )
     return "\n".join(lines)
+
+
+def right_shares(rows: list[Record], key: str = "right") -> dict[str, float]:
+    by_question: dict[str, list[Record]] = defaultdict(list)
+    for row in rows:
+        by_question[str(row["id"])].append(row)
+    return {id_: count(group, key) / len(group) for id_, group in by_question.items()}
 
 
 def split(rows: list[Record]) -> dict[str, str]:
