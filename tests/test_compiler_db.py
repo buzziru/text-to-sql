@@ -323,6 +323,41 @@ def test_period_without_any_row_is_not_an_answer(con: duckdb.DuckDBPyConnection,
     assert (date(2016, 11, 1) in {row[0] for row in run(raw, con)[1]}) is case.is_shown
 
 
+def test_period_without_any_row_keeps_the_values_not_split_by_other_dimensions(con: duckdb.DuckDBPyConnection) -> None:
+    def split(name: str, **split_by: None) -> dict[str, Any]:
+        return {"id": "order_count", "name": name, "split_by": split_by}
+
+    in_roraima = {"kind": "dimension", "dimension": {"id": "customer_state"}, "op": "=", "value": "RR"}
+    raw = {
+        "metrics": [
+            {"id": "order_count", "filters": [in_roraima]},
+            split("in_month", customer_state=None),
+            split("in_all", customer_state=None, purchase_date=None),
+            split("in_state", purchase_date=None),
+        ],
+        "dimensions": [{"id": "purchase_date", "grain": "month"}, {"id": "customer_state"}],
+        "filters": [{"kind": "time_range", "dimension": "purchase_date", "start": "2017-07-01", "end": "2017-10-01"}],
+    }
+    [august] = [row for row in run(raw, con)[1] if row[0] == date(2017, 8, 1)]
+    in_month, in_all = con.execute("""
+        SELECT count(*) FILTER (month(purchased_at) = 8), count(*) FROM gold.fact_orders
+        WHERE order_status = 'delivered' AND purchased_at >= '2017-07-01' AND purchased_at < '2017-10-01'
+    """).fetchall()[0]
+    assert august == (date(2017, 8, 1), "(데이터 없음)", 0, in_month, in_all, None)
+
+
+def test_period_without_any_row_does_not_change_the_moving_average(con: duckdb.DuckDBPyConnection) -> None:
+    """상파울루주에는 2016년 12월 주문이 없고, 2017년 1월에는 리뷰 점수가 빈 주문이 있다."""
+    raw = {
+        "metrics": [{"id": "order_count", "calc": [{"type": "moving_average", "along": "purchase_date", "n": 2}]}],
+        "dimensions": [{"id": "purchase_date", "grain": "month"}, {"id": "review_score"}],
+        "filters": [{"kind": "dimension", "dimension": {"id": "customer_state"}, "op": "=", "value": "SP"}],
+    }
+    rows = run(raw, con)[1]
+    assert (date(2016, 12, 1), None, None) in rows
+    assert (date(2017, 1, 1), None, None) in rows
+
+
 def test_period_without_any_row_is_left_out_of_calculations(con: duckdb.DuckDBPyConnection) -> None:
     so_far = {"type": "running_total", "along": "purchase_date"}
     raw = {

@@ -62,6 +62,7 @@ _SHOWN = "shown"
 _IS_TOTAL = "__is_total"
 _TOTAL = "합계"
 _NO_DATA = "(데이터 없음)"
+_IS_EMPTY = "__is_empty"
 
 
 @dataclass(frozen=True)
@@ -85,7 +86,8 @@ class WithoutValue:
 class Compiled:
     """`columns`는 결과 열의 이름이고 앞의 `dimensions`개가 차원이다.
 
-    `null_labels`는 빈 값이 NULL로 남는 차원 열과, 그 값을 보일 때 쓸 이름이다. `has_total`이면 마지막 행이 합계다.
+    `null_labels`는 빈 값이 NULL로 남는 차원 열과, 그 값을 보일 때 쓸 이름이다. 데이터가 없는 기간의 행에도 NULL이
+    남지만 이 이름으로 부르지 않는다. `has_total`이면 마지막 행이 합계다.
     `basis`는 어떤 상태의 주문을 세었는지이고, `conditions`는 IR에 적힌 조건을 말로
     옮긴 것이다. 둘 다 결과마다 보인다. `notes`는 그 결과에서만 조심할 점을 알리는 안내다.
     `without_values`는 가짓수를 센 값마다 결과와 함께 알릴 빈 값의 수이고, 0이면
@@ -286,8 +288,7 @@ class _Table:
         query = _joined(self._parts, self.names, metrics, tests)
         if time is None:
             return query
-        with_periods = self._with_empty_periods if len(self.dimensions) == 1 else self._with_blank_rows
-        return with_periods(query, time)
+        return self._with_empty_periods(query, time)
 
     def _time_to_fill(self) -> DimensionRef | None:
         """결과를 나누는 차원 가운데 이어지는 기간이 하나면 그 차원.
@@ -308,44 +309,40 @@ class _Table:
     def _with_empty_periods(self, query: exp.Select, ref: DimensionRef) -> exp.Select:
         """결과의 첫 기간과 마지막 기간 사이에 집계할 행이 없는 기간도 결과 행으로 넣는다."""
         [keys] = [cte for cte in query.ctes if cte.alias == _KEYS]
+        keys.replace(exp.CTE(this=keys.this, alias=exp.TableAlias(this=exp.to_identifier(_SHOWN))))
         shown = exp.select(_output(ref.ref)).from_(_SHOWN)
-        shown_keys = exp.CTE(this=keys.this, alias=exp.TableAlias(this=exp.to_identifier(_SHOWN)))
-        keys.replace(shown_keys)
-        return query.with_(_KEYS, as_=exp.union(shown, *self._periods(ref, _SHOWN), distinct=True))
-
-    def _with_blank_rows(self, query: exp.Select, ref: DimensionRef) -> exp.Select:
-        """집계할 행이 하나도 없는 기간마다 행을 하나 더한다.
-
-        계산을 마친 결과에 더하므로 누적, 이동 평균, 비중에는 들지 않는다.
-        """
-        key = _output(ref.ref)
-        periods = self._periods(ref, _KEYS)
+        periods = self._periods(ref)
+        if len(self.dimensions) == 1:
+            return query.with_(_KEYS, as_=exp.union(shown, *periods, distinct=True))
+        for column, metric in zip(query.expressions[len(self.names):], self._ir.metrics, strict=True):
+            for window in column.find_all(exp.Window):
+                window.set("partition_by", [*(window.args.get("partition_by") or []), _output(_IS_EMPTY, _KEYS)])
+            if self._is_blank_without_rows(metric, ref):
+                column.set("this", exp.case().when(_output(_IS_EMPTY, _KEYS), exp.null()).else_(column.this))
         every = exp.union(*periods, distinct=True) if len(periods) > 1 else periods[0]
-        empty = exp.except_(every, exp.select(key).from_(_KEYS))
-        no_data = exp.Literal.string(_NO_DATA)
-        blanks = exp.select(
-            *(
-                key if other.ref == ref.ref
-                else (no_data if is_text(other, self._ontology) else exp.null()).as_(other.ref, quoted=True)
-                for other in self.dimensions
-            ),
-            *(self._value_without_rows(metric).as_(metric.ref, quoted=True) for metric in self._ir.metrics),
-        ).from_(empty.subquery("empty_periods"))
-        parts = query.args["with_"].pop()
-        rows = exp.union(exp.select("*").from_("filled"), blanks, distinct=False)
-        result = exp.select("*").from_(rows.subquery("result"))
-        result.set("with_", parts)
-        return result.with_("filled", as_=query)
+        names = {
+            other.ref: exp.Literal.string(_NO_DATA) if is_text(other, self._ontology) else exp.null()
+            for other in self.dimensions
+        } | {ref.ref: _output(ref.ref)}
+        empty = exp.select(
+            *(value.as_(name, quoted=True) for name, value in names.items()), exp.true().as_(_IS_EMPTY, quoted=True),
+        ).from_(exp.except_(every, shown).subquery("empty_periods"))
+        rows = exp.select(*map(_output, self.names), exp.false().as_(_IS_EMPTY, quoted=True)).from_(_SHOWN)
+        return query.with_(_KEYS, as_=exp.union(rows, empty, distinct=False))
 
-    def _value_without_rows(self, metric: ResultMetric) -> exp.Expr:
-        """집계할 행이 없는 기간의 값. 계산하지 않고 그대로 낸 개수와 합만 0이다."""
-        is_zero = not (metric.calc or metric.each) and self._is_filled(next(self._ir.column_uses(metric)))
-        return exp.Literal.number(0) if is_zero else exp.null()
+    def _is_blank_without_rows(self, metric: ResultMetric, time: DimensionRef) -> bool:
+        """집계할 행이 없는 기간의 행에서 비워 둘 열인지.
 
-    def _periods(self, ref: DimensionRef, table: str) -> list[exp.Select]:
-        """`table`의 첫 기간과 마지막 기간 사이의 기간. 행을 내는 집계 가운데 하나라도 조건이 받는 기간이면 든다."""
+        계산한 열과, 일부 차원으로만 나눠 그 행에 놓을 값이 정해지지 않는 열이다.
+        """
+        kept = [ref.ref for ref in metric.split(self.dimensions)]
+        is_partly_split = len(kept) < len(self.dimensions) and any(name != time.ref for name in kept)
+        return bool(metric.calc) or metric.each is not None or is_partly_split
+
+    def _periods(self, ref: DimensionRef) -> list[exp.Select]:
+        """결과의 첫 기간과 마지막 기간 사이의 기간. 행을 내는 집계 가운데 하나라도 조건이 받는 기간이면 든다."""
         key = _output(ref.ref)
-        bounds = exp.select(exp.Min(this=key).as_("first"), exp.Max(this=key).as_("last")).from_(table)
+        bounds = exp.select(exp.Min(this=key).as_("first"), exp.Max(this=key).as_("last")).from_(_SHOWN)
         position = self.names.index(ref.ref)
         periods: list[exp.Select] = []
         for dimensions, filters in self._rows_from:
