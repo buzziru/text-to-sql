@@ -57,11 +57,11 @@ class Price:
 GEMMA = "google/gemma-4-31b-it"
 
 # Claude: https://platform.claude.com/docs/en/about-claude/pricing 의 프롬프트 10만 토큰 이하 가격
-# Gemma: https://openrouter.ai/api/v1/models/google/gemma-4-31b-it/endpoints 의 KT(nvfp4) 가격
+# Gemma: https://openrouter.ai/api/v1/models/google/gemma-4-31b-it/endpoints 의 PrimeIntellect(fp8) 가격
 PRICES = {
     "claude-haiku-5-5": Price(input=0.10, output=0.50, cache_write=0.125, cache_read=0.01),
     "claude-sonnet-5-6": Price(input=2.00, output=10.00, cache_write=2.50, cache_read=0.10),
-    GEMMA: Price(input=0.10, output=0.34, cache_write=0.10, cache_read=0.095),
+    GEMMA: Price(input=0.069, output=0.115, cache_write=0.069, cache_read=0.034),
 }
 
 
@@ -177,7 +177,7 @@ class OpenAICompatibleLLM:
 def gemma(api_key: str) -> OpenAICompatibleLLM:
     """OpenRouter의 Gemma 4 31B. 제공사마다 양자화와 가격이 달라 하나로 고정한다."""
     client = openai.OpenAI(api_key=api_key, base_url="https://openrouter.ai/api/v1")
-    provider = {"only": ["KT"], "allow_fallbacks": False}
+    provider = {"only": ["PrimeIntellect"], "allow_fallbacks": False}
     return OpenAICompatibleLLM(client, GEMMA, extra_body={"reasoning": {"enabled": True}, "provider": provider})
 
 
