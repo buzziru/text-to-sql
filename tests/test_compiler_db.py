@@ -346,6 +346,24 @@ def test_period_without_any_row_keeps_the_values_not_split_by_other_dimensions(c
     assert august == (date(2017, 8, 1), "(데이터 없음)", 0, in_month, in_all, None)
 
 
+def test_period_without_any_row_keeps_the_value_when_the_state_leaves_with_the_city(
+    con: duckdb.DuckDBPyConnection,
+) -> None:
+    in_roraima = {"kind": "dimension", "dimension": {"id": "customer_state"}, "op": "=", "value": "RR"}
+    in_month = {"id": "order_count", "name": "in_month", "split_by": {"customer_city": None}}
+    raw = {
+        "metrics": [{"id": "order_count", "filters": [in_roraima]}, in_month],
+        "dimensions": [{"id": "purchase_date", "grain": "month"}, {"id": "customer_city"}],
+        "filters": [{"kind": "time_range", "dimension": "purchase_date", "start": "2017-07-01", "end": "2017-10-01"}],
+    }
+    [august] = [row for row in run(raw, con)[1] if row[0] == date(2017, 8, 1)]
+    [(orders,)] = con.execute("""
+        SELECT count(*) FROM gold.fact_orders
+        WHERE order_status = 'delivered' AND purchased_at >= '2017-08-01' AND purchased_at < '2017-09-01'
+    """).fetchall()
+    assert august == (date(2017, 8, 1), "(데이터 없음)", "(데이터 없음)", 0, orders)
+
+
 def test_period_without_any_row_does_not_change_the_moving_average(con: duckdb.DuckDBPyConnection) -> None:
     """상파울루주에는 2016년 12월 주문이 없고, 2017년 1월에는 리뷰 점수가 빈 주문이 있다."""
     raw = {

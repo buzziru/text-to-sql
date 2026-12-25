@@ -335,7 +335,8 @@ class _Table:
 
         계산한 열과, 일부 차원으로만 나눠 그 행에 놓을 값이 정해지지 않는 열이다.
         """
-        kept = [ref.ref for ref in metric.split(self.dimensions)]
+        split = grouped_split(metric, self._ir.dimensions, self._ontology)
+        kept = [name for name in self.names if name not in split or split[name] is not None]
         is_partly_split = len(kept) < len(self.dimensions) and any(name != time.ref for name in kept)
         return bool(metric.calc) or metric.each is not None or is_partly_split
 
