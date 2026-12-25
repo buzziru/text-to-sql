@@ -13,7 +13,7 @@ type PathLike = str | Path
 UNIT_PATHS = ("src/", "sql/", "ontology/")
 MARK = re.compile(r"^테스트: (없음\(.+\)|test_\w+(?:, test_\w+)*)$", re.MULTILINE)
 COMMIT_COMMAND = re.compile(r"\bgit\b[^\n|;&]*\bcommit\b")
-PR_COMMAND = re.compile(r"\bgh\b[^\n|;&]*\bpr\s+create\b")
+PR_COMMAND = re.compile(r"\bgh\b[^\n|;&]*\bpr\s+(?:create|new)\b")
 FIELDS = ("expected", "canon", "wrong_reading")
 REVIEWER = "pr-reviewer"
 
