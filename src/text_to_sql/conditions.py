@@ -126,7 +126,7 @@ def _measured(use: MetricUse, ontology: Ontology) -> str:
 
 def _plain_metric(metric: ResultMetric) -> str | None:
     """지표를 그대로 낸 열이면 그 지표. 계산하거나 좁힌 열은 지표의 이름으로 부르면 다른 값으로 읽힌다."""
-    return metric.ref if metric == MetricRef(id=metric.ref) else None
+    return metric.ref if metric == MetricRef(id=metric.ref, hidden=metric.hidden) else None
 
 
 def _entity(per: Per, ontology: Ontology) -> str:

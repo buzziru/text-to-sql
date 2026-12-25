@@ -36,7 +36,7 @@ def test_compiled_gold_ir_matches_gold_sql(pair: Pair, con: duckdb.DuckDBPyConne
     compiled = compile_ir(ir, ONTOLOGY)
     expected = con.sql(pair.sql).fetchall()
     actual = con.sql(compiled.sql()).fetchall()
-    sort_columns = [compiled.columns.index(order.by) for order in ir.order_by]
+    sort_columns = [compiled.columns.index(order.by) for order in ir.order_by if order.by in compiled.columns]
     assert same_result(expected, actual, compiled.dimensions, sort_columns)
 
 

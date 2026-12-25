@@ -109,7 +109,7 @@ def test_sql_columns_follow_ir(pair: Pair, con: duckdb.DuckDBPyConnection) -> No
     model = IR.model_validate(ir)
     columns, rows = result(con, sql)
     dimensions = shown_dimensions(model)
-    assert len(columns) == len(dimensions) + len(model.metrics)
+    assert len(columns) == len(dimensions) + len(model.shown_metrics)
     if model.dimensions:
         keys = [row[: len(dimensions)] for row in body(model, rows)]
         assert len(keys) == len(set(keys)), "차원 값 조합이 겹친다"
@@ -124,7 +124,7 @@ def test_partitions_add_up_to_total(pair: Pair, con: duckdb.DuckDBPyConnection) 
     if validate(model, ONTOLOGY).missing:
         pytest.skip("온톨로지에 없는 id를 쓴다")
     added: list[tuple[int, MetricRef, Aggregation]] = []
-    for i, metric in enumerate(model.metrics, start=len(shown_dimensions(model))):
+    for i, metric in enumerate(model.shown_metrics, start=len(shown_dimensions(model))):
         if not isinstance(metric, MetricRef):
             continue
         item = ONTOLOGY.metrics.get(metric.id)
@@ -149,7 +149,7 @@ def test_partitions_add_up_to_total(pair: Pair, con: duckdb.DuckDBPyConnection) 
 def test_shares_add_up_to_one(pair: Pair, con: duckdb.DuckDBPyConnection) -> None:
     _, _, ir, sql = pair
     model = IR.model_validate(ir)
-    shares = [(i, m.calc[0]) for i, m in enumerate(model.metrics, start=len(shown_dimensions(model)))
+    shares = [(i, m.calc[0]) for i, m in enumerate(model.shown_metrics, start=len(shown_dimensions(model)))
               if len(m.calc) == 1 and isinstance(m.calc[0], Share)]
     if not shares or model.limit or model.having:
         pytest.skip("비중이 없거나 일부 행만 남는 정답")

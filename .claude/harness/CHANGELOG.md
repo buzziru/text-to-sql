@@ -158,3 +158,4 @@
 | 2026-12-25 | 보완 | domain-fact | `eval/CLAUDE.md`, `.claude/rules/docs.md`, `CLAUDE.md` | 세 방식의 정의, LLM의 답을 비교하는 규칙, `terms` 칸, 측정 기록의 자리와 기준선을 고정하는 규칙을 정하고, `eval/runs/`를 기록 층에 더함 | 평가 실행기를 만들며 무엇을 맞는 답으로 볼지와 무엇을 다시 재지 않을지 정해야 했음 | `tests/test_evaluate.py`, `tests/test_measurements.py` | 요청: 2026-12-25 |
 | 2026-12-25 | 보완 | domain-fact | `eval/CLAUDE.md`, `.claude/rules/docs.md` | 측정 기록의 이름에 횟수를 넣고, 정본 칸에 `eval/briefs/`를 넣음 | 횟수만 바꿔 다시 재지 못했고 작성 지시문이 어느 층에도 들지 않았음 | `tests/test_measurements.py` | 요청: 2026-12-25 |
 | 2026-12-25 | 보완 | domain-fact | `eval/CLAUDE.md` | 오역 문항 파일과 `misread` 칸을 더함 | 형식은 맞지만 뜻이 다른 IR을 잡는 문항이 없었음 | `tests/test_eval_set.py` | 요청: 2026-12-25 |
+| 2026-12-25 | 보완 | domain-fact | `eval/CLAUDE.md` | 정답의 열에는 질문이 보여 달라고 한 값만 두게 함 | 정렬이나 조건에 쓴 열까지 정답이 요구해, 맞게 답해도 틀린 것이 됐음 | `tests/test_eval_set.py` | 요청: 2026-12-25 |

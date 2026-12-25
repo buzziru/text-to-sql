@@ -778,6 +778,10 @@ class MetricRef(Measure):
     비중을 구한 뒤 비교한다. 분모의 기간은 시간 범위를 통째로 비교 기간으로 옮길 때와 `within`에 그 시간 차원이 있을
     때 함께 옮긴다. 결과를 그 시간 차원으로 나누고 `within`에 넣지 않았으면 분모는 원래 범위의 전체 그대로다.
 
+    `hidden`이면 계산해서 `order_by`나 `having`에만 쓰고 결과 열로 내지 않는다. 질문이 다른 값을 보여 달라고
+    하고 정렬이나 조건에 쓴 값은 묻지 않았을 때 쓴다(리뷰가 많은 카테고리 10개의 5점 비율). 순위만 물으면 순위를
+    정한 값을 숨기지 않는다.
+
     `params`에는 지표가 받는 파라미터의 값을 적는다(45일 내 재구매율은 `{"days": 45}`). 값만 다른
     같은 지표를 여러 열로 두면 `name`을 붙인다.
     """
@@ -785,6 +789,7 @@ class MetricRef(Measure):
     id: str
     calc: list[Calc] = []
     name: str | None = None
+    hidden: bool = False
 
     @property
     def ref(self) -> str:
@@ -805,10 +810,12 @@ class ValueAggregate(Measure, _EntityValue):
 
     값이 없는 개체는 빼고 센다. 두 시점의 순서가 뒤바뀐 기간은 음수로 두고 함께 집계한다. 같은 뜻의 지표가
     있으면 그 지표를 쓰고, 개체마다 지표를 집계한 값으로 나누거나 거르려면 `EntityDimension`이나 `MetricFilter`를 쓴다.
+    `hidden`은 `MetricRef`와 같다.
     """
 
     calc: list[Calc] = []
     name: str
+    hidden: bool = False
 
     @model_validator(mode="after")
     def _check(self) -> Self:
@@ -1001,6 +1008,7 @@ class IR(_Model):
             for calc in metric.calc:
                 self._check_calc(calc, metric, dimensions)
         self._check_measures()
+        self._check_hidden()
         for having in self.having:
             if isinstance(having, ColumnHaving):
                 self._check_column_having(having)
@@ -1108,6 +1116,21 @@ class IR(_Model):
                 raise ValueError(
                     f"나눌 지표에만 조건을 건 차원이 있다: {sorted(unmatched)}. 나누어질 지표에도 조건을 건다"
                 )
+
+    @property
+    def shown_metrics(self) -> list[ResultMetric]:
+        """결과 열로 내는 지표."""
+        return [metric for metric in self.metrics if not metric.hidden]
+
+    def _check_hidden(self) -> None:
+        if not self.shown_metrics:
+            raise ValueError("모든 지표가 hidden이라 결과에 낼 지표가 없다")
+        used = {order.by for order in self.order_by}
+        used |= {having.column for having in self.having if isinstance(having, ColumnHaving)}
+        used |= {having.metric for having in self.having if isinstance(having, Having)}
+        unused = [metric.ref for metric in self.metrics if metric.hidden and metric.ref not in used]
+        if unused:
+            raise ValueError(f"hidden인 지표를 order_by나 having에 쓰지 않았다: {unused}. 보일 지표면 hidden을 지운다")
 
     def _check_measures(self) -> None:
         """결과 행을 만들 지표가 있는지, `each`를 쓸 수 있는지, 조건이 서로 어긋나지 않는지 본다."""

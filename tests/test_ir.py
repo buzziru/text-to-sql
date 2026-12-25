@@ -489,6 +489,13 @@ INVALID = {
             {"type": "share"}, {"type": "minus", "metric": "customer_count"},
             {"type": "running_total", "along": "purchase_date"}]}],
         "dimensions": [MONTH]}),
+    "모든 지표가 hidden": Invalid(
+        "모든 지표가 hidden이라 결과에 낼 지표가 없다",
+        {"metrics": [{"id": "order_count", "hidden": True}], "dimensions": [STATE],
+         "order_by": [{"by": "order_count"}]}),
+    "쓰지 않는 hidden": Invalid(
+        "hidden인 지표를 order_by나 having에 쓰지 않았다: ['order_count']",
+        {"metrics": [{"id": "customer_count"}, {"id": "order_count", "hidden": True}], "dimensions": [STATE]}),
     "having.dimension이 모르는 이름": Invalid(
         "having.dimension 'purchase_date'이 IR의 차원이 아니다",
         {

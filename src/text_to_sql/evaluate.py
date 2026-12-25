@@ -86,7 +86,7 @@ def _is_right(question: Question, rows: Sequence[Row], run: Run, ontology: Ontol
 def _asked_order(ir: IR, keys: int) -> list[int]:
     if ir.limit is not None:
         return []
-    metrics = {metric.ref: keys + i for i, metric in enumerate(ir.metrics)}
+    metrics = {metric.ref: keys + i for i, metric in enumerate(ir.shown_metrics)}
     return [metrics[order.by] for order in ir.order_by if order.by in metrics]
 
 

@@ -138,14 +138,17 @@ def compile_ir(ir: IR, ontology: Ontology) -> Compiled:
         ordered = [*(exp.Ordered(this=_sort_key(name, table.dimensions)) for name in per), *ordered]
     elif ir.limit:
         query = query.order_by(*ordered).limit(ir.limit.n)
+    columns = [*table.names, *(metric.ref for metric in ir.shown_metrics)]
     if ir.totals:
-        query = _with_total(query, _total(ir, table, ontology), [*table.names, *metrics])
+        query = _with_total(query, _total(ir, table, ontology), columns)
         ordered = [exp.Ordered(this=_output(_IS_TOTAL)), *ordered]
+    elif len(ir.shown_metrics) < len(ir.metrics):
+        query = exp.select(*map(_output, columns)).from_(query.subquery("result"))
     if ordered:
         query = query.order_by(*ordered, append=False)
     return Compiled(
         query=query,
-        columns=[*table.names, *metrics],
+        columns=columns,
         dimensions=len(table.names),
         null_labels=table.null_labels(),
         has_total=ir.totals is not None,

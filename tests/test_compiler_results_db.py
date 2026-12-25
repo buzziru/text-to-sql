@@ -685,7 +685,41 @@ PAIR_CASES = [
         "= 'canceled'", "= 'delivered'",
     ),
 ]
-CASES = [*PAIR_CASES, *ENTITY_CASES, *SPLIT_CASES, *EACH_CASES, *CALC_CASES, *HAVING_CASES, *TOTAL_CASES, *TIME_CASES]
+TOP_MONTHS = {"order_by": [{"by": "n", "direction": "desc"}], "limit": {"n": 3}}
+HIDDEN_COUNT = {"id": "order_count", "name": "n", "hidden": True}
+CHANGE_BY_MONTH = {"type": "change", "time_dimension": "purchase_date", "shift": 1, "unit": "month"}
+HIDDEN_CASES = [
+    Case(
+        "hidden_metric_orders_rows_without_being_shown",
+        {"metrics": [HIDDEN_COUNT, {"id": "customer_count"}], "dimensions": [MONTH], "filters": [YEAR], **TOP_MONTHS},
+        f"""SELECT mon, COUNT(DISTINCT customer_unique_id) FROM d WHERE {IN_YEAR}
+        GROUP BY 1 ORDER BY {{}} DESC LIMIT 3""",
+        "COUNT(*)", "-COUNT(*)",
+    ),
+    Case(
+        "total_adds_the_rows_a_hidden_metric_picked",
+        {"metrics": [HIDDEN_COUNT, {"id": "freight_amount"}], "dimensions": [MONTH], "filters": [YEAR],
+         "totals": "shown", **TOP_MONTHS},
+        f""", m AS (SELECT mon, COUNT(DISTINCT order_id) AS n, SUM(freight_value) AS f
+        FROM i WHERE {IN_YEAR} GROUP BY 1),
+        top AS (FROM m ORDER BY n DESC LIMIT 3)
+        SELECT mon, f FROM top UNION ALL SELECT NULL, (SELECT SUM(f) FROM {{}})""",
+        "top", "m",
+    ),
+    Case(
+        "hidden_change_picks_rows_without_being_shown",
+        {"metrics": [{"id": "order_count"}, {"id": "order_count", "name": "growth", "hidden": True, "calc": [
+            {**CHANGE_BY_MONTH, "output": "difference"}]}],
+         "dimensions": [MONTH], "filters": [YEAR], "having": [{"column": "growth", "op": ">", "value": 0}]},
+        f""", m AS (SELECT mon, COUNT(*) AS n FROM d GROUP BY 1),
+        r AS (SELECT mon, n, n - COALESCE((SELECT p.n FROM m p WHERE p.mon = m.mon - INTERVAL 1 MONTH), 0) AS g
+        FROM m)
+        SELECT mon, n FROM r WHERE {IN_YEAR.replace("purchased_at", "mon")} AND {{}}""",
+        "g > 0", "TRUE",
+    ),
+]
+CASES = [*PAIR_CASES, *ENTITY_CASES, *SPLIT_CASES, *EACH_CASES, *CALC_CASES, *HAVING_CASES, *TOTAL_CASES, *TIME_CASES,
+         *HIDDEN_CASES]
 
 
 @pytest.mark.parametrize("case", CASES, ids=[case.name for case in CASES])
@@ -1279,3 +1313,16 @@ def test_split_city_needs_a_city_with_its_own_state() -> None:
         "dimensions": [{"id": "customer_city"}],
     })
     assert validate(ir, ONTOLOGY).rejected
+
+
+def test_rows_keep_the_order_of_a_hidden_metric(con: duckdb.DuckDBPyConnection) -> None:
+    ir: dict[str, Any] = {
+        "metrics": [{"id": "order_count"}, {"id": "customer_count"}], "dimensions": [MONTH], "filters": [YEAR],
+        "order_by": [{"by": "order_count", "direction": "desc"}], "limit": {"n": 3},
+    }
+    shown = compiled(ir)
+    hidden = compiled({**ir, "metrics": [{"id": "order_count", "hidden": True}, {"id": "customer_count"}]})
+    assert hidden.columns == ["purchase_date", "customer_count"]
+    assert hidden.conditions == shown.conditions
+    rows = con.sql(shown.sql()).fetchall()
+    assert con.sql(hidden.sql()).fetchall() == [(month, customers) for month, _, customers in rows]
