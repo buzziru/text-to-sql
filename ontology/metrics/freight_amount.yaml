@@ -4,6 +4,8 @@ metrics:
     aliases:
       - 배송비
       - 총 배송비
+      - 운송비
+      - 물류비
 
     description: >
       배송비의 합계. 상품 가격은 넣지 않는다.

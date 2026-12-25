@@ -6,6 +6,8 @@ aliases:
   - 승인 시점
   - {text: 승인일, grain: day}
   - {text: 승인 월, grain: month}
+  - 주문 승인 시점
+  - 결제 승인 시점
 
 source:
   concept: order

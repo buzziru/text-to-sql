@@ -25,7 +25,7 @@ from text_to_sql.ir import (
     ValueAggregate,
 )
 from text_to_sql.joins import JoinPlan, dimension_nodes, in_one_order, plan_joins, value_dimensions
-from text_to_sql.ontology import AS_OF_DATE, Metric, Ontology, RatioMetric, RuleRef, TimeDimension
+from text_to_sql.ontology import AS_OF_DATE, Ontology, RatioMetric, RuleRef, TimeDimension, label_of
 from text_to_sql.periods import Period, common, is_in, moved_back, periods_of, time_bounds, week_start
 from text_to_sql.validate import looks_beyond_delivered, picks_status, referenced_ids
 from text_to_sql.values import Grain
@@ -126,17 +126,11 @@ def _overlap_notes(ir: IR, ontology: Ontology) -> list[str]:
         if isinstance(item, RatioMetric):
             continue
         if item.aggregation.counts_items and any(isinstance(ref, PairDimension) for ref in ir.dimensions):
-            names[_label(item)] = None
+            names[label_of(item)] = None
         nodes = [node for ref in metric.split(ir.dimensions) for node in dimension_nodes(ref, ontology)]
         if any(ontology.counts_again(item, node.concept) for node in nodes):
-            names[_label(item)] = None
+            names[label_of(item)] = None
     return [f"{name}: 한 대상을 여러 행에서 셀 수 있어, 행의 합이 전체보다 클 수 있다." for name in names]
-
-
-def _label(item: Metric | TimeDimension) -> str:
-    """안내에서 지표나 차원을 부를 이름."""
-    texts = [alias for alias in item.aliases if isinstance(alias, str)]
-    return texts[0] if texts else next((alias.text for alias in item.aliases if not isinstance(alias, str)), item.name)
 
 
 def _dimension_notes(ir: IR, ontology: Ontology) -> list[str]:
@@ -166,7 +160,7 @@ def _disordered_notes(ir: IR, ontology: Ontology) -> list[str]:
                 for side in (condition.left, condition.right) if side is not None
             ]
             if all(side in used for side in sides):
-                names = ", ".join(_label(used[side]) for side in sides)
+                names = ", ".join(label_of(used[side]) for side in sides)
                 notes.append(f"{names}: 기록된 순서가 뒤바뀐 경우가 섞여 있을 수 있다.")
     return notes
 

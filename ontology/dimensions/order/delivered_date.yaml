@@ -6,6 +6,7 @@ aliases:
   - 수령 시점
   - {text: 수령일, grain: day}
   - {text: 수령 월, grain: month}
+  - 고객 배송 시점
 
 source:
   concept: order

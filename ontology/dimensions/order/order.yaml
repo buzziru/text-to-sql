@@ -4,6 +4,7 @@ name: Order
 
 aliases:
   - 주문
+  - 주문 ID
 
 source:
   concept: order

@@ -6,6 +6,7 @@ aliases:
   - 리뷰 작성 시점
   - {text: 리뷰 작성일, grain: day}
   - {text: 리뷰 작성 월, grain: month}
+  - {text: 후기 생성일, grain: day}
 
 source:
   concept: review

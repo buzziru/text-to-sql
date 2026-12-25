@@ -6,6 +6,7 @@ aliases:
   - 인계 시점
   - {text: 인계일, grain: day}
   - {text: 인계 월, grain: month}
+  - 배송업체 전달 시점
 
 source:
   concept: order

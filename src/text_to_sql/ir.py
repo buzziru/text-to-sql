@@ -587,7 +587,8 @@ class RunningTotal(_Model):
 class MovingAverage(_Model):
     """`along` 차원의 순서로 그 행까지 이어진 `n`개 기간의 지표 값을 평균한 값.
 
-    기간마다 지표를 집계한 뒤 평균한다. `n`개 기간의 값이 다 있지 않으면 비운다. IR의 시간
+    기간마다 지표를 집계한 뒤 평균한다. `n`개 기간의 값이 다 있지 않으면 비운다. 결과를 시간 차원
+    하나로만 나눈 개수와 합 지표는 집계할 행이 없는 기간의 값을 0으로 본다. IR의 시간
     범위 밖에 있는 값은 가져오지 않으므로 범위의 처음 `n` - 1개 행도 빈다. 나머지 차원마다 따로
     계산한다.
     """
@@ -901,7 +902,8 @@ class Limit(_Model):
     per: list[str] = []
 
 
-def _operands_of(metric: ResultMetric) -> list[Minus | Divide]:
+def operands_of(metric: ResultMetric) -> list[Minus | Divide]:
+    """지표 열에서 빼거나 나누는 지표. `column_uses`가 첫 자리 뒤에 내는 순서와 같다."""
     found: list[Minus | Divide] = []
     for calc in metric.calc:
         if isinstance(calc, (Minus, Divide)):
@@ -1010,7 +1012,7 @@ class IR(_Model):
 
     def operands(self) -> list[Minus | Divide]:
         """지표 열에서 빼거나 나눌 지표들. `divide` 뒤에 `minus`가 있으면 뺄 지표를 나눌 지표도 낸다."""
-        return [operand for metric in self.metrics for operand in _operands_of(metric)]
+        return [operand for metric in self.metrics for operand in operands_of(metric)]
 
     def all_filters(self) -> Iterator[Filter]:
         """IR, 지표와 피연산자, 개체별 집계 차원에 걸린 조건을 안쪽 조건까지 모두 낸다."""
@@ -1021,7 +1023,7 @@ class IR(_Model):
     def column_uses(self, metric: ResultMetric) -> Iterator[MetricUse]:
         """지표 열 하나를 계산하려고 집계하는 자리를 낸다."""
         yield self._measure_use(metric.ref, metric if isinstance(metric, ValueAggregate) else metric.id, metric)
-        for operand in _operands_of(metric):
+        for operand in operands_of(metric):
             yield self._measure_use(_name_of(operand.metric), operand.metric, operand)
 
     def metric_uses(self) -> Iterator[MetricUse]:

@@ -5,6 +5,7 @@ name: Estimated Date
 aliases:
   - {text: 예정일, grain: day}
   - {text: 예정 월, grain: month}
+  - {text: 배송 예정일, grain: day}
 
 source:
   concept: order

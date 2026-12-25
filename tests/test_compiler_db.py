@@ -3,7 +3,7 @@ import os
 import subprocess
 import sys
 from collections.abc import Iterator
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 from typing import Any, NamedTuple
 
@@ -277,6 +277,137 @@ def test_product_with_an_unjudged_order_is_not_free_of_late_ones(con: duckdb.Duc
     expected = count(con, products.format(LATE, "NOT FALSE"))
     assert expected != count(con, products.format(LATE, "TRUE"))
     assert counted == expected
+
+
+def test_empty_periods_between_the_first_and_last_are_shown(con: duckdb.DuckDBPyConnection) -> None:
+    month = {"id": "purchase_date", "grain": "month"}
+    raw = {"metrics": [{"id": "order_count"}, {"id": "average_order_value"}], "dimensions": [month]}
+    rows = {row[0]: row[1:] for row in run(raw, con)[1]}
+    assert rows[date(2016, 11, 1)] == (0, None)
+    assert (min(rows), max(rows), len(rows)) == (date(2016, 9, 1), date(2018, 8, 1), 24)
+
+    one_metric = {"metrics": [{"id": "order_count"}], "dimensions": [month]}
+    assert {row[0]: row[1] for row in run(one_metric, con)[1]} == {day: values[0] for day, values in rows.items()}
+
+
+def test_period_without_any_row_is_shown_once_beside_other_dimensions(con: duckdb.DuckDBPyConnection) -> None:
+    month = {"id": "purchase_date", "grain": "month"}
+    by_state = {"metrics": [{"id": "order_count"}, {"id": "average_delivery_days"}], "dimensions": [
+        month, {"id": "customer_state"}, {"id": "payment_installments"},
+    ]}
+    november = date(2016, 11, 1)
+    rows = run(by_state, con)[1]
+    assert [row for row in rows if row[0] == november] == [(november, "(데이터 없음)", None, 0, None)]
+    assert all(row[3] > 0 for row in rows if row[0] != november)
+
+
+class RowChoice(NamedTuple):
+    choice: dict[str, Any]
+    is_shown: bool
+
+
+FEWEST = {"order_by": [{"by": "order_count", "direction": "asc"}]}
+
+
+@pytest.mark.parametrize("case", [
+    RowChoice({**FEWEST, "limit": {"n": 1, "per": ["purchase_date"]}}, is_shown=True),
+    RowChoice({**FEWEST, "limit": {"n": 5}}, is_shown=False),
+    RowChoice({"having": [{"metric": "order_count", "op": "<=", "value": 1}]}, is_shown=False),
+], ids=["limit_per_period", "limit", "having"])
+def test_period_without_any_row_is_not_an_answer(con: duckdb.DuckDBPyConnection, case: RowChoice) -> None:
+    raw = {
+        "metrics": [{"id": "order_count"}],
+        "dimensions": [{"id": "purchase_date", "grain": "month"}, {"id": "customer_state"}],
+        **case.choice,
+    }
+    assert (date(2016, 11, 1) in {row[0] for row in run(raw, con)[1]}) is case.is_shown
+
+
+def test_period_without_any_row_keeps_the_values_not_split_by_other_dimensions(con: duckdb.DuckDBPyConnection) -> None:
+    def split(name: str, **split_by: None) -> dict[str, Any]:
+        return {"id": "order_count", "name": name, "split_by": split_by}
+
+    in_roraima = {"kind": "dimension", "dimension": {"id": "customer_state"}, "op": "=", "value": "RR"}
+    raw = {
+        "metrics": [
+            {"id": "order_count", "filters": [in_roraima]},
+            split("in_month", customer_state=None),
+            split("in_all", customer_state=None, purchase_date=None),
+            split("in_state", purchase_date=None),
+        ],
+        "dimensions": [{"id": "purchase_date", "grain": "month"}, {"id": "customer_state"}],
+        "filters": [{"kind": "time_range", "dimension": "purchase_date", "start": "2017-07-01", "end": "2017-10-01"}],
+    }
+    [august] = [row for row in run(raw, con)[1] if row[0] == date(2017, 8, 1)]
+    in_month, in_all = con.execute("""
+        SELECT count(*) FILTER (month(purchased_at) = 8), count(*) FROM gold.fact_orders
+        WHERE order_status = 'delivered' AND purchased_at >= '2017-07-01' AND purchased_at < '2017-10-01'
+    """).fetchall()[0]
+    assert august == (date(2017, 8, 1), "(데이터 없음)", 0, in_month, in_all, None)
+
+
+def test_period_without_any_row_keeps_the_value_when_the_state_leaves_with_the_city(
+    con: duckdb.DuckDBPyConnection,
+) -> None:
+    in_roraima = {"kind": "dimension", "dimension": {"id": "customer_state"}, "op": "=", "value": "RR"}
+    in_month = {"id": "order_count", "name": "in_month", "split_by": {"customer_city": None}}
+    raw = {
+        "metrics": [{"id": "order_count", "filters": [in_roraima]}, in_month],
+        "dimensions": [{"id": "purchase_date", "grain": "month"}, {"id": "customer_city"}],
+        "filters": [{"kind": "time_range", "dimension": "purchase_date", "start": "2017-07-01", "end": "2017-10-01"}],
+    }
+    [august] = [row for row in run(raw, con)[1] if row[0] == date(2017, 8, 1)]
+    [(orders,)] = con.execute("""
+        SELECT count(*) FROM gold.fact_orders
+        WHERE order_status = 'delivered' AND purchased_at >= '2017-08-01' AND purchased_at < '2017-09-01'
+    """).fetchall()
+    assert august == (date(2017, 8, 1), "(데이터 없음)", "(데이터 없음)", 0, orders)
+
+
+def test_period_without_any_row_does_not_change_the_moving_average(con: duckdb.DuckDBPyConnection) -> None:
+    """상파울루주에는 2016년 12월 주문이 없고, 2017년 1월에는 리뷰 점수가 빈 주문이 있다."""
+    raw = {
+        "metrics": [{"id": "order_count", "calc": [{"type": "moving_average", "along": "purchase_date", "n": 2}]}],
+        "dimensions": [{"id": "purchase_date", "grain": "month"}, {"id": "review_score"}],
+        "filters": [{"kind": "dimension", "dimension": {"id": "customer_state"}, "op": "=", "value": "SP"}],
+    }
+    rows = run(raw, con)[1]
+    assert (date(2016, 12, 1), None, None) in rows
+    assert (date(2017, 1, 1), None, None) in rows
+
+
+def test_period_without_any_row_is_left_out_of_calculations(con: duckdb.DuckDBPyConnection) -> None:
+    so_far = {"type": "running_total", "along": "purchase_date"}
+    raw = {
+        "metrics": [{"id": "order_count", "name": "so_far", "calc": [so_far]}],
+        "dimensions": [{"id": "purchase_date", "grain": "month"}, {"id": "customer_state"}],
+    }
+    [row] = [row for row in run(raw, con)[1] if row[0] == date(2016, 11, 1)]
+    assert row == (date(2016, 11, 1), "(데이터 없음)", None)
+
+
+def test_empty_periods_meet_the_filters_on_their_dimension(con: duckdb.DuckDBPyConnection) -> None:
+    raw = {
+        "metrics": [{"id": "order_count"}], "dimensions": [{"id": "purchase_date", "grain": "day"}],
+        "filters": [
+            {"kind": "time_range", "dimension": "purchase_date", "start": "2016-10-01", "end": "2017-02-01"},
+            {"kind": "dimension", "dimension": {"id": "purchase_date", "grain": "day_of_week"}, "op": "=", "value": 1},
+        ],
+    }
+    days = sorted(day for day, _ in run(raw, con)[1])
+    assert days == [days[0] + timedelta(weeks=n) for n in range(len(days))]
+    assert days[0].weekday() == 0
+    assert (days[0], days[-1]) == (date(2016, 10, 3), date(2017, 1, 30))
+
+
+def test_empty_periods_meet_the_filters_of_some_column(con: duckdb.DuckDBPyConnection) -> None:
+    def in_first_quarter(year: int) -> dict[str, Any]:
+        during = {"kind": "time_range", "dimension": "purchase_date", "start": f"{year}-01-01", "end": f"{year}-04-01"}
+        return {"id": "order_count", "name": f"orders_{year}", "filters": [during]}
+
+    month = {"id": "purchase_date", "grain": "month"}
+    raw = {"metrics": [in_first_quarter(2017), in_first_quarter(2018)], "dimensions": [month]}
+    assert {row[0] for row in run(raw, con)[1]} == {date(y, m, 1) for y in (2017, 2018) for m in (1, 2, 3)}
 
 
 def test_full_months_are_counted_from_the_first_day(con: duckdb.DuckDBPyConnection) -> None:

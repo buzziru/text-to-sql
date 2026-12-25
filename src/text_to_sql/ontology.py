@@ -375,6 +375,11 @@ class AmbiguousTerm(_Model):
     options: Annotated[list[TermOption], Field(min_length=2)]
 
 
+class DefinedTerm(_Model):
+    term: Text
+    description: Text
+
+
 class ReferenceDate(_Model):
     id: Id
     name: Text
@@ -432,6 +437,12 @@ class ConceptGraph:
         return [step.relationship for step in self.path(start, end) if step.fans_out]
 
 
+def label_of(item: Metric | Dimension) -> str:
+    """안내에서 지표나 차원을 부를 이름."""
+    texts = [alias for alias in item.aliases if isinstance(alias, str)]
+    return texts[0] if texts else next((alias.text for alias in item.aliases if not isinstance(alias, str)), item.name)
+
+
 @dataclass(frozen=True)
 class Ontology:
     concepts: dict[str, Concept]
@@ -442,6 +453,7 @@ class Ontology:
     constraints: dict[str, Constraint]
     domain_knowledges: dict[str, DomainKnowledge]
     ambiguous_terms: dict[str, AmbiguousTerm]
+    defined_terms: dict[str, DefinedTerm]
     reference_dates: dict[str, ReferenceDate]
     parameters: dict[str, Parameter]
     excluded_columns: dict[str, ExcludedColumns]
@@ -550,6 +562,7 @@ SECTIONS = {
     "constraints": _Section("constraints/*.yaml", Constraint, "constraints"),
     "domain_knowledges": _Section("domain_knowledges/*.yaml", DomainKnowledge),
     "ambiguous_terms": _Section("glossary.yaml", AmbiguousTerm, "ambiguous_terms", "term"),
+    "defined_terms": _Section("glossary.yaml", DefinedTerm, "defined_terms", "term"),
     "reference_dates": _Section("ontology.yaml", ReferenceDate, "reference_dates"),
     "parameters": _Section("ontology.yaml", Parameter, "parameters"),
     "excluded_columns": _Section("excluded_columns.yaml", ExcludedColumns, "excluded_columns"),
@@ -773,7 +786,16 @@ def _missing_in_terms(ontology: Ontology) -> Iterator[str]:
         for item in [*ontology.metrics.values(), *ontology.dimensions.values()]
         for alias in item.aliases
     ]
-    for name, count in Counter([*aliases, *ontology.ambiguous_terms]).items():
+    dimension_of = {
+        (item.source.concept, item.source.attribute): id_
+        for id_, item in ontology.dimensions.items() if isinstance(item.source, AttributeRef)
+    }
+    for concept in ontology.concepts.values():
+        for attribute in concept.attributes:
+            aliases.extend(attribute.aliases)
+            if attribute.aliases and (dimension := dimension_of.get((concept.id, attribute.id))):
+                yield f"{concept.id}.{attribute.id}의 별칭은 차원 {dimension}에 적는다"
+    for name, count in Counter([*aliases, *ontology.ambiguous_terms, *ontology.defined_terms]).items():
         if count > 1:
             yield f"별칭 {name}이 {count}곳에 있다"
 
