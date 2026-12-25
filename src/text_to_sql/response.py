@@ -86,11 +86,17 @@ def validate_response(response: Response, ontology: Ontology) -> Problems:
 
 
 def _term_problems(clarification: Clarification, ontology: Ontology) -> Iterator[str]:
+    named = {
+        alias if isinstance(alias, str) else alias.text
+        for item in [*ontology.metrics.values(), *ontology.dimensions.values()] for alias in item.aliases
+    }
+    for concept in ontology.concepts.values():
+        named.update(alias for attribute in concept.attributes for alias in attribute.aliases)
     for item in clarification.terms:
         listed = item.term in ontology.ambiguous_terms
         if item.source == "glossary" and not listed:
             yield f"되물을 말 목록에 {item.term}이 없다"
         if item.source == "new" and listed:
             yield f"{item.term}은 되물을 말 목록에 있으므로 목록의 질문을 쓴다"
-        if item.term in ontology.defined_terms:
-            yield f"{item.term}은 뜻을 정한 말이므로 되묻지 않는다"
+        if item.term in ontology.defined_terms or item.term in named:
+            yield f"{item.term}은 뜻이 하나로 정해진 말이므로 되묻지 않는다"

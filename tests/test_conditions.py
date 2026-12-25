@@ -3,7 +3,7 @@ from typing import Any, NamedTuple
 import pytest
 
 from text_to_sql.conditions import conditions_of
-from text_to_sql.ir import IR
+from text_to_sql.ir import IR, PeriodUnit
 from text_to_sql.ontology import load_ontology
 from text_to_sql.values import Scalar
 
@@ -37,6 +37,7 @@ class Shown(NamedTuple):
         {"kind": "time_range", "dimension": "purchase_date", "last": {"n": 6, "unit": "month"}},
         "구매 시점: 2018-03-01부터 2018-08-31까지 (최근 6개월)",
     ),
+    Shown(where({"id": "purchase_date", "grain": "month_of_year"}, "=", 11), "구매 시점(연도를 가리지 않은 월): 11"),
     Shown(where({"id": "customer_state"}, "in", ["SP", "RJ"]), "고객 주(State): SP, RJ"),
     Shown(where({"id": "customer_state"}, "!=", "SP"), "고객 주(State): SP 제외"),
     Shown(where({"id": "payment_installments"}, ">=", 6), "할부 횟수: 6 이상"),
@@ -55,9 +56,24 @@ class Shown(NamedTuple):
         {"kind": "metric", "per": ["order_customer", "product"], "metric": "order_item_count", "op": ">=", "value": 2},
         "주문 고객 레코드·상품마다 판매 수량: 2 이상",
     ),
+    Shown(
+        {
+            "kind": "metric", "per": "order", "metric": "order_total_amount", "op": ">", "value": 0.01,
+            "minus": {"metric": "payment_amount", "absolute": True},
+        },
+        "주문마다 절댓값(주문 금액 - 결제 금액): 0.01 초과",
+    ),
 ], ids=lambda case: case.text)
 def test_filter_is_put_into_words(case: Shown) -> None:
     assert shown({"filters": [case.condition]}) == [case.text]
+
+
+@pytest.mark.parametrize("unit", PeriodUnit)
+def test_recent_period_of_every_unit_is_shown(unit: PeriodUnit) -> None:
+    names = {"day": "일", "week": "주", "month": "개월", "quarter": "분기", "year": "년"}
+    recent = {"kind": "time_range", "dimension": "purchase_date", "last": {"n": 2, "unit": unit}}
+    [text] = shown({"filters": [recent]})
+    assert text.endswith(f"2018-08-31까지 (최근 2{names[unit]})")
 
 
 def test_negated_rule_says_so() -> None:
@@ -83,8 +99,37 @@ def test_condition_on_the_divisor_is_told_apart() -> None:
     divisor = {"type": "divide", "metric": "order_count", "filters": orders_from("RJ")}
     ratio = {**ORDERS, "name": "ratio", "filters": orders_from("SP"), "calc": [divisor]}
     assert shown({"metrics": [ratio]}) == [
-        "ratio에만: 고객 주(State): SP", "ratio 계산에 쓴 주문 수에만: 고객 주(State): RJ",
+        "ratio에만: 고객 주(State): SP", "ratio 계산에서 나눈 주문 수에만: 고객 주(State): RJ",
     ]
+
+
+def test_subtracted_and_divided_metrics_are_told_apart() -> None:
+    def orders_from(state: str) -> list[Item]:
+        return [where({"id": "customer_state"}, "=", state)]
+
+    gap = {**ORDERS, "name": "gap", "filters": orders_from("SP"), "calc": [
+        {"type": "divide", "metric": "order_count", "filters": orders_from("RJ")},
+        {"type": "minus", "metric": "order_count", "filters": orders_from("MG")},
+    ]}
+    assert shown({"metrics": [gap]}) == [
+        "gap에만: 고객 주(State): SP",
+        "gap 계산에서 나눈 주문 수에만: 고객 주(State): RJ",
+        "gap 계산에서 뺀 주문 수에만: 고객 주(State): MG",
+    ]
+
+
+def test_narrowed_column_is_not_called_by_its_metric() -> None:
+    narrowed = {**ORDERS, "filters": [where({"id": "customer_state"}, "=", "SP")]}
+    texts = shown({
+        "metrics": [narrowed], "dimensions": [MONTH],
+        "order_by": [{"by": "order_count", "direction": "desc"}], "limit": {"n": 3},
+    })
+    assert texts[-1] == "결과 행: order_count 내림차순 3개"
+
+
+def test_equal_groups_are_not_read_as_one_grade() -> None:
+    grade = {"per": "customer", "metric": "product_amount", "ntile": 10, "name": "grade"}
+    assert shown({"dimensions": [grade]}) == ["grade: 고객별 상품 매출에 따라 나눈 1~10등급(1등급이 가장 큼)"]
 
 
 def test_group_of_entities_is_explained() -> None:

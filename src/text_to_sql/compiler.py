@@ -189,6 +189,7 @@ class _Table:
         self._is_total = is_total
         self.without_values: list[WithoutValue] = []
         self._parts: list[_Part] = []
+        self._rows_from: list[tuple[list[Dimension], list[Filter]]] = []
         self._counts: list[tuple[MetricUse, Change | None]] = []
         self._empty_names = self._names_of_empty_values()
 
@@ -222,6 +223,8 @@ class _Table:
             exp.select(), [ref.ref for ref in dimensions],
             adds_rows=len(dimensions) == len(self.dimensions) and not moved, moved_back=moved,
         )
+        if part.adds_rows and before is None:
+            self._rows_from.append((dimensions, filters))
         use = MetricUse(VALUE, metric, measure.params, measure.orders, dimensions, filters)
         is_moved = before is not None and filters != [*self._ir.filters, *measure.filters]
         self._counts.append((use, before.change if before is not None and is_moved else None))
@@ -292,17 +295,24 @@ class _Table:
         return ref
 
     def _with_empty_periods(self, query: exp.Select, ref: DimensionRef) -> exp.Select:
-        """결과의 첫 기간과 마지막 기간 사이에 집계할 행이 없는 기간도 결과 행으로 넣는다."""
-        assert ref.id is not None and ref.grain is not None
+        """결과의 첫 기간과 마지막 기간 사이에 집계할 행이 없는 기간도 결과 행으로 넣는다.
+
+        행을 내는 집계 가운데 하나라도 조건이 받는 기간이면 넣는다.
+        """
         [keys] = [cte for cte in query.ctes if cte.alias == _KEYS]
         shown = exp.select(_output(ref.ref)).from_(_SHOWN)
         key = _output(ref.ref)
         bounds = exp.select(exp.Min(this=key).as_("first"), exp.Max(this=key).as_("last")).from_(_SHOWN)
-        days, day = days_between(bounds, self._ir.filters, ref.id, self._ontology)
-        periods = days.select(_shown_time(day, ref.grain).as_(ref.ref, quoted=True))
+        periods: list[exp.Select] = []
+        for [split], filters in self._rows_from:
+            assert isinstance(split, DimensionRef) and split.id is not None and split.grain is not None
+            days, day = days_between(bounds, filters, split.id, self._ontology)
+            query_of_days = days.select(_shown_time(day, split.grain).as_(ref.ref, quoted=True))
+            if query_of_days not in periods:
+                periods.append(query_of_days)
         shown_keys = exp.CTE(this=keys.this, alias=exp.TableAlias(this=exp.to_identifier(_SHOWN)))
         keys.replace(shown_keys)
-        return query.with_(_KEYS, as_=exp.union(shown, periods, distinct=True))
+        return query.with_(_KEYS, as_=exp.union(shown, *periods, distinct=True))
 
     def _names_of_empty_values(self) -> dict[str, list[str]]:
         """차원마다 빈 값을 부르는 이름. 그 차원을 다른 차원으로 바꾸지 않은 집계의 조인에서 구한다."""

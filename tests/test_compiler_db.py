@@ -307,6 +307,16 @@ def test_empty_periods_meet_the_filters_on_their_dimension(con: duckdb.DuckDBPyC
     assert (days[0], days[-1]) == (date(2016, 10, 3), date(2017, 1, 30))
 
 
+def test_empty_periods_meet_the_filters_of_some_column(con: duckdb.DuckDBPyConnection) -> None:
+    def in_first_quarter(year: int) -> dict[str, Any]:
+        during = {"kind": "time_range", "dimension": "purchase_date", "start": f"{year}-01-01", "end": f"{year}-04-01"}
+        return {"id": "order_count", "name": f"orders_{year}", "filters": [during]}
+
+    month = {"id": "purchase_date", "grain": "month"}
+    raw = {"metrics": [in_first_quarter(2017), in_first_quarter(2018)], "dimensions": [month]}
+    assert {row[0] for row in run(raw, con)[1]} == {date(y, m, 1) for y in (2017, 2018) for m in (1, 2, 3)}
+
+
 def test_full_months_are_counted_from_the_first_day(con: duckdb.DuckDBPyConnection) -> None:
     def sold(unit: str) -> set[tuple[Any, ...]]:
         since = {"elapsed": {"start": "seller_first_sale_date", "end": "purchase_date", "unit": unit}}

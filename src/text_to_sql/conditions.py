@@ -16,18 +16,27 @@ from text_to_sql.ir import (
     MetricFilter,
     MetricRef,
     MetricUse,
+    Minus,
     Per,
     PeriodUnit,
     ResultMetric,
     SegmentFilter,
     TimeRangeFilter,
+    operands_of,
 )
 from text_to_sql.ontology import CategoryDimension, Ontology, TimeDimension, label_of
 from text_to_sql.periods import time_bounds
 from text_to_sql.values import Grain, Op
 
 _COMPARED = {Op.GT: "초과", Op.GTE: "이상", Op.LT: "미만", Op.LTE: "이하"}
-_UNITS = {PeriodUnit.DAY: "일", PeriodUnit.WEEK: "주", PeriodUnit.MONTH: "개월", PeriodUnit.YEAR: "년"}
+_UNITS = {
+    PeriodUnit.DAY: "일", PeriodUnit.WEEK: "주", PeriodUnit.MONTH: "개월",
+    PeriodUnit.QUARTER: "분기", PeriodUnit.YEAR: "년",
+}
+_GRAINS = {
+    Grain.DAY: "일", Grain.WEEK: "주", Grain.MONTH: "월", Grain.QUARTER: "분기", Grain.YEAR: "연도",
+    Grain.DAY_OF_WEEK: "요일", Grain.MONTH_OF_YEAR: "연도를 가리지 않은 월", Grain.HOUR: "시간대",
+}
 _ELAPSED = {"day": "일수", "week": "주 수", "month": "달 수(달력의 달로 셈)", "full_month": "달 수(꽉 찬 달로 셈)"}
 
 
@@ -43,11 +52,14 @@ def conditions_of(ir: IR, ontology: Ontology) -> list[str]:
 
 def _column_conditions(ir: IR, ontology: Ontology) -> Iterator[str]:
     for metric in ir.metrics:
-        for i, use in enumerate(ir.column_uses(metric)):
+        roles = [None, *("뺀" if isinstance(operand, Minus) else "나눈" for operand in operands_of(metric))]
+        found: list[str] = []
+        for role, use in zip(roles, ir.column_uses(metric), strict=True):
             own = [_filter(item, ontology) for item in use.filters if item not in ir.filters]
             if parts := [*own, *_params(use.params)]:
-                column = metric.ref if i == 0 else f"{metric.ref} 계산에 쓴 {_measured(use, ontology)}"
-                yield f"{column}에만: {', '.join(parts)}"
+                column = metric.ref if role is None else f"{metric.ref} 계산에서 {role} {_measured(use, ontology)}"
+                found.append(f"{column}에만: {', '.join(parts)}")
+        yield from dict.fromkeys(found)
 
 
 def _entity_group(ref: EntityDimension, ontology: Ontology) -> str:
@@ -56,7 +68,7 @@ def _entity_group(ref: EntityDimension, ontology: Ontology) -> str:
     if ref.top_percent is not None:
         group = f"{entity} 중 {metric} 상위 {ref.top_percent:g}%"
     elif ref.ntile is not None:
-        group += f" {ref.ntile}등급(1이 가장 큼)"
+        group += f"에 따라 나눈 1~{ref.ntile}등급(1등급이 가장 큼)"
     inside = [*(_filter(item, ontology) for item in ref.filters), *_params(ref.params), *_orders(ref.orders)]
     return f"{ref.name}: {group}{_in_brackets(inside)}"
 
@@ -102,6 +114,7 @@ def _metric_filter(item: MetricFilter, ontology: Ontology) -> str:
     inside = [*(_filter(nested, ontology) for nested in item.filters), *_params(item.params), *_orders(item.orders)]
     if item.minus is not None:
         value = f"{value} - {label_of(ontology.metrics[item.minus.metric])}"
+        value = f"절댓값({value})" if item.minus.absolute else value
         inside += [f"뺀 값에만 {part}" for part in _params(item.minus.params)]
     compared = _compared(item.op, item.value, None, ontology)
     return f"{_entity(item.per, ontology)}마다 {value}: {compared}{_in_brackets(inside)}"
@@ -112,9 +125,8 @@ def _measured(use: MetricUse, ontology: Ontology) -> str:
 
 
 def _plain_metric(metric: ResultMetric) -> str | None:
-    """이름을 붙이지도 계산하지도 않아 지표의 이름으로 부를 수 있는 열이면 그 지표."""
-    is_plain = isinstance(metric, MetricRef) and metric.ref == metric.id and not (metric.calc or metric.each)
-    return metric.ref if is_plain else None
+    """지표를 그대로 낸 열이면 그 지표. 계산하거나 좁힌 열은 지표의 이름으로 부르면 다른 값으로 읽힌다."""
+    return metric.ref if metric == MetricRef(id=metric.ref) else None
 
 
 def _entity(per: Per, ontology: Ontology) -> str:
@@ -129,7 +141,7 @@ def _dimension(ref: DimensionRef, ontology: Ontology) -> str:
     item = ontology.dimensions[ref.id]
     if isinstance(item, TimeDimension) and ref.grain is not None:
         named = [alias.text for alias in item.aliases if not isinstance(alias, str) and alias.grain is ref.grain]
-        return named[0] if named else f"{label_of(item)}({ref.grain})"
+        return named[0] if named else f"{label_of(item)}({_GRAINS[ref.grain]})"
     return label_of(item)
 
 

@@ -57,7 +57,9 @@ def test_malformed_response_is_rejected(case: Mismatch) -> None:
     Mismatch(clarify({"source": "glossary", "term": "많이 사는"}), "목록에 많이 사는이 없다"),
     Mismatch(clarify(new("매출", "상품 매출", "주문 금액")), "목록의 질문을 쓴다"),
     Mismatch(clarify(new("배송비 부담", "합계", "상품당 평균")), "되묻지 않는다"),
-], ids=["not_listed", "listed", "defined"])
+    Mismatch(clarify(new("상품 매출", "배송비 제외", "배송비 포함")), "되묻지 않는다"),
+    Mismatch(clarify(new("상품 폭", "가로", "세로")), "되묻지 않는다"),
+], ids=["not_listed", "listed", "defined", "metric_alias", "attribute_alias"])
 def test_clarification_must_match_the_glossary(case: Mismatch) -> None:
     [problem] = validate_response(RESPONSE.validate_python(case.response), ONTOLOGY).rejected
     assert case.message in problem
