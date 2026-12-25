@@ -64,8 +64,8 @@ def grade(
             return Grade(False)
 
 
-def confidence(right: int, total: int) -> tuple[float, float]:
-    """맞힌 비율의 95% 신뢰구간(Wilson)."""
+def confidence(right: float, total: int) -> tuple[float, float]:
+    """맞힌 비율의 95% 신뢰구간(Wilson). 여러 번 쟀으면 `right`는 한 번에 맞힌 수의 평균이다."""
     z = 1.96
     rate, spread = right / total, z * z / total
     middle = (rate + spread / 2) / (1 + spread)

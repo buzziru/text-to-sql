@@ -1,6 +1,7 @@
 """평가셋의 문항을 LLM에 묻고 채점한다.
 
-IR 방식과, LLM이 SQL을 직접 쓰는 기준선을 같은 문항으로 돌린다. 결과는 `eval/runs/`에 문항마다 한 줄로 쓰고 요약을
+IR 방식을 `--rounds`번 돌린다. `--baseline`에 앞서 쓴 결과 파일을 주면 거기 적힌 기준선과 견주고, 주지 않으면 LLM이
+SQL을 직접 쓰는 기준선도 같은 횟수로 돌린다. 결과는 `eval/runs/`에 문항마다 한 줄로 쓰고 요약을
 출력한다. `--ids`로 고른 문항만 돌리면 출력만 한다. 키는 `scripts/ask.py`와 같다.
 """
 
@@ -31,7 +32,9 @@ AT_ONCE = 16
 type Record = dict[str, object]
 
 
-def main(name: str, model: str, effort: Effort, ids: list[str], every_sentence: bool) -> None:
+def main(
+    name: str, model: str, effort: Effort, ids: list[str], every_sentence: bool, rounds: int, baseline: Path | None
+) -> None:
     commit = None if ids else committed()
     questions = [question for question in load_questions(EVAL / f"{name}.jsonl") if not ids or question.id in ids]
     ontology = load_ontology()
@@ -42,7 +45,7 @@ def main(name: str, model: str, effort: Effort, ids: list[str], every_sentence: 
         "sql": sql_prompt(ontology, values, table_definitions(con)),
     }
 
-    def answer(method: str, question: Question, sentence: str) -> Record:
+    def answer(method: str, round_: int, question: Question, sentence: str) -> Record:
         llm, cursor = connect(model, effort), con.cursor()
         started = time.monotonic()
         try:
@@ -61,6 +64,7 @@ def main(name: str, model: str, effort: Effort, ids: list[str], every_sentence: 
         return {
             "id": question.id,
             "method": method,
+            "round": round_,
             "sentence": sentence,
             "difficulty": question.difficulty,
             "forms": sorted(set().union(*(ir_forms(ir) for ir in question.ir))),
@@ -77,8 +81,9 @@ def main(name: str, model: str, effort: Effort, ids: list[str], every_sentence: 
         }
 
     jobs = [
-        (method, question, sentence)
-        for method in METHODS
+        (method, round_, question, sentence)
+        for method in (["ir"] if baseline else METHODS)
+        for round_ in range(1, rounds + 1)
         for question in questions
         for sentence in (question.sentences if every_sentence else question.sentences[:1])
     ]
@@ -89,6 +94,10 @@ def main(name: str, model: str, effort: Effort, ids: list[str], every_sentence: 
         lines = [json.dumps({"model": model, "commit": commit, **record}, ensure_ascii=False) for record in records]
         path.write_text("\n".join(lines) + "\n", encoding="utf-8")
         print(path)
+    if baseline:
+        kept = [json.loads(line) for line in baseline.read_text(encoding="utf-8").splitlines()]
+        asked = {(record["id"], record["sentence"]) for record in records}
+        records += [row for row in kept if row["method"] == "sql" and (row["id"], row["sentence"]) in asked]
     print(summary(records))
 
 
@@ -106,22 +115,35 @@ def committed() -> str:
 
 def summary(records: list[Record]) -> str:
     lines = []
-    by_method = {method: [record for record in records if record["method"] == method] for method in METHODS}
-    for method, rows in by_method.items():
-        low, high = confidence(count(rows, "right"), len(rows))
+    shares: dict[str, dict[tuple[str, str], float]] = {}
+    for method, title in METHODS.items():
+        rows = [record for record in records if record["method"] == method]
+        by_round: dict[object, list[Record]] = defaultdict(list)
+        by_question: dict[tuple[str, str], list[Record]] = defaultdict(list)
+        for row in rows:
+            by_round[row.get("round", 1)].append(row)
+            by_question[str(row["id"]), str(row["sentence"])].append(row)
+        shares[method] = {key: count(group, "right") / len(group) for key, group in by_question.items()}
+        asked = len(by_question)
+        mean = sum(shares[method].values())
+        low, high = confidence(mean, asked)
+        cost = sum(float(str(row["cost"])) for row in rows)
         lines += [
-            f"{METHODS[method]}: {count(rows, 'right')}/{len(rows)} (95% 신뢰구간 {low:.0%}~{high:.0%}), "
-            f"첫 응답 {count(rows, 'right_at_first')}, ${sum(float(str(row['cost'])) for row in rows):.3f}, "
+            f"{title}: {', '.join(str(count(group, 'right')) for group in by_round.values())} / {asked}, "
+            f"평균 {mean:.1f} (95% 신뢰구간 {low:.0%}~{high:.0%}), 첫 응답 평균 "
+            f"{count(rows, 'right_at_first') / len(by_round):.1f}, ${cost:.3f}, "
             f"가운데 시간 {sorted(float(str(row['seconds'])) for row in rows)[len(rows) // 2]}초",
             *(f"  {label}: {score}" for label, score in split(rows).items()),
-            f"  틀린 문항: {', '.join(str(row['id']) for row in rows if not row['right'])}",
+            f"  늘 틀림: {', '.join(id_ for (id_, _), share in shares[method].items() if share == 0)}",
+            f"  맞았다 틀렸다 함: {', '.join(id_ for (id_, _), share in shares[method].items() if 0 < share < 1)}",
         ]
-    ir = by_method["ir"]
-    lines.append(f"IR 일치: {count(ir, 'ir_right')}/{sum(row['expected'] == 'normal' for row in ir)}")
-    pairs = [(bool(a["right"]), bool(b["right"])) for a, b in zip(ir, by_method["sql"], strict=True)]
+        if method == "ir":
+            answerable = sum(row["expected"] == "normal" for row in rows)
+            lines.append(f"  IR 일치: {count(rows, 'ir_right')}/{answerable}")
+    pairs = [(shares["ir"][key], shares["sql"][key]) for key in shares["ir"]]
     lines.append(
-        f"짝 비교: 둘 다 {pairs.count((True, True))}, IR 방식만 {pairs.count((True, False))}, "
-        f"기준선만 {pairs.count((False, True))}, 둘 다 틀림 {pairs.count((False, False))}"
+        f"문항마다 견주면: IR 방식이 더 맞힘 {sum(a > b for a, b in pairs)}, 기준선이 더 맞힘 "
+        f"{sum(a < b for a, b in pairs)}, 같음 {sum(a == b for a, b in pairs)}"
     )
     return "\n".join(lines)
 
@@ -145,5 +167,7 @@ if __name__ == "__main__":
     parser.add_argument("--effort", choices=("low", "medium", "high"), default="medium")
     parser.add_argument("--ids", nargs="*", default=[])
     parser.add_argument("--every-sentence", action="store_true")
+    parser.add_argument("--rounds", type=int, default=3)
+    parser.add_argument("--baseline", type=Path)
     args = parser.parse_args()
-    main(args.name, args.model, args.effort, args.ids, args.every_sentence)
+    main(args.name, args.model, args.effort, args.ids, args.every_sentence, args.rounds, args.baseline)
