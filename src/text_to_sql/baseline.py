@@ -34,12 +34,12 @@ def table_definitions(con: duckdb.DuckDBPyConnection) -> list[str]:
     return [sql for (sql,) in rows]
 
 
-def sql_check(con: duckdb.DuckDBPyConnection, ontology: Ontology) -> Callable[[SqlResponse], list[str]]:
-    """SQL은 한 번 실행해 보고, 되묻기와 거절은 IR 방식과 같은 검증을 한다."""
+def sql_check(con: duckdb.DuckDBPyConnection, ontology: Ontology | None = None) -> Callable[[SqlResponse], list[str]]:
+    """SQL은 한 번 실행해 본다. `ontology`를 주면 되묻기도 검증한다. 검증 오류는 온톨로지의 내용을 알려 준다."""
 
     def check(response: SqlResponse) -> list[str]:
         if not isinstance(response, SqlAnswer):
-            return response_problems(response, ontology)
+            return response_problems(response, ontology) if ontology else []
         try:
             run_select(con, response.sql)
         except (duckdb.Error, ValueError) as error:

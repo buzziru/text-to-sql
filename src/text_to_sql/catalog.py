@@ -48,26 +48,37 @@ _SQL_INSTRUCTIONS = """\
 - `answer`: 질문의 뜻이 하나로 정해지고 아래 테이블로 구할 수 있을 때.
 """
 
+_SCHEMA_UNCLEAR = """\
+- `clarify`: 뜻이 갈려 짐작해야 하는 말이 있을 때. 그 말을 `source: new`로 적고 질문과 선택지를 적는다. 질문의
+  나머지 부분이 뜻을 정해 주면 되묻지 않는다.
+"""
+
 _SQL_RULES = """\
 - `reject`: 묻는 것이 데이터에 없을 때.
 
 지킬 것:
 
 - `SELECT` 문 하나만 쓴다. 아래 테이블만 읽는다.
-- 지표, 차원, 업무 규칙은 아래 정의를 따른다. 지표의 `default_filters`는 질문이 다른 범위를 말하지 않으면 건다.
 - 질문에 없는 조건이나 행 수를 더하지 않는다. 질문에 있는 조건은 빠뜨리지 않는다.
 - JSON 말고 다른 글은 쓰지 않는다.
 
 결과 표의 꼴:
 
-- 열은 묶는 기준, 지표 순서로 둔다. 차원에 `group_with`가 있으면 그 차원도 묶는 기준에 넣는다. 순위를 물으면
-  순위를 정한 값도 낸다. 값이 같으면 묶는 기준의 오름차순으로 가린다.
+- 열은 묶는 기준, 지표 순서로 둔다. 순위를 물으면 순위를 정한 값도 낸다. 값이 같으면 묶는 기준의 오름차순으로 가린다.
 - 기간으로 묶으면 그 기간이 시작하는 날짜를 낸다. 시간대는 0부터 23까지의 수다. 첫 기간과 마지막 기간 사이에 행이
   없는 기간이 있으면 개수와 합을 0으로 낸다.
 - 비율은 0부터 1까지의 수로 낸다. 값을 반올림하지 않는다.
-- 참거짓은 `true`와 `false`로, 구간은 `2 미만`, `2 이상 4 미만`, `4 이상`처럼 적는다. 비어 있는 차원값은 차원의
-  `null_labels`에 있는 이름으로 적는다.
+- 참거짓은 `true`와 `false`로, 구간은 `2 미만`, `2 이상 4 미만`, `4 이상`처럼 적는다.
 - 합계 행은 질문이 합계나 전체를 함께 달라고 할 때만 낸다. 맨 끝에 두고 묶는 기준을 NULL로 둔다.
+"""
+
+_DEFINED_RULES = """\
+
+아래 정의를 쓰는 방법:
+
+- 지표, 차원, 업무 규칙은 정의를 따른다. 지표의 `default_filters`는 질문이 다른 범위를 말하지 않으면 건다.
+- 차원에 `group_with`가 있으면 그 차원도 묶는 기준에 넣는다. 비어 있는 차원값은 차원의 `null_labels`에 있는 이름으로
+  적는다.
 - 이동평균은 앞선 기간이 다 차지 않으면 비운다.
 """
 
@@ -129,15 +140,24 @@ def system_prompt(ontology: Ontology, values: Values) -> str:
     return _join([_INSTRUCTIONS + _UNCLEAR + _RULES], _definitions(ontology, values))
 
 
+def schema_prompt(tables: Sequence[str]) -> str:
+    """기준선에 주는 글. 테이블 구조와 결과 표의 꼴만 있고 온톨로지에서 온 것은 없다."""
+    return _join([_SQL_INSTRUCTIONS + _SCHEMA_UNCLEAR + _SQL_RULES, _tables(tables)], {})
+
+
 def sql_prompt(ontology: Ontology, values: Values, tables: Sequence[str]) -> str:
-    """LLM이 SQL을 직접 쓰는 기준선에 주는 글. `system_prompt`와 같은 정의에 원천 컬럼과 테이블 구조를 더한다."""
+    """테이블 구조에 `system_prompt`와 같은 정의를 원천 컬럼까지 더한 글. 정의가 주는 효과를 볼 때 쓴다."""
     sections = _definitions(ontology, values) | {
         "지표": [_plain(item) for item in ontology.metrics.values()],
         "차원": [_with_blanks(id_, _plain(item, "null_label"), ontology) for id_, item in ontology.dimensions.items()],
         "업무 규칙": [_plain(item) for item in ontology.rules.values()],
         "개체": [_plain(item) for item in ontology.concepts.values()],
     }
-    return _join([_SQL_INSTRUCTIONS + _UNCLEAR + _SQL_RULES, "## 테이블\n\n" + "\n".join(tables)], sections)
+    return _join([_SQL_INSTRUCTIONS + _UNCLEAR + _SQL_RULES + _DEFINED_RULES, _tables(tables)], sections)
+
+
+def _tables(tables: Sequence[str]) -> str:
+    return "## 테이블\n\n" + "\n".join(tables)
 
 
 def _definitions(ontology: Ontology, values: Values) -> dict[str, object]:

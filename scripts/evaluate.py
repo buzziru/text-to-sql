@@ -1,7 +1,7 @@
 """평가셋의 문항을 LLM에 묻고 채점한다.
 
-IR 방식을 `--rounds`번 돌린다. `--baseline`에 앞서 쓴 결과 파일을 주면 거기 적힌 기준선과 견주고, 주지 않으면 LLM이
-SQL을 직접 쓰는 기준선도 같은 횟수로 돌린다. 결과는 `eval/runs/`에 문항마다 한 줄로 쓰고 요약을
+`--methods`에 적은 방식을 `--rounds`번 돌린다. `--baseline`에 앞서 쓴 결과 파일을 주면 거기 적힌 다른 방식과
+견준다. 결과는 `eval/runs/`에 문항마다 한 줄로 쓰고 요약을
 출력한다. `--ids`로 고른 문항만 돌리면 출력만 한다. 키는 `scripts/ask.py`와 같다.
 """
 
@@ -18,7 +18,7 @@ import duckdb
 
 from text_to_sql.ask import Reply, ask, ask_checked
 from text_to_sql.baseline import SQL_RESPONSE, run_select, sql_check, table_definitions
-from text_to_sql.catalog import dimension_values, sql_prompt, system_prompt
+from text_to_sql.catalog import dimension_values, schema_prompt, sql_prompt, system_prompt
 from text_to_sql.config import DB_PATH
 from text_to_sql.evaluate import Question, confidence, grade, load_questions
 from text_to_sql.ir_forms import ir_forms
@@ -26,14 +26,15 @@ from text_to_sql.llm import PRICES, Effort, StoppedEarly, connect
 from text_to_sql.ontology import load_ontology
 
 EVAL = Path(__file__).resolve().parent.parent / "eval"
-METHODS = {"ir": "IR 방식", "sql": "기준선"}
+METHODS = {"ir": "IR 방식", "schema": "기준선(스키마만)", "sql": "정의까지 준 SQL"}
 AT_ONCE = 16
 
 type Record = dict[str, object]
 
 
 def main(
-    name: str, model: str, effort: Effort, ids: list[str], every_sentence: bool, rounds: int, baseline: Path | None
+    name: str, model: str, effort: Effort, ids: list[str], every_sentence: bool, rounds: int,
+    methods: list[str], baseline: Path | None,
 ) -> None:
     commit = None if ids else committed()
     questions = [question for question in load_questions(EVAL / f"{name}.jsonl") if not ids or question.id in ids]
@@ -42,6 +43,7 @@ def main(
     values = dimension_values(con, ontology)
     prompts = {
         "ir": system_prompt(ontology, values),
+        "schema": schema_prompt(table_definitions(con)),
         "sql": sql_prompt(ontology, values, table_definitions(con)),
     }
 
@@ -52,7 +54,8 @@ def main(
             if method == "ir":
                 reply = ask(sentence, prompts[method], llm, ontology)
             else:
-                reply = ask_checked(sentence, prompts[method], llm, SQL_RESPONSE, sql_check(cursor, ontology))
+                check = sql_check(cursor, ontology if method == "sql" else None)
+                reply = ask_checked(sentence, prompts[method], llm, SQL_RESPONSE, check)
         except StoppedEarly as error:
             reply = Reply([])
             stopped = str(error)
@@ -82,7 +85,7 @@ def main(
 
     jobs = [
         (method, round_, question, sentence)
-        for method in (["ir"] if baseline else METHODS)
+        for method in methods
         for round_ in range(1, rounds + 1)
         for question in questions
         for sentence in (question.sentences if every_sentence else question.sentences[:1])
@@ -97,7 +100,7 @@ def main(
     if baseline:
         kept = [json.loads(line) for line in baseline.read_text(encoding="utf-8").splitlines()]
         asked = {(record["id"], record["sentence"]) for record in records}
-        records += [row for row in kept if row["method"] == "sql" and (row["id"], row["sentence"]) in asked]
+        records += [row for row in kept if row["method"] not in methods and (row["id"], row["sentence"]) in asked]
     print(summary(records))
 
 
@@ -118,6 +121,8 @@ def summary(records: list[Record]) -> str:
     shares: dict[str, dict[tuple[str, str], float]] = {}
     for method, title in METHODS.items():
         rows = [record for record in records if record["method"] == method]
+        if not rows:
+            continue
         by_round: dict[object, list[Record]] = defaultdict(list)
         by_question: dict[tuple[str, str], list[Record]] = defaultdict(list)
         for row in rows:
@@ -140,11 +145,12 @@ def summary(records: list[Record]) -> str:
         if method == "ir":
             answerable = sum(row["expected"] == "normal" for row in rows)
             lines.append(f"  IR 일치: {count(rows, 'ir_right')}/{answerable}")
-    pairs = [(shares["ir"][key], shares["sql"][key]) for key in shares["ir"]]
-    lines.append(
-        f"문항마다 견주면: IR 방식이 더 맞힘 {sum(a > b for a, b in pairs)}, 기준선이 더 맞힘 "
-        f"{sum(a < b for a, b in pairs)}, 같음 {sum(a == b for a, b in pairs)}"
-    )
+    for method in [method for method in shares if method != "ir" and "ir" in shares]:
+        pairs = [(shares["ir"][key], shares[method][key]) for key in shares["ir"]]
+        lines.append(
+            f"IR 방식과 {METHODS[method]}을 문항마다 견주면: IR 방식이 더 맞힘 {sum(a > b for a, b in pairs)}, "
+            f"덜 맞힘 {sum(a < b for a, b in pairs)}, 같음 {sum(a == b for a, b in pairs)}"
+        )
     return "\n".join(lines)
 
 
@@ -168,6 +174,7 @@ if __name__ == "__main__":
     parser.add_argument("--ids", nargs="*", default=[])
     parser.add_argument("--every-sentence", action="store_true")
     parser.add_argument("--rounds", type=int, default=3)
+    parser.add_argument("--methods", nargs="+", choices=METHODS, default=["ir"])
     parser.add_argument("--baseline", type=Path)
     args = parser.parse_args()
-    main(args.name, args.model, args.effort, args.ids, args.every_sentence, args.rounds, args.baseline)
+    main(args.name, args.model, args.effort, args.ids, args.every_sentence, args.rounds, args.methods, args.baseline)

@@ -6,7 +6,7 @@ from eval_set import EVAL
 from rule_sql import LOADED as ONTOLOGY
 
 from text_to_sql.baseline import SqlAnswer, run_select, sql_check, table_definitions
-from text_to_sql.catalog import sql_prompt
+from text_to_sql.catalog import schema_prompt, sql_prompt
 from text_to_sql.config import DB_PATH
 from text_to_sql.evaluate import Grade, Question, confidence, grade, load_questions
 from text_to_sql.response import Answer, Clarification, Rejection
@@ -83,6 +83,15 @@ def test_baseline_sees_tables_and_the_same_definitions(con: duckdb.DuckDBPyConne
     assert "CREATE TABLE gold.fact_orders" in prompt
     ids = (*ONTOLOGY.metrics, *ONTOLOGY.dimensions, *ONTOLOGY.rules)
     assert [id_ for id_ in ids if f"id: {id_}\n" not in prompt] == []
+
+
+def test_schema_baseline_gets_nothing_from_the_ontology(con: duckdb.DuckDBPyConnection) -> None:
+    prompt = schema_prompt(table_definitions(con))
+    assert "CREATE TABLE gold.fact_orders" in prompt
+    fields = ["null_labels", "group_with", "default_filters", "delivered'"]
+    terms = [*ONTOLOGY.ambiguous_terms, *ONTOLOGY.defined_terms, *fields]
+    assert [term for term in terms if term in prompt] == []
+    assert sql_check(con)(clarification("없는 말")) == []
 
 
 def test_confidence_interval() -> None:
