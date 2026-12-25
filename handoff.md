@@ -24,7 +24,8 @@
 5. 다음은 4단계다. `docs/plan.md`의 4단계와 "4단계에서 할 일"을 보고, 시작할 때 범위를 사용자와 정한다. 먼저 Console 크레딧의 잔액과 만료일을 사용자에게 확인한다.
    - 순서는 `docs/plan.md`에 적었다(작업 브랜치에 커밋, 1번 PR에 함께 넣는다). 모델은 개발용 문항으로 Haiku 5.5와 Sonnet 5.6을 비교해 고른다(사용자 결정).
    - 1번(LLM 연결)의 코드는 작업 브랜치에 있다(`catalog.py`, `llm.py`, `ask.py`, `scripts/ask.py`). 실제 API로는 한 번도 부르지 않았다. 평가, 검토, PR도 남았다.
-   - Claude API 키는 클라우드 환경의 Network secrets에 저장할 수 없다. 환경 변수로 두거나 사용자의 컴퓨터에서 돌려야 하고, 사용자가 정한다.
+   - Claude API 키는 사용자의 Doppler에 있어 LLM 호출은 사용자의 컴퓨터에서 한다. `doppler run --project text-to-sql --config dev -- uv run python scripts/ask.py "<질문>"`으로 부른다. 키 값은 출력하지 않는다.
+   - 이어서 할 일: 질문 하나의 비용을 재고, 평가와 검토를 거쳐 1번 PR을 연다. 그 전에 브랜치의 의존성과 DB를 맞춘다(`uv sync`, `uv run python -m text_to_sql.build`).
 
 ## 다음 작업 PR에 함께 넣을 것
 
