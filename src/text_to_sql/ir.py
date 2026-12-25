@@ -755,12 +755,13 @@ class ValueAggregate(Measure, _EntityValue):
     """개체마다 하나인 차원값을 집계한 결과의 지표 열.
 
     승인부터 인계까지 걸린 일수의 평균은 per order, of는 approved_date부터 carrier_date까지의 `elapsed`다.
-    `count_distinct`는 서로 다른 값의 가짓수다. 주문한 고객이 사는 도시의 수는 of customer_city, per order다. 고객,
-    상품처럼 개체를 세는 것은 온톨로지의 개수 지표를 쓴다. `of`에는 `bins`와 `grain` 없이, `count_distinct`면 범주
-    차원을, 나머지는 수치 차원이나 `elapsed`를 적는다. `per`는 값을 한 번씩 셀 개체이고, 그 개체
-    하나에 값이 하나로 정해져야 한다. 같은 값도 `per`에 따라 평균이 다르다. 고객의 마지막 구매 후 경과일은 per
-    customer면 고객 평균이고 per order면 주문이 많은 고객을 그만큼 더 센 평균이다. `orders`는 `per` 하나가
-    주문 하나에 속할 때(상품 항목, 결제, 리뷰 등)만 `all`로 둔다.
+    `count_distinct`는 서로 다른 값의 가짓수다. 주문한 고객이 사는 도시의 수는 of customer_city, per
+    order다. 늘 함께 나누는 차원(`group_with`)까지 한 값으로 보아, 이름이 같아도 주가 다른 도시는 따로 센다. 고객,
+    상품처럼 개체를 세는 것은 온톨로지의 개수 지표를 쓴다. `of`에는 `bins`와 `grain` 없이, `count_distinct`면
+    범주 차원을, 나머지는 수치 차원이나 `elapsed`를 적는다. `per`는 값을 한 번씩 셀 개체이고, 그 개체 하나에 값이 하나로
+    정해져야 한다. 같은 값도 `per`에 따라 평균이 다르다. 고객의 마지막 구매 후 경과일은 per customer면 고객 평균이고 per
+    order면 주문이 많은 고객을 그만큼 더 센 평균이다. `orders`는 `per` 하나가 주문 하나에 속할 때(상품 항목, 결제, 리뷰
+    등)만 `all`로 둔다.
 
     값이 없는 개체는 빼고 센다. 두 시점의 순서가 뒤바뀐 기간은 음수로 두고 함께 집계한다. 같은 뜻의 지표가
     있으면 그 지표를 쓰고, 개체마다 지표를 집계한 값으로 나누거나 거르려면 `EntityDimension`이나 `MetricFilter`를 쓴다.
@@ -779,6 +780,11 @@ class ValueAggregate(Measure, _EntityValue):
     @property
     def ref(self) -> str:
         return self.name
+
+
+def _source_of(metric: str | ValueAggregate | ValueCount) -> str | tuple[str, str, DimensionRef]:
+    """무엇을 집계하는지 견줄 값. 차원값의 집계는 이름과 조건을 뺀다."""
+    return metric if isinstance(metric, str) else (metric.aggregate, metric.per, metric.of)
 
 
 def _name_of(metric: str | ValueCount) -> str:
@@ -1152,9 +1158,9 @@ class IR(_Model):
                 )
             if (
                 same_rows
-                and isinstance(metric, MetricRef)
-                and (calc.metric, calc.params, calc.filters, calc.each, calc.orders)
-                == (metric.id, metric.params, metric.filters, metric.each, metric.orders)
+                and _source_of(calc.metric) == _source_of(metric.id if isinstance(metric, MetricRef) else metric)
+                and (calc.params, calc.filters, calc.each, calc.orders)
+                == (metric.params, metric.filters, metric.each, metric.orders)
             ):
                 raise ValueError(f"같은 지표를 같은 조건으로 {calc.type}하면 늘 같은 값이다")
         else:

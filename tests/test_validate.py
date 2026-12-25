@@ -504,6 +504,13 @@ def test_order_values_release_delivered(of: DimensionRef, per: str) -> None:
     assert list(ir_order_problems(average(per, of, "all"), ONTOLOGY)) == []
 
 
+@pytest.mark.parametrize("orders", ["delivered", "all"])
+def test_counted_order_status_needs_all_orders(orders: OrderScope) -> None:
+    status = DimensionRef(id="order_status")
+    value = ValueAggregate(aggregate="count_distinct", per="order", of=status, name="value", orders=orders)
+    assert bool(list(ir_order_problems(IR(metrics=[value]), ONTOLOGY))) == (orders == "delivered")
+
+
 def entity_metric_filter(per: str, orders: OrderScope) -> IR:
     condition = MetricFilter(kind="metric", metric="order_item_count", orders=orders, per=per, op=Op.GTE, value=1)
     return IR(metrics=[MetricRef(id="order_count")], filters=[condition])

@@ -18,6 +18,7 @@ from text_to_sql.ir import (
     Measure,
     MetricFilter,
     MetricRef,
+    MetricUse,
     Minus,
     MovingAverage,
     PairDimension,
@@ -279,7 +280,7 @@ def ir_order_problems(ir: IR, ontology: Ontology) -> Iterator[str]:
                 releasable = in_one_order(use.metric.per, ontology)
             if not releasable:
                 yield f"{use.name}: 배송 완료 주문으로만 정의된 지표라 orders에 all을 쓰지 못한다"
-        elif any(isinstance(ref, DimensionRef) and ref.id == ORDER_STATUS for ref in use.dimensions) or any(
+        elif any(isinstance(ref, DimensionRef) and ref.id == ORDER_STATUS for ref in _read_dimensions(use)) or any(
             map(_looks_beyond_delivered, use.filters)
         ):
             yield f"{use.name}: 배송 완료 주문만 세므로 다른 주문 상태를 보려면 orders를 all로 둔다"
@@ -330,6 +331,11 @@ def ir_per_problems(ir: IR, ontology: Ontology) -> Iterator[str]:
             concepts = per_concepts(entity.per)
             if not meet_in_one_row(concepts, ontology):
                 yield f"{entity.metric}: 한 행에서 짝지어지지 않아 조합마다 집계하지 못한다({', '.join(concepts)})"
+
+
+def _read_dimensions(use: MetricUse) -> list[Dimension]:
+    """결과를 나누는 차원과, 차원값의 집계면 집계할 값."""
+    return use.dimensions if isinstance(use.metric, str) else [*use.dimensions, use.metric.of]
 
 
 def _looks_beyond_delivered(item: Filter) -> bool:
