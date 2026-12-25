@@ -739,19 +739,40 @@ ORDERS = {"id": "order_count"}
 BY_WEEK = {"metrics": [ORDERS], "dimensions": [{"id": "purchase_date", "grain": "week"}]}
 WEEKLY = {"metrics": [{**ORDERS, "each": {"id": "purchase_date", "grain": "week", "stat": "avg"}}]}
 CUT_LAST_WEEK = "2018-08-27에 시작하는 주는 2018-08-31까지의 값이라 한 주가 다 차지 않았다."
+CUT_MARCH = [
+    "2018-02-26에 시작하는 주는 2018-03-01부터의 값이라 한 주가 다 차지 않았다.",
+    "2018-03-26에 시작하는 주는 2018-03-31까지의 값이라 한 주가 다 차지 않았다.",
+]
 WEEK_CASES = {
     "last_weeks": WeekCase(BY_WEEK, [LAST_WEEKS], [CUT_LAST_WEEK]),
     "average_of_last_weeks": WeekCase(WEEKLY, [LAST_WEEKS], [CUT_LAST_WEEK]),
     "sum_of_last_weeks": WeekCase({"metrics": [ORDERS]}, [LAST_WEEKS], [CUT_LAST_WEEK]),
-    "both_ends": WeekCase(BY_WEEK, [MARCH], [
-        "2018-02-26에 시작하는 주는 2018-03-01부터의 값이라 한 주가 다 차지 않았다.",
-        "2018-03-26에 시작하는 주는 2018-03-31까지의 값이라 한 주가 다 차지 않았다.",
-    ]),
+    "both_ends": WeekCase(BY_WEEK, [MARCH], CUT_MARCH),
     "whole_weeks": WeekCase(BY_WEEK, [during("2018-03-05", "2018-04-02")], []),
     "month": WeekCase({"metrics": [ORDERS]}, [MARCH], []),
     "weeks_of_another_time": WeekCase(
-        BY_WEEK, [during("2018-03-01", "2018-04-01", "delivered_date")], [CUT_LAST_WEEK],
+        BY_WEEK, [during("2018-03-01", "2018-04-01", "delivered_date")], [],
     ),
+    "weeks_of_a_month": WeekCase(
+        BY_WEEK, [{"kind": "dimension", "dimension": MONTH, "op": "=", "value": "2018-03-01"}], CUT_MARCH,
+    ),
+    "weeks_of_two_months": WeekCase(
+        BY_WEEK,
+        [{"kind": "dimension", "dimension": MONTH, "op": "in", "value": ["2018-01-01", "2018-03-01"]}], [],
+    ),
+    "weeks_of_a_state": WeekCase(
+        BY_WEEK, [{"kind": "dimension", "dimension": {"id": "customer_state"}, "op": "=", "value": "SP"}],
+        [CUT_LAST_WEEK],
+    ),
+    "weeks_of_early_orders_of_customers": WeekCase(
+        BY_WEEK,
+        [{"kind": "dimension", "op": "<=", "value": 3,
+          "dimension": {"elapsed": {"start": "first_purchase_date", "end": "purchase_date", "unit": "month"}}}], [],
+    ),
+    "rows_of_early_weeks": WeekCase(
+        {**BY_WEEK, "having": [{"dimension": "purchase_date", "op": "<", "value": "2018-03-01"}]}, [], [],
+    ),
+    "period_after_the_data": WeekCase(BY_WEEK, [during("2018-09-01", "2018-10-01")], []),
     "no_period": WeekCase(BY_WEEK, [], [CUT_LAST_WEEK]),
     "period_beyond_the_data": WeekCase(BY_WEEK, [during("2018-01-01", "2019-01-01")], [CUT_LAST_WEEK]),
     "orders_that_go_beyond_the_data": WeekCase({**BY_WEEK, "metrics": [{**ORDERS, "orders": "all"}]}, [], []),

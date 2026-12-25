@@ -47,6 +47,15 @@ attributes:
       column: seller_state
     data_type: string
 
+  - id: first_sale_at
+    name: First Sale At
+    description: >
+      판매자의 상품이 든 첫 배송 완료 주문의 구매 시각. 그런 주문이 없으면 값이 없다.
+    source:
+      table: gold.dim_sellers
+      column: first_sale_at
+    data_type: timestamp
+
   - id: longest_streak_month_count
     name: Longest Streak Month Count
     description: 분석 시작일(analysis_start_date) 이후 한 달도 빠짐없이 판매한 가장 긴 기간의 개월 수. 배송 완료 주문만 판매로 본다. 그 뒤로 판매가 없는 판매자는 값이 없다.

@@ -1,0 +1,25 @@
+id: seller_first_sale_date
+
+name: Seller First Sale Date
+
+aliases:
+  - 첫 판매 시점
+  - {text: 첫 판매일, grain: day}
+  - {text: 첫 판매월, grain: month}
+
+description: >
+  판매자마다 하나인 값이다. 주문마다 다른 구매 시점(purchase_date)과 다르다.
+
+source:
+  concept: seller
+  attribute: first_sale_at
+
+data_type: timestamp
+
+null_label: 배송 완료 판매 없음
+
+time_grains:
+  - day
+  - month
+  - quarter
+  - year

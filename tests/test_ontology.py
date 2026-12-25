@@ -588,6 +588,22 @@ class DeliveredAttribute(NamedTuple):
     expected: Callable[[list[SoldItem]], dict[str, float]]
 
 
+def first_sales(items: list[SoldItem]) -> dict[str, datetime]:
+    first: dict[str, datetime] = {}
+    for item in items:
+        first[item.seller] = min(item.purchased_at, first.get(item.seller, item.purchased_at))
+    return first
+
+
+def test_first_sale_is_the_first_delivered_sale(
+    con: duckdb.DuckDBPyConnection, sold_items: list[SoldItem]
+) -> None:
+    rows = con.execute("SELECT seller_id, first_sale_at FROM gold.dim_sellers").fetchall()
+    sold = {seller: moment for seller, moment in rows if moment is not None}
+    assert sold == first_sales(delivered_only(sold_items))
+    assert sold != first_sales(sold_items)
+
+
 DELIVERED_ATTRIBUTES = [
     DeliveredAttribute("customer", "rfm_monetary", "customer_unique_id", spend_per_purchase_date),
     DeliveredAttribute("seller", "longest_streak_month_count", "seller_id", longest_streaks),

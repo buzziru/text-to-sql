@@ -32,22 +32,36 @@ streaks AS (
         FROM seller_items
     )
     GROUP BY seller_id, streak_id
+),
+
+first_sales AS (
+    SELECT
+        seller_id,
+        MIN(purchased_at) AS first_sale_at
+    FROM gold.fact_order_items
+    WHERE order_status = 'delivered'
+    GROUP BY seller_id
 )
 
 SELECT
     s.seller_id,
     s.seller_city,
     s.seller_state,
+    f.first_sale_at,
     MAX(k.month_count) AS longest_streak_month_count
 FROM silver.sellers s
 
 LEFT JOIN streaks k
     ON s.seller_id = k.seller_id
 
+LEFT JOIN first_sales f
+    ON s.seller_id = f.seller_id
+
 GROUP BY
     s.seller_id,
     s.seller_city,
-    s.seller_state;
+    s.seller_state,
+    f.first_sale_at;
 
 ALTER TABLE gold.dim_sellers
 ADD PRIMARY KEY (seller_id);
