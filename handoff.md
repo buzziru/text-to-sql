@@ -18,7 +18,7 @@
 
 1. 주문 상태의 뜻과 기준 표시는 PR #57로 병합됐다. "두 번 이상 주문한 고객"도 배송 완료로 센다(사용자 확인 2026-12-25).
 2. 클라우드 전환: 시험을 마쳤고 막는 문제가 없었다(DB 준비, 전체 검사, hook, `records` push, `open_pr.py`). 내장 GitHub 도구가 없는 세션이라 `create_pull_request` matcher만 확인하지 못했다. 로컬은 노트북 작업과 예비용으로 둔다.
-3. 테스트용 정답 SQL을 `sql-writer`로 다시 써 비교했다(`_workspace/findings/eval_answers/2026-12-25-test.md`). 고칠 정답은 T37 하나였고, 날짜로 세도록 고쳤다(`full_month`). 쓰지 않는 커넥터 다섯도 막았다. 이 브랜치의 PR이 병합되면 3단계에서 남은 일을 `docs/plan.md`에서 고른다.
+3. 테스트용 정답 SQL을 `sql-writer`로 다시 써 비교했다(`_workspace/findings/eval_answers/2026-12-25-test.md`). 고칠 정답은 T37 하나였고, 날짜로 세도록 고쳤다(`full_month`). 쓰지 않는 커넥터 다섯도 막았다. PR #58의 병합을 기다린다. 병합되면 3단계에서 남은 일을 `docs/plan.md`에서 고른다.
 
 ## 다음 작업 PR에 함께 넣을 것
 
