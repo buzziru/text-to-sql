@@ -66,6 +66,10 @@ def per_seller(metric: str, how: dict[str, Any]) -> dict[str, Any]:
     return {"metric": metric, "per": "seller", "filters": [HALF], "name": "group", **how}
 
 
+SOLD_IN_HALF = f""", a AS (SELECT * FROM silver.orders LEFT JOIN silver.order_items USING (order_id)),
+n AS (SELECT product_id, COUNT(DISTINCT order_id) AS c, SUM(price) AS p FROM a
+    WHERE {IN_HALF} AND product_id IS NOT NULL GROUP BY 1)
+"""
 ENTITY_CASES = [
     Case(
         "order_with_a_product_bought_twice",
@@ -118,6 +122,26 @@ ENTITY_CASES = [
         SELECT CASE WHEN c < 100 THEN '100 미만' WHEN c < 500 THEN '100 이상 500 미만' ELSE '500 이상' END, COUNT(*)
         FROM n GROUP BY 1""",
         "COUNT(DISTINCT order_id)", "1",
+    ),
+    Case(
+        "order_without_products_is_not_a_product_sold_zero_times",
+        {"metrics": [{"id": "order_count", "orders": "all"}], "dimensions": [
+            {"metric": "order_count", "per": "product", "orders": "all", "filters": [HALF], "bins": [1], "name": "g"}
+        ]},
+        SOLD_IN_HALF + """SELECT CASE WHEN product_id IS NULL THEN {} WHEN c IS NULL THEN '1 미만' ELSE '1 이상' END,
+        COUNT(DISTINCT order_id) FROM a LEFT JOIN n USING (product_id) GROUP BY 1""",
+        "'상품 없는 주문'", "'1 미만'",
+    ),
+    Case(
+        "order_without_products_is_not_a_product_without_an_amount",
+        {"metrics": [{"id": "order_count", "orders": "all"}], "dimensions": [
+            {"metric": "product_amount", "per": "product", "orders": "all", "filters": [HALF], "bins": [100],
+             "name": "g"}
+        ]},
+        SOLD_IN_HALF + """SELECT CASE WHEN product_id IS NULL THEN {} WHEN c IS NULL THEN '값 없음'
+        WHEN p < 100 THEN '100 미만' ELSE '100 이상' END,
+        COUNT(DISTINCT order_id) FROM a LEFT JOIN n USING (product_id) GROUP BY 1""",
+        "'상품 없는 주문'", "'값 없음'",
     ),
 ]
 
@@ -767,6 +791,18 @@ def test_empty_values_are_not_counted_and_repeated_rows_count_once(con: duckdb.D
     ).fetchall()
     found: dict[str, set[str | None]] = {}
     for payment, category in rows:
+def test_order_without_products_keeps_an_empty_count_with_its_name(con: duckdb.DuckDBPyConnection) -> None:
+    result = compiled({"metrics": [{"id": "order_count", "orders": "all"}], "dimensions": [
+        {"metric": "order_count", "per": "product", "orders": "all", "name": "times"}
+    ]})
+    ((expected,),) = con.execute(
+        "SELECT COUNT(*) FROM silver.orders ANTI JOIN silver.order_items USING (order_id)"
+    ).fetchall()
+    counts = dict(con.sql(result.sql()).fetchall())
+    assert result.null_labels == {"times": "상품 없는 주문"}
+    assert counts[None] == expected and 0 not in counts
+
+
         found.setdefault(payment, set()).add(category)
     result = compiled({"metrics": [counted("product_category", "order_item")], "dimensions": [{"id": "payment_type"}]})
     assert dict(con.sql(result.sql()).fetchall()) == {name: len(values - {None}) for name, values in found.items()}

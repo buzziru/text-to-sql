@@ -372,7 +372,9 @@ def _value(ref: Dimension, scope: _Scope, ontology: Ontology) -> exp.Expr:
     if isinstance(ref, EntityDimension):
         value = exp.column(VALUE, table=_entity_alias(ref), quoted=True)
         if _counts_missing_as_zero(ref, ontology):
-            return exp.Coalesce(this=value, expressions=[exp.Literal.number(0)])
+            count = exp.Coalesce(this=value, expressions=[exp.Literal.number(0)])
+            absent = [missing for missing, _ in _unlinked_entities(ref, scope, ontology)]
+            return exp.Case(ifs=[exp.If(this=exp.not_(exp.or_(*absent)), true=count)]) if absent else count
         return value
     if isinstance(ref, PairDimension):
         return exp.column(_SECOND_VALUE if isinstance(ref, SecondOfPair) else VALUE, table=_PAIR, quoted=True)
@@ -388,6 +390,12 @@ def _value(ref: Dimension, scope: _Scope, ontology: Ontology) -> exp.Expr:
     if ref.grain is None:
         return value
     return grouped_time(value, ref.grain)
+
+
+def _unlinked_entities(ref: EntityDimension, scope: _Scope, ontology: Ontology) -> list[tuple[exp.Expr, str]]:
+    """행에 이어진 `per` 개체가 없는 까닭마다 그 판정과 이름."""
+    found = (state for node in _entities(ref.per, ontology) for state in scope.unlinked(node, ontology))
+    return list(dict.fromkeys(found))
 
 
 def is_text(ref: Dimension, ontology: Ontology) -> bool:
@@ -432,12 +440,13 @@ def named_numbers(value: exp.Expr, names: Sequence[str]) -> list[exp.If]:
 def _empty_states(ref: Dimension, scope: _Scope, ontology: Ontology) -> list[tuple[exp.Expr, str]]:
     """차원값이 비는 까닭마다 그 판정과 이름. 한 행은 하나에만 들고, 판정은 NULL을 내지 않는다."""
     if isinstance(ref, EntityDimension):
-        empty = _value(ref, scope, ontology).is_(exp.null())
-        return [] if _counts_missing_as_zero(ref, ontology) else [(empty, _NO_VALUE)]
-    if isinstance(ref, PairDimension) or ref.id is None:
+        unlinked = _unlinked_entities(ref, scope, ontology)
+        own = None if _counts_missing_as_zero(ref, ontology) else _NO_VALUE
+    elif isinstance(ref, PairDimension) or ref.id is None:
         return []
-    unlinked = scope.unlinked(dimension_node(ref.id, ontology), ontology)
-    own = ontology.dimensions[ref.id].null_label
+    else:
+        unlinked = scope.unlinked(dimension_node(ref.id, ontology), ontology)
+        own = ontology.dimensions[ref.id].null_label
     if own is None:
         return unlinked
     linked = [exp.not_(missing) for missing, _ in unlinked]
