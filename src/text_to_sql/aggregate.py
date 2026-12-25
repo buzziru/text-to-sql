@@ -328,11 +328,20 @@ def _entity_values(ref: EntityDimension, scope: _Scope, ontology: Ontology) -> t
     """개체마다 차원값을 구한 질의와, 그것을 `scope`의 행에 잇는 조건."""
     ids = _id_names(ref.per, ontology)
     query = _per_entity(ref, ref.per, ontology)
-    if ref.top_percent is not None or ref.ntile is not None:
+    if ref.is_ranked:
         value = exp.column(VALUE, quoted=True)
         order = exp.Order(expressions=[exp.Ordered(this=value, desc=True), *(exp.column(name) for name in ids)])
         if ref.ntile is not None:
             rank: exp.Expr = exp.Window(this=exp.Ntile(this=exp.Literal.number(ref.ntile)), order=order)
+        elif ref.cumulative_share is not None:
+            frame = exp.WindowSpec(kind="ROWS", start=exp.var("UNBOUNDED"), start_side="PRECEDING", end="CURRENT ROW")
+            added = exp.Window(this=exp.Sum(this=value), order=order, spec=frame)
+            share = exp.paren(added * exp.Literal.number(100)) / exp.Window(this=exp.Sum(this=value))
+            grades = [
+                exp.If(this=share <= exp.convert(edge), true=exp.Literal.string(name))
+                for edge, name in zip(ref.cumulative_share, ordered_names(ref), strict=False)
+            ]
+            rank = exp.Case(ifs=grades, default=exp.Literal.string(ordered_names(ref)[-1]))
         else:
             entities = exp.Window(this=exp.Count(this=exp.Star()))
             chosen = exp.Ceil(this=exp.paren(entities * exp.convert(ref.top_percent)) / exp.Literal.number(100))
@@ -364,9 +373,8 @@ def _pairs(ref: PairDimension, scope: _Scope, ontology: Ontology) -> tuple[exp.E
 
 def _counts_missing_as_zero(ref: EntityDimension, ontology: Ontology) -> bool:
     """집계할 행이 없는 개체의 값을 0으로 보는지."""
-    ranked = ref.top_percent is not None or ref.ntile is not None
     counted = _counts(ref.metric, ontology) and (ref.minus is None or _counts(ref.minus.metric, ontology))
-    return counted and ref.divide is None and not ranked
+    return counted and ref.divide is None and not ref.is_ranked
 
 
 _AGGREGATES = {
@@ -506,6 +514,8 @@ def ordered_names(ref: Dimension) -> Sequence[str]:
         return ()
     if ref.bins:
         return bin_labels(ref.bins)
+    if isinstance(ref, EntityDimension) and ref.cumulative_share:
+        return [chr(ord("A") + i) for i in range(len(ref.cumulative_share) + 1)]
     return ref.grain.number_names if isinstance(ref, DimensionRef) and ref.grain is not None else ()
 
 
@@ -541,7 +551,7 @@ def _shown(ref: Dimension, scope: _Scope, ontology: Ontology, renamed: list[str]
         below = zip(ref.bins, labels[:-1], strict=True)
         ifs = [exp.If(this=value < exp.convert(edge), true=label) for edge, label in below]
         ifs.append(exp.If(this=value >= exp.convert(ref.bins[-1]), true=labels[-1]))
-    else:
+    elif not (isinstance(ref, EntityDimension) and ref.cumulative_share):
         ifs = named_numbers(value, ordered_names(ref))
     dimension = ontology.dimensions[ref.id] if isinstance(ref, DimensionRef) and ref.id is not None else None
     if isinstance(dimension, CategoryDimension) and dimension.labels:

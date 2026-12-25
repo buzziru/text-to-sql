@@ -78,6 +78,41 @@ IN_2017 = {"kind": "time_range", "dimension": "purchase_date", "start": "2017-01
 IN_2018 = {"kind": "time_range", "dimension": "purchase_date", "start": "2018-01-01", "end": "2019-01-01"}
 ENTITY_CASES = [
     Case(
+        "step_follows_each_group",
+        {"metrics": [{"id": "order_count", "calc": [{"type": "step", "along": "purchase_date", "to": "previous"}]}],
+         "dimensions": [{"id": "purchase_date", "grain": "quarter"}, {"id": "customer_state"}]},
+        """, n AS (SELECT q, customer_state AS s, COUNT(*) AS c FROM d GROUP BY 1, 2)
+        SELECT q, s, c / LAG(c) OVER ({} ORDER BY q) FROM n""",
+        "PARTITION BY s", "",
+    ),
+    Case(
+        "rank_is_given_within_the_group_and_ties_share_it",
+        {"metrics": [{"id": "order_count", "calc": [{"type": "rank", "within": ["purchase_date"]}]}],
+         "dimensions": [{"id": "purchase_date", "grain": "quarter"}, {"id": "customer_state"}]},
+        """, n AS (SELECT q, customer_state AS s, COUNT(*) AS c FROM d GROUP BY 1, 2)
+        SELECT q, s, 1 + (SELECT COUNT(*) FROM n AS m WHERE m.q = n.q AND m.c {} n.c) FROM n""",
+        ">", ">=",
+    ),
+    Case(
+        "top_entities_are_chosen_for_each_row",
+        {"metrics": [{"id": "product_amount", "top": {"per": "seller", "n": 3}}],
+         "dimensions": [{"id": "purchase_date", "grain": "quarter"}]},
+        """, n AS (SELECT q, seller_id, SUM(price) AS v FROM i GROUP BY 1, 2),
+        r AS (SELECT n.*, ROW_NUMBER() OVER (PARTITION BY q ORDER BY {} DESC, seller_id) AS k FROM n
+        JOIN (SELECT seller_id, SUM(price) AS total FROM i GROUP BY 1) USING (seller_id))
+        SELECT q, SUM(v) FROM r WHERE k <= 3 GROUP BY 1""",
+        "v", "v / total",
+    ),
+    Case(
+        "grade_adds_up_the_share_with_its_own_value",
+        {"metrics": [{"id": "seller_count"}], "dimensions": [
+            {"metric": "product_amount", "per": "seller", "cumulative_share": [50, 80], "name": "grade"}]},
+        """, n AS (SELECT seller_id, SUM(price) AS v FROM i GROUP BY 1),
+        r AS (SELECT (SUM(v) OVER (ORDER BY v DESC, seller_id) {}) / SUM(v) OVER () AS share FROM n)
+        SELECT CASE WHEN share <= 0.5 THEN 'A' WHEN share <= 0.8 THEN 'B' ELSE 'C' END, COUNT(*) FROM r GROUP BY 1""",
+        "", "- v",
+    ),
+    Case(
         "entity_on_one_side_only_counts_as_zero_on_the_other",
         {"metrics": [{"id": "seller_count"}], "dimensions": [{
             "metric": "order_count", "filters": [IN_2018], "minus": {"metric": "order_count", "filters": [IN_2017]},

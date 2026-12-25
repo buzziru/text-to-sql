@@ -63,6 +63,10 @@ def _column_conditions(ir: IR, ontology: Ontology) -> Iterator[str]:
             if parts := [*own, *_params(use.params)]:
                 column = metric.ref if role is None else f"{metric.ref} 계산에서 {role} {_measured(use, ontology)}"
                 found.append(f"{column}에만: {', '.join(parts)}")
+        for role, measure in zip(roles, (metric, *operands_of(metric)), strict=True):
+            if measure.top is not None:
+                column = metric.ref if role is None else f"{metric.ref} 계산에서 {role} 값"
+                found.append(f"{column}: 행마다 값이 큰 {_entity(measure.top.per, ontology)} {measure.top.n}개만 더함")
         if isinstance(metric, ValueAggregate) and isinstance(metric.of, EntityMetric):
             value, inside = _per_entity(metric.of, ontology)
             entity = _entity(metric.per, ontology)
@@ -74,7 +78,10 @@ def _entity_group(ref: EntityDimension, ontology: Ontology) -> str:
     entity = _entity(ref.per, ontology)
     metric, inside = _per_entity(ref, ontology)
     group = f"{entity}별 {metric}"
-    if ref.top_percent is not None:
+    if ref.cumulative_share is not None:
+        edges = ", ".join(f"{edge:g}%" for edge in ref.cumulative_share)
+        group = f"{metric} 내림차순으로 {entity}의 비중을 쌓아 {edges}에서 나눈 등급"
+    elif ref.top_percent is not None:
         group = f"{entity} 중 {metric} 상위 {ref.top_percent:g}%"
     elif ref.ntile is not None:
         group += f"에 따라 나눈 1~{ref.ntile}등급(1등급이 가장 큼)"

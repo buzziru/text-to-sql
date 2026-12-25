@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Iterable, Iterator, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 from enum import StrEnum
 from itertools import pairwise
@@ -486,6 +486,8 @@ class EntityDimension(Counted):
     등급으로 나눈 번호이고 1이 가장 크다. 개체 수가 나누어떨어지지 않으면 앞 등급부터 하나씩 더 넣고, 값이
     같으면 식별자 순서로 나눈다. 셋은 함께 쓰지 않고, 셋 다 없으면 값
     그대로 나눈다.
+    `cumulative_share`는 값이 큰 개체부터 더한 비중(%)으로 등급을 나누고 A, B, C로 적는다. ABC 분석은 [80, 95]이고, 자기
+    값까지 더한 비중이 80% 이하면 A, 95% 이하면 B, 나머지는 C다. 다른 셋과 함께 쓰지 않는다.
     개체를 고르기만 할 때는 `MetricFilter`를 쓴다. `filters`에는 `MetricFilter`를 쓰지 않는다. 지표로 고른 개체
     안에서 다시 순위를 매기는 두 단계의 집계는 아직 다루지 않는다.
 
@@ -501,6 +503,7 @@ class EntityDimension(Counted):
     per: Per
     filters: list[Filter] = []
     bins: list[float] | None = None
+    cumulative_share: list[float] | None = None
     top_percent: float | None = Field(default=None, gt=0, lt=100)
     ntile: int | None = Field(default=None, ge=2)
     name: str
@@ -511,12 +514,23 @@ class EntityDimension(Counted):
             if self.top_percent is not None:
                 raise ValueError("bins와 top_percent를 함께 쓰지 않는다")
             _check_bins(self.bins)
+        if self.cumulative_share is not None:
+            if self.bins is not None or self.top_percent is not None or self.ntile is not None:
+                raise ValueError("cumulative_share는 bins, top_percent, ntile과 함께 쓰지 않는다")
+            _check_bins(self.cumulative_share)
+            if not 0 < self.cumulative_share[0] <= self.cumulative_share[-1] < 100:
+                raise ValueError("cumulative_share의 경계는 0과 100 사이의 퍼센트다")
         if self.ntile is not None and (self.bins is not None or self.top_percent is not None):
             raise ValueError("ntile은 bins, top_percent와 함께 쓰지 않는다")
         _check_operand(self.minus, self.divide)
         _check_one_step(self.filters, self.minus, self.divide)
         _check_conflict(self.filters)
         return self
+
+    @property
+    def is_ranked(self) -> bool:
+        """값의 크기 순서로 묶어, 집계할 행이 없는 개체를 뺀다."""
+        return self.top_percent is not None or self.ntile is not None or self.cumulative_share is not None
 
     @property
     def ref(self) -> str:
@@ -572,6 +586,17 @@ class Each(_Model):
     skip_empty: bool = False
 
 
+class Top(_Model):
+    """결과 행마다 지표 값이 큰 `per` 개체 `n`개의 값만 더한다. 값이 같으면 식별자 순서로 고른다.
+
+    카테고리마다 상위 판매자 3곳이 차지하는 비중은 per seller, n 3을 적은 product_amount를 `top` 없는
+    product_amount로 `divide`한다. 개체를 결과 행에 하나씩 놓으려면 `Limit.per`를 쓴다.
+    """
+
+    per: str
+    n: int = Field(ge=1)
+
+
 class Measure(Counted):
     """지표 하나를 집계하는 조건. 지표마다 따로 집계해 결과의 차원값으로 결합한다.
 
@@ -594,6 +619,7 @@ class Measure(Counted):
     filters: list[Filter] = []
     split_by: dict[str, str | None] = {}
     each: Each | None = None
+    top: Top | None = None
 
     def split(self, dimensions: list[Dimension]) -> list[Dimension]:
         """결과의 차원을 이 지표가 실제로 나누는 차원으로 바꾼다."""
@@ -630,6 +656,31 @@ class RunningTotal(_Model):
 
     type: Literal["running_total"]
     along: DimensionId
+
+
+class Step(_Model):
+    """`along` 순서로 이웃한 행과의 비율. 나머지 차원마다 따로 잇는다.
+
+    `to`가 `next`면 다음 행의 값을 이 행의 값으로 나누고, `previous`면 이 행의 값을 앞 행의 값으로 나눈다. 이웃한 행이
+    없으면 비운다. n번째 구매를 한 고객 가운데 다음 구매로 넘어간 비율은 purchase_number로 나눈 customer_count에
+    next를 적는다. 앞 단계로 돌아보는 비율이면 previous다. 기간을 정해 견주려면 `change`를 쓴다. `along`에 쓸 수 있는
+    차원은 `running_total`과 같다.
+    """
+
+    type: Literal["step"]
+    along: DimensionId
+    to: Literal["next", "previous"]
+
+
+class Rank(_Model):
+    """값이 큰 행부터 1로 매긴 순위. 값이 같으면 순위도 같고, 값이 없으면 비운다.
+
+    `within`에 적은 차원마다 따로 매긴다. 비어 있으면 결과 전체다. `having`과 `limit`으로 빠지는 행도 넣어 매긴다. 2분기
+    상위 10개 카테고리의 1분기 순위는 1분기로 거른 지표에 `rank`를 적고 2분기로 거른 지표로 정렬해 10개를 고른다.
+    """
+
+    type: Literal["rank"]
+    within: list[str] = []
 
 
 class MovingAverage(_Model):
@@ -812,7 +863,7 @@ def _picks_period(condition: DimensionFilter, row_grain: Grain | None) -> bool:
     return not leaves_out_days or row_grain is Grain.DAY
 
 
-BLANK_IN_TOTALS = (RunningTotal, MovingAverage, Change)
+BLANK_IN_TOTALS = (RunningTotal, MovingAverage, Change, Step, Rank)
 
 
 def compared_time(change: Change, column: str | None, dimensions: list[Dimension]) -> str | None:
@@ -831,13 +882,13 @@ def divisor_of(minus: Minus, divide: Divide) -> Divide:
 
 
 Calc = Annotated[
-    Share | RunningTotal | MovingAverage | Change | Minus | Divide, Field(discriminator="type")
+    Share | RunningTotal | MovingAverage | Change | Minus | Divide | Step | Rank, Field(discriminator="type")
 ]
 
 _CALC_CHAINS = frozenset(
     {
         (Share, RunningTotal), (Share, Change), (Share, Minus), (RunningTotal, Minus),
-        (Divide, Change), (Divide, Minus),
+        (Divide, Change), (Divide, Minus), (RunningTotal, Divide),
     }
 )
 
@@ -1129,7 +1180,7 @@ class IR(_Model):
         (pair,) = pairs
         if (second := SecondOfPair(pair=pair.pair, name=pair.name).ref) in refs:
             raise ValueError(f"'{second}'는 짝의 둘째 열 이름이라 다른 열에 쓰지 않는다")
-        if any(isinstance(m, ValueAggregate) or m.calc or m.each or m.split_by for m in self.metrics):
+        if any(isinstance(m, ValueAggregate) or m.calc or m.each or m.top or m.split_by for m in self.metrics):
             raise ValueError("짝으로 나눌 때는 calc, each, split_by와 차원값의 집계를 쓰지 않는다")
         if self.totals or any(isinstance(d, EntityDimension) for d in self.dimensions):
             raise ValueError("짝으로 나눌 때는 totals와 개체별 집계 차원을 쓰지 않는다")
@@ -1172,6 +1223,12 @@ class IR(_Model):
                 yield MetricUse(
                     having.metric, having.metric, having.params, having.orders, self.dimensions, self.filters
                 )
+        for measure in (*self.metrics, *self.operands()):
+            if measure.top is not None:
+                metric = measure.metric if isinstance(measure, (Minus, Divide)) else measure
+                metric = metric.id if isinstance(metric, MetricRef) else metric
+                name = metric if isinstance(metric, str) else metric.ref
+                yield replace(self._measure_use(name, metric, measure), per=measure.top.per)
         for entity, per in self.entities():
             for part in (entity, entity.minus, entity.divide):
                 if part is not None:
@@ -1239,6 +1296,11 @@ class IR(_Model):
             _check_conflict([*self.filters, *measure.filters])
             if measure.each is not None:
                 self._check_each(measure.each, measure)
+            if measure.top is not None and measure.each is not None:
+                raise ValueError("top과 each를 함께 쓰지 않는다")
+        for metric in self.metrics:
+            if metric.top is not None and any(isinstance(calc, Share) for calc in metric.calc):
+                raise ValueError("top을 적은 지표에는 share를 쓰지 않는다. top 없는 같은 지표로 divide한다")
 
     def _check_each(self, each: Each, metric: Measure) -> None:
         if not self._has_closed_range(each.dimension, metric):
@@ -1312,18 +1374,22 @@ class IR(_Model):
     def _check_calc(self, calc: Calc, metric: ResultMetric, dimensions: dict[str, Dimension]) -> None:
         undivided = {ref for ref, target in metric.split_by.items() if target is None}
         if (isinstance(calc, Share) and undivided) or (
-            isinstance(calc, (RunningTotal, MovingAverage)) and calc.along in undivided
+            isinstance(calc, (RunningTotal, MovingAverage, Step)) and calc.along in undivided
         ):
             raise ValueError(f"split_by로 나누지 않은 차원이 있는 지표에는 {calc.type}을 쓰지 않는다")
         if isinstance(calc, Share):
             if not dimensions:
                 raise ValueError("share는 결과를 차원으로 나눌 때만 쓴다")
             self._check_partition(calc.within, dimensions, "share.within")
+        elif isinstance(calc, Rank):
+            if not dimensions:
+                raise ValueError("rank는 결과를 차원으로 나눌 때만 쓴다")
+            self._check_partition(calc.within, dimensions, "rank.within")
         elif isinstance(calc, Change):
             self._check_change(calc, metric)
         elif isinstance(calc, (Minus, Divide)):
             self._check_split(calc, dimensions)
-            follows = calc is not metric.calc[0] and not isinstance(metric.calc[0], Divide)
+            follows = isinstance(calc, Minus) and calc is not metric.calc[0] and not isinstance(metric.calc[0], Divide)
             if follows and None in calc.split_by.values():
                 raise ValueError("다른 계산 뒤에 뺄 지표는 결과의 모든 차원으로 나눈다")
             same_rows = _placed_contents(calc.split(self.dimensions)) == _placed_contents(metric.split(self.dimensions))
@@ -1335,8 +1401,9 @@ class IR(_Model):
             if (
                 same_rows
                 and _source_of(calc.metric) == _source_of(metric.id if isinstance(metric, MetricRef) else metric)
-                and (calc.params, calc.filters, calc.each, calc.orders)
-                == (metric.params, metric.filters, metric.each, metric.orders)
+                and (calc.params, calc.filters, calc.each, calc.top, calc.orders)
+                == (metric.params, metric.filters, metric.each, metric.top, metric.orders)
+                and not isinstance(metric.calc[0], RunningTotal)
             ):
                 raise ValueError(f"같은 지표를 같은 조건으로 {calc.type}하면 늘 같은 값이다")
         else:
@@ -1347,7 +1414,7 @@ class IR(_Model):
                 if isinstance(calc, MovingAverage) or along.top_percent is not None:
                     raise ValueError(f"{calc.type}.along에 쓸 수 없는 차원이다: {calc.along}")
                 return
-            if isinstance(calc, RunningTotal):
+            if isinstance(calc, (RunningTotal, Step)):
                 return
             if along.elapsed is None and (along.grain is None or along.grain.is_extracted):
                 raise ValueError(f"{calc.type}.along에 쓸 수 없는 차원이다: {calc.along}")

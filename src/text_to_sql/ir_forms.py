@@ -16,9 +16,11 @@ from text_to_sql.ir import (
     Minus,
     MovingAverage,
     PairDimension,
+    Rank,
     RunningTotal,
     SegmentFilter,
     Share,
+    Step,
     TimeRangeFilter,
     per_concepts,
 )
@@ -31,6 +33,8 @@ _CALC_FORMS = {
     Change: "기간 비교",
     Minus: "지표 빼기",
     Divide: "지표 나누기",
+    Step: "이웃한 행의 비율",
+    Rank: "순위 값",
 }
 
 
@@ -51,6 +55,10 @@ def ir_forms(ir: IR) -> set[str]:
         forms.add("지표별 차원")
     if any(measure.each is not None for measure in measures):
         forms.add("기간별 재집계")
+    if any(measure.top is not None for measure in measures):
+        forms.add("상위 개체의 몫")
+    if any(isinstance(d, EntityDimension) and d.cumulative_share is not None for d in ir.dimensions):
+        forms.add("누적 비중 등급")
     if any(isinstance(d, PairDimension) for d in ir.dimensions):
         forms.add("한 주문 안의 짝")
     if any(isinstance(d, EntityDimension) for d in ir.dimensions):

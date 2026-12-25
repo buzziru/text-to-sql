@@ -42,10 +42,13 @@ from text_to_sql.ir import (
     MetricUse,
     Minus,
     MovingAverage,
+    Rank,
     ResultMetric,
     RunningTotal,
     Share,
+    Step,
     TimeRangeFilter,
+    Top,
     ValueAggregate,
     compared_time,
     divisor_of,
@@ -58,6 +61,7 @@ from text_to_sql.values import Grain, Op, Scalar
 
 _KEYS = "keys"
 _PERIOD = "__period"
+_PLACE = "__place"
 _SHOWN = "shown"
 _IS_TOTAL = "__is_total"
 TOTAL = "합계"
@@ -237,6 +241,8 @@ class _Table:
         if measure.each is not None:
             fills = self._is_filled(use) and not measure.each.skip_empty
             return self._column(replace(part, query=self._each(use, measure.each, split)), fills)
+        if measure.top is not None:
+            return self._column(replace(part, query=self._top(use, measure.top, split)), self._is_filled(use))
         values = [
             self._column(replace(part, query=self._aggregate(base, split)), self._is_filled(base))
             for base in self._bases(use)
@@ -341,7 +347,7 @@ class _Table:
         split = grouped_split(metric, self._ir.dimensions, self._ontology)
         kept = [name for name in self.names if name not in split or split[name] is not None]
         is_partly_split = len(kept) < len(self.dimensions) and any(name != time.ref for name in kept)
-        return bool(metric.calc) or metric.each is not None or is_partly_split
+        return bool(metric.calc) or metric.each is not None or metric.top is not None or is_partly_split
 
     def _periods(self, ref: DimensionRef) -> list[exp.Select]:
         """결과의 첫 기간과 마지막 기간 사이의 기간. 행을 내는 집계 가운데 하나라도 조건이 받는 기간이면 든다."""
@@ -396,14 +402,23 @@ class _Table:
         if isinstance(calc, Share):
             within = grouped_names(calc.within, self._ir.dimensions, self._ontology)
             return ratio(value, self.value(metric, measure, before, within))
+        if isinstance(calc, Rank):
+            within = [_output(name, _KEYS) for name in grouped_names(calc.within, self._ir.dimensions, self._ontology)]
+            order = exp.Order(expressions=[exp.Ordered(this=value, desc=True, nulls_first=False)])
+            rank = exp.Window(this=exp.Anonymous(this="RANK"), partition_by=within, order=order)
+            return exp.Case(ifs=[exp.If(this=exp.not_(exp.paren(value.copy()).is_(exp.null())), true=rank)])
         return self._window(value, calc)
 
-    def _window(self, value: exp.Expr, calc: RunningTotal | MovingAverage) -> exp.Expr:
+    def _window(self, value: exp.Expr, calc: RunningTotal | MovingAverage | Step) -> exp.Expr:
         ref = next(ref for ref in self.dimensions if ref.ref == calc.along)
         others = [_output(name, _KEYS) for name in self.names if name != calc.along]
         order = exp.Order(expressions=[
             exp.Ordered(this=_sort_key(calc.along, self.dimensions, _KEYS), nulls_first=False)
         ])
+        if isinstance(calc, Step):
+            shifted = (exp.Lead if calc.to == "next" else exp.Lag)(this=value)
+            neighbor = exp.Window(this=shifted, partition_by=others, order=order)
+            return ratio(neighbor, value.copy()) if calc.to == "next" else ratio(value.copy(), neighbor)
         kind, start = "ROWS", exp.var("UNBOUNDED")
         if isinstance(calc, MovingAverage):
             kind, start = "RANGE", exp.Literal.number(calc.n - 1)
@@ -439,6 +454,24 @@ class _Table:
     def _aggregate(self, use: MetricUse, split: Collection[str]) -> exp.Select:
         renamed = {name: self._empty_names[name] for name in split if name in self._empty_names}
         return aggregate(use, self._ontology, renamed=renamed)
+
+    def _top(self, use: MetricUse, top: Top, split: Collection[str]) -> exp.Select:
+        """`top.per` 개체마다 집계한 값 가운데 행마다 큰 것 `top.n`개를 더한다."""
+        names = [ref.ref for ref in use.dimensions]
+        each = self._aggregate(replace(use, per=top.per), split)
+        ids = [column.alias for column in each.selects if column.alias not in {*names, VALUE}]
+        value = exp.column(VALUE, quoted=True)
+        order = exp.Order(expressions=[
+            exp.Ordered(this=value, desc=True, nulls_first=False), *(exp.column(name) for name in ids)
+        ])
+        rows = [exp.column(name, quoted=True) for name in names]
+        place = exp.Window(this=exp.RowNumber(), partition_by=[row.copy() for row in rows], order=order)
+        ranked = exp.select(*rows, value, place.as_(_PLACE)).from_(each.subquery("e"))
+        return (
+            exp.select(*(row.copy() for row in rows), exp.Sum(this=value.copy()).as_(VALUE, quoted=True))
+            .from_(ranked.subquery("r")).where(exp.column(_PLACE) <= exp.Literal.number(top.n))
+            .group_by(*(exp.Literal.number(i + 1) for i in range(len(names))))
+        )
 
     def _each(self, use: MetricUse, each: Each, split: Collection[str]) -> exp.Select:
         """기간마다 집계한 값을 `each.stat`으로 다시 집계한다."""

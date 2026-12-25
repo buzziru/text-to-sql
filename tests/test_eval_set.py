@@ -1,6 +1,6 @@
 import math
 import re
-from collections import defaultdict
+from collections import Counter, defaultdict
 from collections.abc import Iterator
 from typing import NamedTuple
 
@@ -328,11 +328,16 @@ def test_match_key_compares_new_fields(monkeypatch: pytest.MonkeyPatch) -> None:
     assert [ir for ir in changed if match_key(ir) == match_key(BY_MONTH)] == []
 
 
+def forms_of(row: Item) -> set[str]:
+    return set().union(*(ir_forms(IR.model_validate(ir)) for ir in row["ir"]))
+
+
 @pytest.mark.parametrize("name", ["test", "dev"])
 def test_each_set_covers_every_ir_form_and_kind(name: str) -> None:
     rows = SETS[name]
-    forms = set().union(*(ir_forms(IR.model_validate(ir)) for row in rows for ir in row["ir"]))
-    assert set().union(*listed_forms().values()) - forms == set()
+    used = Counter(form for questions in SETS.values() for row in questions for form in forms_of(row))
+    assert set().union(*listed_forms().values()) - used.keys() == set()
+    assert {form for form, count in used.items() if count > 1} - set().union(*map(forms_of, rows)) == set()
     assert {row["kind"] for row in rows} == {"normal", "ambiguous", "reject"}
 
 

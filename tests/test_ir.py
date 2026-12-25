@@ -81,6 +81,7 @@ EVERY_PLACE = {
             "divide": {"metric": "m10", "filters": [{"kind": "segment", "rule": "r7"}]}}},
         {"aggregate": "avg", "per": "c5", "name": "y", "of": {
             "metric": {"aggregate": "max", "per": "c7", "of": {"id": "d3"}}}},
+        {"id": "m11", "top": {"per": "c8", "n": 3}},
     ],
     "dimensions": [{"id": "t1", "grain": "month"},
                    {"elapsed": {"start": "t2", "end": "t3", "unit": "day"}, "name": "e"},
@@ -95,10 +96,10 @@ EVERY_PLACE = {
 }
 
 EVERY_PLACE_IDS = {
-    *(("metric", f"m{n}") for n in range(1, 11)),
+    *(("metric", f"m{n}") for n in range(1, 12)),
     *(("dimension", f"t{n}") for n in range(1, 9)),
     *(("rule", f"r{n}") for n in range(1, 8)),
-    *(("dimension", f"d{n}") for n in range(1, 4)), *(("concept", f"c{n}") for n in range(1, 8)),
+    *(("dimension", f"d{n}") for n in range(1, 4)), *(("concept", f"c{n}") for n in range(1, 9)),
     ("time_grain", "t1/month"), ("time_grain", "t5/month"), ("time_grain", "t6/month"),
     ("time_grain", "t4/day"), ("time_grain", "t4/week"),
 }
@@ -741,6 +742,17 @@ INVALID = {
     "차원값의 합계": Invalid(
         ".aggregate\n  Input should be 'avg', 'median', 'min', 'max', 'count_distinct' or 'percentile'",
         {"metrics": [AVERAGE_DAYS | {"aggregate": "sum"}]}),
+    "누적 비중 등급과 구간을 함께 씀": Invalid(
+        "cumulative_share는 bins", {"metrics": [{"id": "order_count"}], "dimensions": [
+            {"metric": "product_amount", "per": "product", "name": "g", "bins": [10], "cumulative_share": [80]}]}),
+    "누적 비중 등급의 경계가 100": Invalid(
+        "0과 100 사이", {"metrics": [{"id": "order_count"}], "dimensions": [
+            {"metric": "product_amount", "per": "product", "name": "g", "cumulative_share": [80, 100]}]}),
+    "차원 없는 순위": Invalid(
+        "rank는 결과를 차원으로 나눌 때만", {"metrics": [{"id": "order_count", "calc": [{"type": "rank"}]}]}),
+    "상위 개체의 합에 비중을 씀": Invalid(
+        "share를 쓰지 않는다", {"metrics": [{"id": "product_amount", "top": {"per": "seller", "n": 3},
+                                     "calc": [{"type": "share"}]}], "dimensions": [STATE]}),
     "위치 없는 백분위수": Invalid(
         "percentile에는 있어야 한다", {"metrics": [AVERAGE_DAYS | {"aggregate": "percentile"}]}),
     "평균에 위치를 적음": Invalid("at은 percentile에만", {"metrics": [AVERAGE_DAYS | {"at": 25}]}),

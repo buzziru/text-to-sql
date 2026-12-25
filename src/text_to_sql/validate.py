@@ -83,7 +83,7 @@ def validate(ir: IR, ontology: Ontology) -> Problems:
         return Problems(sorted(missing), [])
     checks = [
         ir_params_problems, _dimension_problems, _pair_problems, ir_value_problems, ir_per_problems, ir_order_problems,
-        ir_calc_problems,
+        ir_calc_problems, _top_problems,
     ]
     rejected = [problem for check in checks for problem in check(ir, ontology)]
     return Problems([], list(dict.fromkeys(rejected or _join_problems(ir, ontology))))
@@ -138,6 +138,8 @@ def referenced_ids(ir: IR) -> set[Reference]:
             dimension(ref)
         for inner in item.filters:
             condition(inner)
+        if item.top is not None:
+            refs.add(("concept", item.top.per))
         if item.each is not None:
             period = item.each
             refs.update({("dimension", period.dimension), ("time_grain", f"{period.dimension}/{period.grain}")})
@@ -329,6 +331,17 @@ def ir_order_problems(ir: IR, ontology: Ontology) -> Iterator[str]:
             looks_beyond_delivered(item, ontology) for item in use.filters
         ):
             yield f"{use.name}: 배송 완료 주문만 세므로 다른 주문 상태를 보려면 orders를 all로 둔다"
+
+
+def _top_problems(ir: IR, ontology: Ontology) -> Iterator[str]:
+    """상위 개체의 값을 더할 수 있는 지표인지 본다. 비율이나 겹쳐 셀 수 있는 개수는 개체별 값을 더하지 못한다."""
+    for measure in (*ir.metrics, *ir.operands()):
+        if measure.top is None:
+            continue
+        metric = measure.id if isinstance(measure, MetricRef) else getattr(measure, "metric", None)
+        item = ontology.metrics[metric] if isinstance(metric, str) else None
+        if not isinstance(item, BaseMetric) or not item.aggregation.adds_up:
+            yield f"{metric}: 개체마다 구한 값을 더할 수 없어 top을 쓰지 못한다"
 
 
 def _join_problems(ir: IR, ontology: Ontology) -> Iterator[str]:

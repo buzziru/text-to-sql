@@ -119,7 +119,7 @@ def _overlap_notes(ir: IR, ontology: Ontology) -> list[str]:
     """행마다 센 값을 더하면 전체보다 클 수 있는 지표의 안내."""
     names: dict[str, None] = {}
     for metric in ir.shown_metrics:
-        if metric.each or not all(isinstance(calc, (Share, RunningTotal)) for calc in metric.calc):
+        if metric.each or metric.top or not all(isinstance(calc, (Share, RunningTotal)) for calc in metric.calc):
             continue
         if isinstance(metric, ValueAggregate):
             counted = {ref.id for ref in value_dimensions(metric, ontology)}
