@@ -37,18 +37,23 @@ type Record = dict[str, object]
 
 def main(
     name: str, model: str, effort: Effort, ids: list[str], every_sentence: bool, rounds: int,
-    methods: list[str], baseline: Path | None,
+    methods: list[str], baselines: list[Path], only_new: bool,
 ) -> None:
     commit = None if ids else committed()
     run_name = [name, model.split("/")[-1], str(commit), effort, *methods, f"x{rounds}"]
     path = unused(EVAL / "runs" / f"{'-'.join(run_name + ['every'] * every_sentence)}.jsonl")
     questions = [question for question in load_questions(EVAL / f"{name}.jsonl") if not ids or question.id in ids]
+    kept = read_rows(baselines)
+    if only_new:
+        questions = not_asked(questions, kept)
+        kept = []
     asked = {
         (question.id, sentence)
         for question in questions
         for sentence in (question.sentences if every_sentence else question.sentences[:1])
     }
-    kept = kept_rows(baseline, asked, methods) if baseline else []
+    if kept:
+        kept = kept_rows(kept, asked, methods)
     ontology = load_ontology()
     con = duckdb.connect(str(DB_PATH), read_only=True, config={"enable_external_access": "false"})
     for question in questions:
@@ -119,6 +124,10 @@ def main(
         path.write_text("\n".join(lines) + "\n", encoding="utf-8")
         print(path)
     print(summary(records + kept))
+    for baseline in baselines if len(baselines) > 1 else []:
+        ids_in_it = {row["id"] for row in read_rows([baseline])}
+        print(f"\n{baseline.name}의 문항만")
+        print(summary([record for record in records + kept if record["id"] in ids_in_it]))
 
 
 def committed() -> str:
@@ -160,14 +169,22 @@ def grade_or_error(
         return Grade(False), str(error)
 
 
-def kept_rows(baseline: Path, asked: set[tuple[str, str]], methods: Collection[str]) -> list[Record]:
+def read_rows(paths: list[Path]) -> list[Record]:
+    return [json.loads(line) for path in paths for line in path.read_text(encoding="utf-8").splitlines()]
+
+
+def not_asked(questions: list[Question], rows: list[Record]) -> list[Question]:
+    asked = {row["id"] for row in rows}
+    return [question for question in questions if question.id not in asked]
+
+
+def kept_rows(rows: list[Record], asked: set[tuple[str, str]], methods: Collection[str]) -> list[Record]:
     """앞서 쓴 결과에서 이번에 재지 않는 방식의 줄. `asked`의 문장이 하나라도 없으면 견줄 수 없어 멈춘다."""
-    rows = [json.loads(line) for line in baseline.read_text(encoding="utf-8").splitlines()]
     rows = [row for row in rows if row["method"] not in methods and (row["id"], row["sentence"]) in asked]
     for method in {row["method"] for row in rows} or {"다른 방식"}:
         found = {(row["id"], row["sentence"]) for row in rows if row["method"] == method}
         if missing := sorted({id_ for id_, _ in asked - found}):
-            raise SystemExit(f"{baseline.name}의 {method}에 지금 문장이 없는 문항: {', '.join(missing)}")
+            raise SystemExit(f"기준선의 {method}에 지금 문장이 없는 문항: {', '.join(missing)}")
     return rows
 
 
@@ -236,6 +253,10 @@ if __name__ == "__main__":
     parser.add_argument("--every-sentence", action="store_true")
     parser.add_argument("--rounds", type=int, default=3)
     parser.add_argument("--methods", nargs="+", choices=METHODS, default=["ir"])
-    parser.add_argument("--baseline", type=Path)
+    parser.add_argument("--baseline", type=Path, nargs="+", default=[])
+    parser.add_argument("--only-new", action="store_true", help="--baseline에 없는 문항만 잰다")
     args = parser.parse_args()
-    main(args.name, args.model, args.effort, args.ids, args.every_sentence, args.rounds, args.methods, args.baseline)
+    main(
+        args.name, args.model, args.effort, args.ids, args.every_sentence, args.rounds, args.methods, args.baseline,
+        args.only_new,
+    )

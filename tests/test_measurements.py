@@ -3,7 +3,7 @@ from pathlib import Path
 
 import duckdb
 import pytest
-from evaluate import grade_or_error, kept_rows, right_at_first, summary, unused
+from evaluate import grade_or_error, kept_rows, not_asked, read_rows, right_at_first, summary, unused
 
 from text_to_sql.ask import Attempt, Reply
 from text_to_sql.baseline import SqlAnswer
@@ -48,9 +48,15 @@ def test_kept_rows_need_every_sentence_asked_now(tmp_path: Path) -> None:
     path = tmp_path / "before.jsonl"
     rows = [row("ir", "D01", 1, True), row("schema", "D01", 1, True), row("schema", "D02", 1, True)]
     path.write_text("\n".join(json.dumps(item) for item in rows), encoding="utf-8")
-    assert kept_rows(path, {("D01", "질문")}, ["ir"]) == [rows[1]]
+    assert kept_rows(read_rows([path]), {("D01", "질문")}, ["ir"]) == [rows[1]]
     with pytest.raises(SystemExit, match="D01"):
-        kept_rows(path, {("D01", "고친 질문"), ("D02", "질문")}, ["ir"])
+        kept_rows(read_rows([path]), {("D01", "고친 질문"), ("D02", "질문")}, ["ir"])
+
+
+def test_only_questions_without_an_earlier_record_are_asked() -> None:
+    questions = load_questions(Path("eval/dev.jsonl"))[:3]
+    left = not_asked(questions, [row("schema", questions[1].id, 1, False)])
+    assert left == [questions[0], questions[2]]
 
 
 def test_an_answer_that_cannot_run_is_wrong_and_its_error_is_kept() -> None:
