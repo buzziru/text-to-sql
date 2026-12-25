@@ -20,6 +20,10 @@ def first(x: int) -> int:
 
 class Second:
     a = 1
+
+    @property
+    def third(self) -> int:
+        return 3
 '''
 METRICS = """metrics:
   - id: one
@@ -74,13 +78,17 @@ def folder(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
 
 @pytest.mark.parametrize("case", [
-    Query("a.py", None, ["a.py:3-3 Item", "a.py:4-4 LIMIT", "a.py:5-5 NAMES", "a.py:8-10 first", "a.py:13-14 Second"]),
+    Query("a.py", None, [
+        "a.py:3-3 Item", "a.py:4-4 LIMIT", "a.py:5-5 NAMES", "a.py:8-10 first", "a.py:13-18 Second",
+        "a.py:16-18 Second.third",
+    ]),
     Query("m.yaml", None, ["m.yaml:2-6 one", "m.yaml:7-8 two"]),
     Query("r.yaml", None, ["r.yaml:1-2 rule"]),
     Query("g.yaml", None, ["g.yaml:2-4 배송비 비중", "g.yaml:5-6 판매 상품 수"]),
     Query("f.yaml", None, ["f.yaml:1-10 cep", "f.yaml:3-5 format", "f.yaml:6-8 dataset"]),
     Query("n.ipynb", None, ["n.ipynb 셀 0 0", "n.ipynb 셀 1 1"]),
-    Query("a.py", "return", ["a.py:8-10 first"]),
+    Query("a.py", "return x", ["a.py:8-10 first"]),
+    Query("a.py", "return 3", ["a.py:13-18 Second", "a.py:16-18 Second.third"]),
     Query("n.ipynb", "표", ["n.ipynb 셀 1 1"]),
     Query("n.ipynb", "없는 말", []),
 ])

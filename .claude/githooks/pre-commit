@@ -1,0 +1,3 @@
+#!/bin/sh
+git diff --cached --name-only --diff-filter=ACMR -z -- '*.py' |
+  xargs -0 -r uv run --no-sync --project "$(dirname "$0")/../.." ruff check --force-exclude

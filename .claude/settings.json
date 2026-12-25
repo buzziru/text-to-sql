@@ -96,7 +96,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "input=$(cat); case \"$input\" in *.py*|*.yaml*|*.ipynb*) printf '%s' \"$input\" | uv run --no-sync --project \"$CLAUDE_PROJECT_DIR\" python \"$CLAUDE_PROJECT_DIR/.claude/hooks/shell_guard.py\";; esac"
+            "command": "input=$(cat); case \"$input\" in *cat*|*head*|*tail*|*sed*|*[Gg]et-[Cc]ontent*|*.ipynb*|*'set -'*) printf '%s' \"$input\" | uv run --no-sync --project \"$CLAUDE_PROJECT_DIR\" python \"$CLAUDE_PROJECT_DIR/.claude/hooks/shell_guard.py\";; esac"
           },
           {
             "type": "command",

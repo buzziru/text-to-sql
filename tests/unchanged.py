@@ -11,6 +11,7 @@ HARNESS = (
     ".claude/harness/config.json",
     ".claude/settings.json",
     ".claude/agents/*.md",
+    ".claude/githooks/*",
 )
 BUILD = ("sql/**/*.sql",)
 DATA = ("ontology/**/*.yaml", "sql/**/*.sql")
