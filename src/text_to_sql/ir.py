@@ -898,6 +898,16 @@ class Limit(_Model):
     per: list[str] = []
 
 
+def _operands_of(metric: ResultMetric) -> list[Minus | Divide]:
+    found: list[Minus | Divide] = []
+    for calc in metric.calc:
+        if isinstance(calc, (Minus, Divide)):
+            found.append(calc)
+        if isinstance(calc, Minus) and isinstance(first := metric.calc[0], Divide):
+            found.append(divisor_of(calc, first))
+    return found
+
+
 @dataclass(frozen=True)
 class MetricUse:
     """지표나 차원값의 집계를 한 번 집계하는 자리와, 그 집계에 걸리는 것."""
@@ -997,20 +1007,19 @@ class IR(_Model):
 
     def operands(self) -> list[Minus | Divide]:
         """지표 열에서 빼거나 나눌 지표들. `divide` 뒤에 `minus`가 있으면 뺄 지표를 나눌 지표도 낸다."""
-        found: list[Minus | Divide] = []
-        for metric in self.metrics:
-            for calc in metric.calc:
-                if isinstance(calc, (Minus, Divide)):
-                    found.append(calc)
-                if isinstance(calc, Minus) and isinstance(first := metric.calc[0], Divide):
-                    found.append(divisor_of(calc, first))
-        return found
+        return [operand for metric in self.metrics for operand in _operands_of(metric)]
 
     def all_filters(self) -> Iterator[Filter]:
         """IR, 지표와 피연산자, 개체별 집계 차원에 걸린 조건을 안쪽 조건까지 모두 낸다."""
         entities = [d for d in self.dimensions if isinstance(d, EntityDimension)]
         for owner in (self, *self.metrics, *self.operands(), *entities):
             yield from _flat_filters(owner.filters)
+
+    def column_uses(self, metric: ResultMetric) -> Iterator[MetricUse]:
+        """지표 열 하나를 계산하려고 집계하는 자리를 낸다."""
+        yield self._measure_use(metric.ref, metric if isinstance(metric, ValueAggregate) else metric.id, metric)
+        for operand in _operands_of(metric):
+            yield self._measure_use(_name_of(operand.metric), operand.metric, operand)
 
     def metric_uses(self) -> Iterator[MetricUse]:
         """지표를 집계하는 자리를 모두 낸다. `each`가 있으면 그 기간도 나누는 차원에 넣는다."""

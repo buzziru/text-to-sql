@@ -4,11 +4,14 @@ from datetime import date, timedelta
 
 from text_to_sql.ir import (
     IR,
+    Aggregated,
     Change,
     DimensionFilter,
     DimensionHaving,
     DimensionRef,
     Filter,
+    MetricUse,
+    OrderScope,
     PairDimension,
     PeriodUnit,
     RunningTotal,
@@ -16,30 +19,51 @@ from text_to_sql.ir import (
     TimeRangeFilter,
     ValueAggregate,
 )
-from text_to_sql.joins import dimension_nodes, order_concept, releases_orders, value_dimensions
+from text_to_sql.joins import JoinPlan, dimension_nodes, in_one_order, plan_joins, value_dimensions
 from text_to_sql.ontology import AS_OF_DATE, Metric, Ontology, RatioMetric, TimeDimension
 from text_to_sql.periods import Period, common, is_in, moved_back, periods_of, time_bounds, week_start
 from text_to_sql.validate import referenced_ids
 from text_to_sql.values import Grain
 
+_SCOPE_NAMES: dict[OrderScope, str] = {"delivered": "배송 완료 주문", "all": "모든 상태의 주문"}
+
+
+def basis_of(ir: IR, ontology: Ontology) -> list[str]:
+    """지표 열이 어떤 상태의 주문을 세었는지. 모든 열이 같으면 하나만, 다르면 열마다 낸다.
+
+    주문을 읽지 않는 열(상품 목록의 상품 수)에는 기준이 없다. 다른 지표로 나누거나 뺀 열은 그 지표의 기준도 함께 낸다.
+    """
+    found = {
+        metric.ref: list(dict.fromkeys(
+            _SCOPE_NAMES[use.orders] for use in ir.column_uses(metric) if _reads_orders(use, ontology)
+        ))
+        for metric in ir.metrics
+    }
+    kinds = {tuple(names) for names in found.values()}
+    if len(kinds) == 1 and all(len(names) == 1 for names in kinds):
+        return list(*kinds)
+    return [f"{column}: {'과 '.join(names)}" for column, names in found.items() if names]
+
+
+def _reads_orders(use: MetricUse, ontology: Ontology) -> bool:
+    if isinstance(use.metric, str):
+        items = ontology.base_metrics(use.metric)
+        starts_from_orders = any(item.default_filters for item in items)
+        metrics: list[Aggregated] = [item.id for item in items]
+    else:
+        starts_from_orders = in_one_order(use.metric.per, ontology)
+        metrics = [use.metric]
+    if starts_from_orders:
+        return True
+    plans = [
+        plan_joins(metric, use.dimensions, use.filters, ontology, use.per, use.params, use.orders) for metric in metrics
+    ]
+    return any(isinstance(plan, JoinPlan) and bool(plan.joins or plan.exists_filters) for plan in plans)
+
 
 def notes_of(ir: IR, ontology: Ontology) -> list[str]:
-    kinds = (_delivered_notes, _overlap_notes, _dimension_notes, _disordered_notes, _month_end_notes, _cut_week_notes)
+    kinds = (_overlap_notes, _dimension_notes, _disordered_notes, _month_end_notes, _cut_week_notes)
     return [note for notes in kinds for note in notes(ir, ontology)]
-
-
-def _delivered_notes(ir: IR, ontology: Ontology) -> list[str]:
-    """배송 완료 주문만 센 주문 수의 안내. 배송 완료로만 정의된 지표(지연 주문 수)에는 붙이지 않는다."""
-    names: dict[str, None] = {}
-    for metric in ir.metrics:
-        if isinstance(metric, ValueAggregate) or metric.orders != "delivered":
-            continue
-        item = ontology.metrics[metric.id]
-        if isinstance(item, RatioMetric) or not releases_orders(metric.id, ontology):
-            continue
-        if item.aggregation.counts_items and item.grain.concept == order_concept(ontology):
-            names[metric.name or _label(item)] = None
-    return [f"{name}: 배송 완료 주문 기준이다." for name in names]
 
 
 def _overlap_notes(ir: IR, ontology: Ontology) -> list[str]:
