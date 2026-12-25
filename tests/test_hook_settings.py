@@ -6,6 +6,7 @@ import agent_reads
 import pytest
 import shell_guard
 
+import review_diffs
 import test_marks
 from read_limit import SETTINGS
 
@@ -58,9 +59,14 @@ LAUNCHES = [
     *(Launch("PreToolUse", "agent_reads", by_agent(agent, "Write"), True) for agent in agent_reads.WRITABLE),
     *(
         Launch("PreToolUse", "shell_guard", shell(command, tool), True)
-        for command in (*sorted(shell_guard.READERS),"Get-Content", "sed -n 1p", "set -e", "grep -n x a.ipynb")
+        for command in (*sorted(shell_guard.READERS), "Get-Content", "sed -n 1p", "set -e", "grep -n x a.ipynb")
         for tool in ("Bash", "PowerShell")
     ),
+    *(
+        Launch("PreToolUse", script, {"tool_name": "Agent", "tool_input": {"subagent_type": agent}}, True)
+        for agent in review_diffs.AGENT_DIFFS for script in ("review_diffs", "test_marks")
+    ),
+    Launch("Stop", "test_marks", {"stop_hook_active": False}, True),
     Launch("PreToolUse", "shell_guard", shell("git status"), False),
     Launch("PreToolUse", "test_run_guard", shell("uv run pytest -q"), True),
     Launch("PreToolUse", "test_marks", by_agent(test_marks.REVIEWER, "Write"), True),
@@ -76,8 +82,7 @@ LAUNCHES = [
 
 
 @pytest.mark.parametrize("case", LAUNCHES, ids=[
-    f"{c.script}-{c.given['tool_name']}-{c.given.get('agent_type') or c.given['tool_input'].get('command', '')}"
-    for c in LAUNCHES
+    f"{c.event}-{c.script}-{json.dumps(c.given, ensure_ascii=False)}" for c in LAUNCHES
 ])
 def test_settings_start_each_hook_for_what_it_judges(case: Launch) -> None:
     assert launched(HOOKS, case.event, case.script, case.given) is case.expected
