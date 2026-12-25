@@ -17,6 +17,7 @@ from text_to_sql.ir import (
     Each,
     Elapsed,
     EntityDimension,
+    Filter,
     Having,
     MetricFilter,
     MetricRef,
@@ -270,6 +271,10 @@ def test_shown_totals_need_addable_metrics(case: Shown) -> None:
 ORDER_STATUS = DimensionRef(id="order_status")
 CANCELED = DimensionFilter(kind="dimension", dimension=ORDER_STATUS, op=Op.EQ, value="canceled")
 DELIVERED = DimensionFilter(kind="dimension", dimension=ORDER_STATUS, op=Op.EQ, value="delivered")
+IN_TRANSIT = SegmentFilter(kind="segment", rule="in_transit")
+NOT_IN_PROGRESS = SegmentFilter(kind="segment", rule="in_progress", negate=True)
+VALID = SegmentFilter(kind="segment", rule="valid_order")
+LATE = SegmentFilter(kind="segment", rule="late_delivery")
 ALL_ORDERS = MetricRef(id="order_count", orders="all")
 ORDER_SCOPES: tuple[OrderScope, ...] = ("delivered", "all")
 BY_STATE = DimensionRef(id="customer_state")
@@ -329,32 +334,32 @@ def test_only_metrics_within_one_order_release_delivered_in_every_place(
         assert list(ir_order_problems(build(releasable, "all"), ONTOLOGY)) == []
 
 
-def status_in_result(orders: OrderScope, status: DimensionFilter) -> IR:
+def status_in_result(orders: OrderScope, status: Filter) -> IR:
     return IR(metrics=[MetricRef(id="customer_count", orders=orders, filters=[status])])
 
 
-def status_in_ir(orders: OrderScope, status: DimensionFilter) -> IR:
+def status_in_ir(orders: OrderScope, status: Filter) -> IR:
     return IR(metrics=[MetricRef(id="customer_count", orders=orders)], filters=[status])
 
 
-def status_in_minus(orders: OrderScope, status: DimensionFilter) -> IR:
+def status_in_minus(orders: OrderScope, status: Filter) -> IR:
     calc = Minus(type="minus", metric="customer_count", orders=orders, filters=[status])
     return IR(metrics=[MetricRef(id="order_count", orders="all", calc=[calc])])
 
 
-def status_around_having(orders: OrderScope, status: DimensionFilter) -> IR:
+def status_around_having(orders: OrderScope, status: Filter) -> IR:
     condition = Having(metric="customer_count", orders=orders, op=Op.GT, value=0)
     return IR(metrics=[ALL_ORDERS], dimensions=[BY_STATE], filters=[status], having=[condition])
 
 
-def status_in_metric_filter(orders: OrderScope, status: DimensionFilter) -> IR:
+def status_in_metric_filter(orders: OrderScope, status: Filter) -> IR:
     condition = MetricFilter(
         kind="metric", metric="order_count", orders=orders, per="seller", op=Op.GTE, value=1, filters=[status],
     )
     return IR(metrics=[MetricRef(id="customer_count")], filters=[condition])
 
 
-def status_in_entity_dimension(orders: OrderScope, status: DimensionFilter) -> IR:
+def status_in_entity_dimension(orders: OrderScope, status: Filter) -> IR:
     dimension = EntityDimension(metric="order_count", orders=orders, per="seller", filters=[status], name="group")
     return IR(metrics=[MetricRef(id="customer_count")], dimensions=[dimension])
 
@@ -364,12 +369,14 @@ def status_in_entity_dimension(orders: OrderScope, status: DimensionFilter) -> I
     status_in_entity_dimension,
 ])
 def test_other_status_filter_needs_all_orders_in_every_place(
-    build: Callable[[OrderScope, DimensionFilter], IR]
+    build: Callable[[OrderScope, Filter], IR]
 ) -> None:
-    problems = list(ir_order_problems(build("delivered", CANCELED), ONTOLOGY))
-    assert len(problems) == 1, problems
-    assert list(ir_order_problems(build("all", CANCELED), ONTOLOGY)) == []
-    assert list(ir_order_problems(build("delivered", DELIVERED), ONTOLOGY)) == []
+    for beyond in (CANCELED, IN_TRANSIT, NOT_IN_PROGRESS):
+        problems = list(ir_order_problems(build("delivered", beyond), ONTOLOGY))
+        assert len(problems) == 1, problems
+        assert list(ir_order_problems(build("all", beyond), ONTOLOGY)) == []
+    for within in (DELIVERED, VALID, LATE):
+        assert list(ir_order_problems(build("delivered", within), ONTOLOGY)) == []
 
 
 def split_result(orders: OrderScope) -> IR:

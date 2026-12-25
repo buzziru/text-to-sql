@@ -32,6 +32,7 @@ def main(ids: list[str]) -> None:
                     print(f"-- 정답 SQL\n{sql}\n-- 컴파일한 SQL\n{compiled}")
                     print("정답:", con.sql(sql).fetchall()[:SHOWN_ROWS])
                     print("컴파일:", con.sql(compiled).fetchall()[:SHOWN_ROWS])
+                    print("기준:", ", ".join(result.basis))
                     for empty in result.without_values:
                         count = con.sql(empty.query.sql(dialect=DIALECT)).fetchall()
                         period = "비교 기간" if empty.change else "지금 기간"

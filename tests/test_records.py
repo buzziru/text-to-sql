@@ -187,6 +187,17 @@ class Ending(NamedTuple):
     code: int
 
 
+def make_trouble(trouble: str, pair: Pair) -> None:
+    pair.here.put("handoff.md", b"here")
+    if trouble == "secret":
+        pair.here.put("handoff.md", b"sk-" + b"a1" * 12)
+    if trouble == "clash":
+        pair.there.put("handoff.md", b"there")
+        pair.there.stop()
+    if trouble == "offline":
+        pair.here.repo.git("remote", "set-url", "origin", "../missing.git")
+
+
 @pytest.mark.parametrize("ending", [
     Ending("none", False, 0),
     Ending("secret", False, 2),
@@ -198,14 +209,7 @@ class Ending(NamedTuple):
 def test_stop_tells_about_trouble_and_blocks_once(
     ending: Ending, pair: Pair, monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str],
 ) -> None:
-    pair.here.put("handoff.md", b"here")
-    if ending.trouble == "secret":
-        pair.here.put("handoff.md", b"sk-" + b"a1" * 12)
-    if ending.trouble == "clash":
-        pair.there.put("handoff.md", b"there")
-        pair.there.stop()
-    if ending.trouble == "offline":
-        pair.here.repo.git("remote", "set-url", "origin", "../missing.git")
+    make_trouble(ending.trouble, pair)
     monkeypatch.chdir(pair.here.folder)
 
     assert records.main("stop", blocked_before=ending.blocked_before) == ending.code
@@ -222,3 +226,20 @@ def test_records_fixed_after_a_block_are_uploaded(pair: Pair, monkeypatch: pytes
     assert records.main("stop", blocked_before=True) == 0
     pair.there.start()
     assert pair.there.has("handoff.md") == b"fixed"
+
+
+@pytest.mark.parametrize("mode", ["start", "create"])
+@pytest.mark.parametrize("ending", [
+    Ending("none", False, 0), Ending("secret", False, 0), Ending("clash", False, 0), Ending("offline", False, 1),
+], ids=lambda ending: ending.trouble)
+def test_other_modes_print_trouble_and_fail_only_when_not_synced(
+    mode: str, ending: Ending, pair: Pair, monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str],
+) -> None:
+    make_trouble(ending.trouble, pair)
+    monkeypatch.chdir(pair.here.folder)
+
+    assert records.main(mode) == ending.code
+    out, err = capfd.readouterr()
+    assert bool(out) is (ending.trouble != "none")
+    assert "systemMessage" not in out
+    assert not err

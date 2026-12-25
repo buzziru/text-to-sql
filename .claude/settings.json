@@ -88,7 +88,7 @@
           },
           {
             "type": "command",
-            "command": "input=$(cat); case \"$input\" in *pulls*) printf '%s' \"$input\" | uv run --no-sync --project \"$CLAUDE_PROJECT_DIR\" python \"$CLAUDE_PROJECT_DIR/.claude/hooks/pr_path.py\";; esac"
+            "command": "input=$(cat); case \"$input\" in *pulls*|*createPullRequest*) printf '%s' \"$input\" | uv run --no-sync --project \"$CLAUDE_PROJECT_DIR\" python \"$CLAUDE_PROJECT_DIR/.claude/hooks/pr_path.py\";; esac"
           }
         ]
       },

@@ -220,9 +220,12 @@ class SegmentFilter(_Model):
 class Counted(_Model):
     """지표가 세는 주문의 범위.
 
-    지표는 배송 완료 주문만 센다. `orders`가 `all`이면 취소와 배송 중을 포함한 모든 상태의 주문을 센다. 일부
-    상태만 세려면(취소한 주문 수) `all`로 두고 `filters`에 주문 상태 조건을 건다. 주문 상태로 결과를 나눌 때도
-    `all`로 둔다. 적은 지표에만 걸리므로 다른 지표와 개체별 지표 조건에는 따로 적는다.
+    지표는 배송 완료 주문만 센다. `orders`가 `all`이면 취소와 배송 중을 포함한 모든 상태의 주문을 센다.
+    질문이 "주문 수"만 말하면 그대로 두고, "주문했다"처럼 상태와 상관없이 주문한 것이나 취소, 전체 주문을
+    말하면 `all`로 둔다. 고객을 꾸미는 말("주문한 고객", "두 번 이상 주문한 고객")이면 그대로 둔다. 일부
+    상태만 세려면(취소한 주문 수, 진행 중인 주문 수) `all`로 두고 `filters`에 주문 상태 조건이나 그 상태를
+    고르는 업무 규칙을 건다. 주문 상태로 결과를 나눌 때도 `all`로 둔다.
+    적은 지표에만 걸리므로 다른 지표와 개체별 지표 조건에는 따로 적는다.
     """
 
     orders: OrderScope = "delivered"
@@ -895,6 +898,16 @@ class Limit(_Model):
     per: list[str] = []
 
 
+def _operands_of(metric: ResultMetric) -> list[Minus | Divide]:
+    found: list[Minus | Divide] = []
+    for calc in metric.calc:
+        if isinstance(calc, (Minus, Divide)):
+            found.append(calc)
+        if isinstance(calc, Minus) and isinstance(first := metric.calc[0], Divide):
+            found.append(divisor_of(calc, first))
+    return found
+
+
 @dataclass(frozen=True)
 class MetricUse:
     """지표나 차원값의 집계를 한 번 집계하는 자리와, 그 집계에 걸리는 것."""
@@ -994,20 +1007,19 @@ class IR(_Model):
 
     def operands(self) -> list[Minus | Divide]:
         """지표 열에서 빼거나 나눌 지표들. `divide` 뒤에 `minus`가 있으면 뺄 지표를 나눌 지표도 낸다."""
-        found: list[Minus | Divide] = []
-        for metric in self.metrics:
-            for calc in metric.calc:
-                if isinstance(calc, (Minus, Divide)):
-                    found.append(calc)
-                if isinstance(calc, Minus) and isinstance(first := metric.calc[0], Divide):
-                    found.append(divisor_of(calc, first))
-        return found
+        return [operand for metric in self.metrics for operand in _operands_of(metric)]
 
     def all_filters(self) -> Iterator[Filter]:
         """IR, 지표와 피연산자, 개체별 집계 차원에 걸린 조건을 안쪽 조건까지 모두 낸다."""
         entities = [d for d in self.dimensions if isinstance(d, EntityDimension)]
         for owner in (self, *self.metrics, *self.operands(), *entities):
             yield from _flat_filters(owner.filters)
+
+    def column_uses(self, metric: ResultMetric) -> Iterator[MetricUse]:
+        """지표 열 하나를 계산하려고 집계하는 자리를 낸다."""
+        yield self._measure_use(metric.ref, metric if isinstance(metric, ValueAggregate) else metric.id, metric)
+        for operand in _operands_of(metric):
+            yield self._measure_use(_name_of(operand.metric), operand.metric, operand)
 
     def metric_uses(self) -> Iterator[MetricUse]:
         """지표를 집계하는 자리를 모두 낸다. `each`가 있으면 그 기간도 나누는 차원에 넣는다."""

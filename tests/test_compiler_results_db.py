@@ -937,6 +937,63 @@ def test_values_that_are_never_empty_are_not_reported() -> None:
     assert compiled({"metrics": [counted("customer_city", "order")]}).without_values == []
 
 
+ALL_ORDERS = {"id": "order_count", "orders": "all"}
+DELIVERED_ORDERS = {"id": "order_count", "name": "delivered"}
+CANCELED = {"kind": "dimension", "dimension": {"id": "order_status"}, "op": "=", "value": "canceled"}
+DELIVERED = {**CANCELED, "value": "delivered"}
+IN_PROGRESS = {"kind": "segment", "rule": "in_progress"}
+SOLD_A_LOT = {"kind": "metric", "metric": "order_item_count", "per": "product", "op": ">=", "value": 100}
+
+
+class BasisCase(NamedTuple):
+    metrics: list[dict[str, Any]]
+    basis: list[str]
+    dimensions: list[dict[str, Any]] = []
+
+
+BASIS_CASES = {
+    "several_metrics": BasisCase(
+        [{"id": "customer_count"}, {"id": "average_order_value"}, {"id": "median_days_to_second_purchase"}],
+        ["배송 완료 주문"],
+    ),
+    "every_status": BasisCase([ALL_ORDERS, {"id": "customer_count", "orders": "all"}], ["모든 상태의 주문"]),
+    "both": BasisCase([ALL_ORDERS, DELIVERED_ORDERS], ["order_count: 모든 상태의 주문", "delivered: 배송 완료 주문"]),
+    "minus_another_basis": BasisCase(
+        [{**ALL_ORDERS, "calc": [{"type": "minus", "metric": "order_count"}]}],
+        ["order_count: 모든 상태의 주문과 배송 완료 주문"],
+    ),
+    "cities_of_orders": BasisCase([counted("customer_city", "order")], ["배송 완료 주문"]),
+    "products_in_the_catalog": BasisCase([{"id": "product_count"}], []),
+    "catalog_beside_orders": BasisCase(
+        [{"id": "product_count"}, {"id": "order_count"}], ["order_count: 배송 완료 주문"],
+    ),
+    "chosen_status": BasisCase([{**ALL_ORDERS, "filters": [CANCELED]}], ["조건으로 고른 상태의 주문"]),
+    "chosen_rule": BasisCase([{**ALL_ORDERS, "filters": [IN_PROGRESS]}], ["조건으로 고른 상태의 주문"]),
+    "chosen_status_is_delivered": BasisCase([{**ALL_ORDERS, "filters": [DELIVERED]}], ["배송 완료 주문"]),
+    "share_of_a_status": BasisCase(
+        [{**ALL_ORDERS, "filters": [CANCELED], "calc": [{"type": "divide", "metric": "order_count", "orders": "all"}]}],
+        ["order_count: 조건으로 고른 상태의 주문과 모든 상태의 주문"],
+    ),
+    "value_computed_from_orders": BasisCase([
+        {"aggregate": "avg", "of": {"id": "purchase_date_count"}, "per": "customer", "name": "purchase_dates"},
+        {"aggregate": "avg", "of": {"id": "seller_longest_streak"}, "per": "seller", "name": "streak"},
+    ], ["배송 완료 주문"]),
+    "products_chosen_by_sales": BasisCase([{"id": "product_count", "filters": [SOLD_A_LOT]}], ["배송 완료 주문"]),
+    "products_that_were_ordered": BasisCase([{"id": "product_count"}], ["배송 완료 주문"], [{"id": "customer_state"}]),
+}
+
+
+def test_order_count_says_it_counts_delivered_orders() -> None:
+    result = compiled({"metrics": [{"id": "order_count"}]})
+    assert (result.basis, result.notes) == (["배송 완료 주문"], [])
+
+
+@pytest.mark.parametrize("case", BASIS_CASES.values(), ids=BASIS_CASES)
+def test_result_tells_which_orders_were_counted(case: BasisCase) -> None:
+    result = compiled({"metrics": case.metrics, "dimensions": case.dimensions})
+    assert result.basis == case.basis
+
+
 @pytest.mark.parametrize("dimension", [
     "customer_state", "first_purchase_date", "late_delivery_status", "payment_type", "product_category",
     "purchase_date", "review_record_score", "seller_state",
@@ -1046,6 +1103,10 @@ def month_is(op: str, value: str | list[str]) -> dict[str, Any]:
     return {"kind": "dimension", "dimension": MONTH, "op": op, "value": value}
 
 
+def day_is(op: str, value: str | list[str]) -> dict[str, Any]:
+    return {"kind": "dimension", "dimension": {"id": "purchase_date", "grain": "day"}, "op": op, "value": value}
+
+
 CUT_MARCH = [
     "2018-02-26에 시작하는 주는 2018-03-01부터의 값이라 한 주가 다 차지 않았다.",
     "2018-03-26에 시작하는 주는 2018-03-31까지의 값이라 한 주가 다 차지 않았다.",
@@ -1082,6 +1143,22 @@ WEEK_CASES = {
         "2018-03-26에 시작하는 주는 2018-04-01부터의 값이라 한 주가 다 차지 않았다.",
         CUT_LAST_WEEK,
     ]),
+    "weeks_without_a_day": WeekCase(BY_WEEK, [during("2017-11-20", "2017-12-04"), day_is("!=", "2017-11-24")], [
+        "2017-11-20에 시작하는 주는 2017-11-24 하루를 뺀 값이라 한 주가 다 차지 않았다.",
+    ]),
+    "weeks_without_days_in_a_row": WeekCase(
+        BY_WEEK, [during("2017-11-20", "2017-12-04"), day_is("not_in", ["2017-11-23", "2017-11-24"])],
+        ["2017-11-20에 시작하는 주는 2017-11-23부터 2017-11-24까지를 뺀 값이라 한 주가 다 차지 않았다."],
+    ),
+    "weeks_without_a_monday": WeekCase(BY_WEEK, [during("2017-11-20", "2017-12-04"), day_is("!=", "2017-11-20")], [
+        "2017-11-20에 시작하는 주는 2017-11-21부터의 값이라 한 주가 다 차지 않았다.",
+    ]),
+    "last_weeks_of_another_time_without_the_last_month": WeekCase(
+        {"metrics": [ORDERS, {**ORDERS, "name": "delivered", "split_by": {"purchase_date": "delivered_date"},
+                              "filters": [{**LAST_WEEKS, "dimension": "delivered_date"}]}],
+         "dimensions": [MONTH],
+         "having": [{"dimension": "purchase_date", "op": "<", "value": "2018-08-01"}]}, [], [],
+    ),
     "mondays_of_weeks": WeekCase(BY_WEEK, [
         {"kind": "dimension", "dimension": {"id": "purchase_date", "grain": "day_of_week"}, "op": "=", "value": 1},
     ], []),

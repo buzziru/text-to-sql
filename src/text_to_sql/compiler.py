@@ -49,7 +49,7 @@ from text_to_sql.ir import (
     divisor_of,
 )
 from text_to_sql.joins import aggregation_of
-from text_to_sql.notes import notes_of
+from text_to_sql.notes import basis_of, notes_of
 from text_to_sql.ontology import CategoryDimension, Ontology, RatioMetric
 from text_to_sql.periods import moved_back, time_bounds
 from text_to_sql.values import Grain, Op, Scalar
@@ -82,7 +82,8 @@ class Compiled:
     """`columns`는 결과 열의 이름이고 앞의 `dimensions`개가 차원이다.
 
     `null_labels`는 빈 값이 NULL로 남는 차원 열과, 그 값을 보일 때 쓸 이름이다. `has_total`이면 마지막 행이 합계다.
-    `notes`는 결과와 함께 보여 줄 안내다. `without_values`는 가짓수를 센 값마다 결과와 함께 알릴 빈 값의 수이고, 0이면
+    `basis`는 어떤 상태의 주문을 세었는지이고, 결과마다 보인다. `notes`는 그 결과에서만 조심할 점을 알리는 안내다.
+    `without_values`는 가짓수를 센 값마다 결과와 함께 알릴 빈 값의 수이고, 0이면
     알리지 않는다.
     """
 
@@ -91,6 +92,7 @@ class Compiled:
     dimensions: int
     null_labels: dict[str, str]
     has_total: bool
+    basis: list[str]
     notes: list[str]
     without_values: list[WithoutValue]
 
@@ -139,6 +141,7 @@ def compile_ir(ir: IR, ontology: Ontology) -> Compiled:
         dimensions=len(table.names),
         null_labels=table.null_labels(),
         has_total=ir.totals is not None,
+        basis=basis_of(ir, ontology),
         notes=notes_of(ir, ontology),
         without_values=table.without_values,
     )
