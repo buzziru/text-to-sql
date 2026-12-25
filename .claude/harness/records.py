@@ -3,6 +3,8 @@
 records.py create   브랜치를 처음 만든다. 다른 명령은 원격에 브랜치가 없으면 아무 일도 하지 않는다.
 records.py start    원격에서 바뀐 것을 받고 여기서 바뀐 것을 올린다(SessionStart).
 records.py stop     여기서 바뀐 것이 있을 때만 원격과 맞춘다(Stop).
+
+삭제는 옮기지 않는다. 한쪽에서 없어진 파일은 다른 쪽에서 되받는다.
 """
 
 import io
@@ -25,11 +27,21 @@ SECRET = re.compile(
     rb"|\bdp\.(?:pt|st|ct)\.[A-Za-z0-9_-]{16,}|\bhf_[A-Za-z0-9]{20,}|\bdapi[0-9a-f]{32}|-----BEGIN [A-Z ]*PRIVATE KEY"
 )
 
+ONLINE = ("-c", "http.lowSpeedLimit=1", "-c", "http.lowSpeedTime=20")
+
 Tree = dict[str, str]
 
 
 class SecretFound(Exception):
     pass
+
+
+def field(line: bytes, name: str) -> str | None:
+    """관찰 기록 한 줄의 값. 읽지 못하는 줄이면 `None`이다."""
+    try:
+        return json.loads(line).get(name, "")
+    except ValueError:
+        return None
 
 
 class Repo:
@@ -40,8 +52,9 @@ class Repo:
 
     def raw(self, *args: str, given: bytes = b"", env: dict[str, str] | None = None) -> bytes:
         run = subprocess.run(
-            ["git", "-c", "core.autocrlf=false", *args],
-            cwd=self.cwd, input=given, capture_output=True, env={**os.environ, **(env or {})},
+            ["git", "-c", "core.autocrlf=false", *ONLINE, *args],
+            cwd=self.cwd, input=given, capture_output=True,
+            env={**os.environ, "GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "never", **(env or {})},
         )
         if run.returncode:
             raise RuntimeError(f"git {args[0]}: {run.stderr.decode('utf-8', 'replace').strip()}")
@@ -58,11 +71,13 @@ class Repo:
             return self.git_dir / "solo-harness" / QUEUE
         return self.root / name if name == "handoff.md" else self.root / "_workspace" / name
 
-    def queue(self, check_passes: bool) -> list[bytes]:
-        """관찰 기록의 줄. 전체 검사 통과 기록은 이 컴퓨터에서 돌린 결과라 올리지 않는다."""
+    def queue(self) -> list[bytes]:
         path = self.path(QUEUE)
-        lines = path.read_bytes().splitlines() if path.is_file() else []
-        return [line for line in lines if line.strip() and (json.loads(line)["kind"] == "check-pass") == check_passes]
+        return path.read_bytes().splitlines() if path.is_file() else []
+
+    def shared_queue(self) -> list[bytes]:
+        """올릴 관찰 기록. 전체 검사 통과 기록은 이 컴퓨터에서 돌린 결과라 뺀다."""
+        return [line for line in self.queue() if field(line, "kind") not in (None, "check-pass")]
 
     def local(self) -> Tree:
         names = [
@@ -76,7 +91,7 @@ class Repo:
         paths = "".join(f"{self.path(name).as_posix()}\n" for name in names).encode()
         blobs = self.git("hash-object", "-w", "--no-filters", "--stdin-paths", given=paths).split() if names else []
         tree = dict(zip(names, blobs, strict=True))
-        if lines := self.queue(check_passes=False):
+        if lines := self.shared_queue():
             tree[QUEUE] = self.blob(lines)
         return tree
 
@@ -111,8 +126,6 @@ class Repo:
                 raise SecretFound(name)
 
     def write(self, tree: Tree, before: Tree, commit: str) -> None:
-        for name in before.keys() - tree.keys():
-            self.path(name).unlink(missing_ok=True)
         changed = {name for name, blob in tree.items() if before.get(name) != blob}
         if not changed:
             return
@@ -123,7 +136,8 @@ class Repo:
                     continue
                 data = content.read()
                 if member.name == QUEUE:
-                    data += b"".join(line + b"\n" for line in self.queue(check_passes=True))
+                    received = set(data.splitlines())
+                    data += b"".join(line + b"\n" for line in self.queue() if line not in received)
                 path = self.path(member.name)
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_bytes(data)
@@ -135,16 +149,18 @@ def merged(repo: Repo, base: Tree, ours: Tree, theirs: Tree) -> tuple[Tree, list
     clashes: list[str] = []
     for name in sorted(base.keys() | ours.keys() | theirs.keys()):
         was, here, there = base.get(name), ours.get(name), theirs.get(name)
-        blob = there if here == was else here
-        if here != was and there != was and here != there:
-            if name == QUEUE and here and there:
-                lines = repo.raw("cat-file", "blob", there).splitlines()
-                seen = set(lines)
-                blob = repo.blob(lines + [x for x in repo.raw("cat-file", "blob", here).splitlines() if x not in seen])
-            elif here and there:
-                clashes.append(name)
-            else:
-                blob = here or there
+        if not here or not there:
+            blob = here or there
+        elif here == was:
+            blob = there
+        else:
+            blob = here
+            if there not in (was, here):
+                if name == QUEUE:
+                    lines = [line for one in (there, here) for line in repo.raw("cat-file", "blob", one).splitlines()]
+                    blob = repo.blob(sorted(dict.fromkeys(lines), key=lambda line: field(line, "at") or ""))
+                else:
+                    clashes.append(name)
         if blob:
             result[name] = blob
     return result, clashes
@@ -167,7 +183,12 @@ def sync(repo: Repo, *, fetch: bool, create: bool = False) -> list[str]:
     else:
         repo.refuse_secrets(result, theirs)
         commit = repo.commit(result, [remote] if remote else [])
-        repo.git("push", "-q", "origin", f"{commit}:{BRANCH}")
+        try:
+            repo.git("push", "-q", "origin", f"{commit}:{BRANCH}")
+        except RuntimeError:
+            if repo.fetch() == remote:
+                raise
+            return sync(repo, fetch=True, create=create)
     for name in clashes:
         copy = repo.root / "_workspace" / "tmp" / "records" / name
         copy.parent.mkdir(parents=True, exist_ok=True)
@@ -177,26 +198,34 @@ def sync(repo: Repo, *, fetch: bool, create: bool = False) -> list[str]:
     return clashes
 
 
-def main(mode: str) -> int:
-    if mode == "stop" and json.loads(sys.stdin.buffer.read() or b"{}").get("stop_hook_active"):
-        return 0
+def main(mode: str, *, blocked_before: bool = False) -> int:
+    """`blocked_before`는 Stop hook이 이미 한 번 막은 답인지를 뜻한다. 그때는 맞추되 다시 막지 않는다."""
+    for_claude = True
     try:
         clashes = sync(Repo(), fetch=mode != "stop", create=mode == "create")
-    except SecretFound as found:
-        print(f"{found}에 비밀 값으로 보이는 문자열이 있어 기록을 올리지 않았다. 지운 뒤 다시 맞춘다.", file=sys.stderr)
-        return 2
-    except RuntimeError as error:
-        print(f"작업 기록을 원격과 맞추지 못했다. 여기 파일은 그대로다. {error}", file=sys.stderr)
-        return 1
-    if clashes:
-        message = (
+        message = clashes and (
             f"다른 세션도 고친 기록이 있다: {', '.join(clashes)}. "
             "여기 것을 올렸고, 다른 쪽은 `_workspace/tmp/records/`에 두었다. 빠진 내용을 합친다."
         )
-        print(message, file=sys.stderr if mode == "stop" else sys.stdout)
-        return 2 if mode == "stop" else 0
+    except SecretFound as found:
+        message = f"{found}에 비밀 값으로 보이는 문자열이 있어 기록을 올리지 않았다. 지우면 답을 마칠 때 다시 올린다."
+    except RuntimeError as error:
+        for_claude = False
+        message = f"작업 기록을 원격과 맞추지 못했다. 여기 파일은 그대로다. {error}"
+
+    if not message:
+        return 0
+    if mode != "stop":
+        print(message)
+        return 0 if for_claude else 1
+    if for_claude and not blocked_before:
+        print(message, file=sys.stderr)
+        return 2
+    print(json.dumps({"systemMessage": message}))
     return 0
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1]))
+    MODE = sys.argv[1]
+    EVENT = json.loads(sys.stdin.buffer.read() or b"{}") if MODE == "stop" else {}
+    sys.exit(main(MODE, blocked_before=bool(EVENT.get("stop_hook_active"))))
