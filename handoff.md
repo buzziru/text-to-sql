@@ -30,7 +30,7 @@
    - 사용자 결정: IR 방식은 세 번씩 잰다. 기준선은 테이블 구조만 받는 SQL(`--methods schema`)이다. 평가 문장을 고친 `86b4fb8` 뒤의 측정으로 기준선과 정의까지 준 SQL(`sql`)을 고정하고 다시 재지 않는다. IR이나 온톨로지를 고치면 IR 방식만 재고 `--baseline`에 그 결과 파일을 준다.
    - 평가 문장은 D10, D13, D26, D28, D30과 T34, T45, T52를 사용자 확인을 받아 고쳤다. 정답은 그대로다.
    - 사용자 결정: 테스트용은 마지막 측정 때 IR 방식, 기준선, 정의까지 준 SQL을 모두 잰다.
-   - `hidden`까지 넣고 다시 잰 기록은 `eval/runs/`의 `f70bbed` 파일 둘이다. 평가 r16과 검토 2라운드(마지막)를 `cf2e3c0`으로 받는 중이다. must가 없으면 남은 should는 여기에 적고 PR을 연다.
+   - `hidden`까지 넣고 다시 잰 기록은 `eval/runs/`의 `f70bbed` 파일 둘이다. 평가와 검토를 마치고 https://github.com/buzziru/text-to-sql/pull/62 를 열었다. 다음 PR에서 고칠 should: `src/text_to_sql/ir.py`의 `IR` 설명에 숨긴 지표는 `totals: shown`의 제한에서 빠진다고 적기, `extend-ontology-ir` 스킬 5단계의 "지난 파일은 고치지 않는다"를 지우기.
 
 ## 다음 작업 PR에 함께 넣을 것
 

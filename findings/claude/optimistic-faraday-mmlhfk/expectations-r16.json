@@ -1,0 +1,14 @@
+[
+  {
+    "test": "test_result_follows_the_rule[hidden_average_can_pick_the_rows_a_total_adds]",
+    "expected": "배송 완료 주문을 고객 주로 묶어 주문별 리뷰 점수의 평균(리뷰 없는 주문 제외)이 높은 순, 같으면 주 오름차순으로 5곳을 고른다. 결과 열은 주와 주문 수뿐이고, 끝에 '합계'와 그 5곳 주문 수의 합을 둔 행을 더해 6행이다. 숨긴 평균은 열에도 합계에도 나오지 않는다. gold.fact_orders가 주문당 한 행이라 COUNT(*)가 주문 수와 같다. 테스트의 SQL과 같다. 수치는 실행하지 않고 식으로만 대조했다.",
+    "canon": "src/text_to_sql/ir.py:967 (shown), src/text_to_sql/ir.py:781 (hidden), src/text_to_sql/ir.py:914 (같은 값의 순서), ontology/metrics/review.yaml:10, ontology/metrics/order_count.yaml:9, ontology/CLAUDE.md:61 (합계 행)",
+    "wrong_reading": "합계를 보이는 5곳이 아니라 모든 주의 주문 수로 더한다"
+  },
+  {
+    "test": "test_rows_keep_the_order_of_a_hidden_metric",
+    "expected": "2017년에 구매한 배송 완료 주문을 구매 월로 묶어, 주문 수가 많은 순, 같으면 월 오름차순으로 3개 월을 고르고 월과 고객 수(customer_unique_id의 가짓수)만 그 순서로 낸다. 숨긴 주문 수는 열로 내지 않는다. 테스트의 SQL과 같다. 수치는 실행하지 않고 식으로만 대조했다.",
+    "canon": "src/text_to_sql/ir.py:781 (hidden), src/text_to_sql/ir.py:914 (같은 값의 순서), ontology/metrics/customer_count.yaml:9, ontology/metrics/order_count.yaml:9",
+    "wrong_reading": "숨긴 지표를 결과에서 빼면서 정렬도 버려 행이 주문 수 순서로 놓이지 않거나, 숨긴 지표를 열로 함께 낸다"
+  }
+]
