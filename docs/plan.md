@@ -66,7 +66,7 @@
 - DB: Databricks Free Edition. DuckDB가 개발·평가의 정본이고, 컴파일러가 sqlglot으로 Databricks 방언을 낸다. silver·gold 테이블은 Parquet로 내보내 Databricks에 올린다. Free Edition은 비상업 용도로 한정되고, 할당량을 넘으면 그날 컴퓨트가 꺼진다.
 - 배포를 마치면 기록용 브랜치 `records`를 원격에서 지운다.
 - 비용과 오남용 방지: 방문자는 인사 담당자와 면접관으로 보고, 사용자 본인의 키로 돌린다.
-  - Console 키에 월 지출 한도를 건다(예: $10).
+  - OpenRouter 키에 지출 한도를 건다(예: 월 $10).
   - IP당 하루 질문 수(예: 10회)와 전체 하루 상한(예: 200회)을 둔다. 질문 길이는 300자로 제한한다.
   - 예시 질문의 결과는 정적 JSON으로 Vercel에 함께 배포한다. 백엔드와 Databricks가 잠들어 있어도 바로 보이고, 호출 상한에 세지 않는다.
   - DB 연결은 읽기 전용으로 열고, 컴파일러가 만든 SQL만 실행한다. 결과 행 수와 실행 시간에도 상한을 둔다.
@@ -79,7 +79,7 @@
 | 1 | silver와 gold를 함께 다시 만드는 SQL과 실행기 | 실행기로 bronze에서 silver와 gold를 다시 만들면 지금 DB의 silver, gold와 같은 결과가 나온다 |
 | 2 | IR 스키마 초안, cohort·RFM gold 마트(사용자), 단일 턴 평가셋. 정답 IR을 쓰려면 스키마가 있어야 하므로 초안을 가장 먼저 만든다 | 평가 절의 크기만큼 테스트용과 개발용 뜻에 `eval/CLAUDE.md`대로 정답이 붙는다 |
 | 3 | 온톨로지 보강, 로더·검증기, IR 스키마 확정, 컴파일러 | 평가셋에서 답할 질문마다 정답 IR이 있고, 그것을 컴파일한 SQL의 결과가 정답 SQL의 결과와 같다 |
-| 4 | Console 크레딧 확인, LLM 어댑터와 평가 실행기 | 테스트용 질문에서 두 지표를 재고, LLM이 SQL을 직접 쓰는 기준선과 비교한다 |
+| 4 | LLM 어댑터와 평가 실행기 | 테스트용 질문에서 두 지표를 재고, LLM이 SQL을 직접 쓰는 기준선과 비교한다 |
 | 5 | 배포 환경 확인, FastAPI 백엔드, Next.js 프런트엔드, 배포. 프런트엔드는 4단계가 어느 정도 진행되면 함께 시작할 수 있다 | 데모 URL에서 예시 질문과 자유 질문이 동작한다 |
 | 6 | 다중 턴(3\~5턴) 메모리와 다중 턴 평가셋 | 다중 턴 평가셋에서 IR 일치를 잰다 |
 | 7 | 탐색과 원인 추정 | 시작할 때 다시 인터뷰해 정한다 |
@@ -107,7 +107,7 @@
 
 ### 먼저 확인할 것
 
-Console 크레딧은 4단계를, 나머지는 5단계를 시작할 때 확인한다. Databricks와 ZeroGPU의 결과에 따라 배포 결정이 바뀐다.
+5단계를 시작할 때 확인한다. Databricks와 ZeroGPU의 결과에 따라 배포 결정이 바뀐다.
 
 - **Databricks 외부 접속**: Free Edition에서 개인 액세스 토큰(PAT)을 만들어 로컬 Python에서 `SELECT 1`과 Parquet로 올린 테이블 조회가 되는지 본다. 공식 문서로는 확인하지 못했다. 안 되면 MotherDuck이나 백엔드에 DuckDB 파일을 두는 방식으로 돌아간다. DuckDB가 정본이라 바꿀 때 다시 할 일은 적다.
 - **ZeroGPU Gradio Space**: 아래 세 가지를 본다. 안 되면 Render로 간다.
@@ -115,7 +115,6 @@ Console 크레딧은 4단계를, 나머지는 5단계를 시작할 때 확인한
   - GPU를 쓰지 않는 CPU 작업만으로 문제없이 도는지
   - 잠드는 조건이 CPU Basic의 48시간과 같은지
 - **커넥터**: 이 저장소에서 꺼 둔 Vercel과 Hugging Face 커넥터를 켠다. `.claude/settings.json`의 `permissions.deny`에서 두 줄을 지운다. PC에서는 `.claude/settings.local.json`의 `deniedMcpServers`에서도 지운다.
-- **Console 크레딧**: Billing 화면에서 잔액과 만료일을 확인한다.
 
 ### 5단계에서 할 일
 
