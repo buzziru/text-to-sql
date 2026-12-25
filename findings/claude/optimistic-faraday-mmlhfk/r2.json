@@ -1,0 +1,4 @@
+{"task": "claude/optimistic-faraday-mmlhfk", "round": 2, "commit": "ec433daa722ba15728c2fed6ce5ef0860aeb569d", "date": "2026-12-25",
+ "evaluator": "code-evaluator", "rubric": ".claude/rubrics/code.md",
+ "inputs": ["ontology/business_rules/in_progress.yaml", "ontology/business_rules/in_transit.yaml", "ontology/business_rules/valid_order.yaml", "ontology/metrics/order_item_count.yaml", "scripts/show_compiled.py", "src/text_to_sql/compiler.py", "src/text_to_sql/ir.py", "src/text_to_sql/joins.py", "src/text_to_sql/notes.py", "src/text_to_sql/validate.py", "tests/test_compiler_results_db.py", "tests/test_hook_settings.py", "tests/test_open_pr.py", "tests/test_records.py", "tests/test_validate.py"],
+ "findings": []}
