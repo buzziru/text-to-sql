@@ -24,17 +24,15 @@
 5. 다음은 4단계다. `docs/plan.md`의 4단계와 "4단계에서 할 일"을 보고, 시작할 때 범위를 사용자와 정한다.
    - 1번(LLM 연결)은 https://github.com/buzziru/text-to-sql/pull/60 으로 병합됐다. 모델은 Gemma 4 31B(OpenRouter의 PrimeIntellect)로 정했다(사용자 결정). Claude는 재지 않는다.
    - Gemma 4 31B는 이 클라우드 환경에서 부를 수 있다. Doppler의 `OPENROUTER_API`를 `api.doppler.com`에서 받아 그 명령에만 넘긴다(Doppler 토큰은 환경의 Network secrets, `openrouter.ai`는 허용 도메인). 키 값은 출력하지 않는다.
-   - 2번(평가 실행기)은 https://github.com/buzziru/text-to-sql/pull/61 로 병합됐다. 최종 측정 때 함께 잴 첫 측정의 코드는 커밋 `86b4fb8`이다. 다음은 3번(개선)이고, 범위를 사용자와 정한 뒤 시작한다.
+   - 2번(평가 실행기)은 https://github.com/buzziru/text-to-sql/pull/61 로 병합됐다. 최종 측정 때 함께 잴 첫 측정의 코드는 커밋 `86b4fb8`이다.
+   - 3번(개선)은 작업 브랜치에서 한다. 끝난 것: 할부와 결제 순번의 제약과 품질 뷰, T22 문장, 앞 PR의 should 여섯, IR 형식 통일(`each.dimension`, 차원을 id나 객체로 적기), 빠뜨린 선택을 되짚기(`src/text_to_sql/confirm.py`). 남은 것: 오역 문항(질문을 사용자에게 보이고 확인받은 뒤 정답을 만든다), 전체를 세 번 재기 한 번, 평가와 검토, PR. 고치는 동안에는 전체를 재지 않는다(사용자 결정).
    - 사용자 결정: IR 방식은 세 번씩 잰다. 기준선은 테이블 구조만 받는 SQL(`--methods schema`)이다. 평가 문장을 고친 `86b4fb8` 뒤의 측정으로 기준선과 정의까지 준 SQL(`sql`)을 고정하고 다시 재지 않는다. IR이나 온톨로지를 고치면 IR 방식만 재고 `--baseline`에 그 결과 파일을 준다.
-   - 3번(개선)에서 볼 것: 세 번 모두 틀린 D15(날짜 조건 `>`), D26(`split_by`를 쓰지 못함), D27(`per`로 고른 개체에 기간을 빠뜨림), D29(그달에 처음 판 판매자), D30(`each`의 꼴). `dimension`이 `DimensionFilter`에서는 객체, `TimeRangeFilter`에서는 문자열이다.
    - 평가 문장은 D10, D13, D26, D28, D30과 T34, T45, T52를 사용자 확인을 받아 고쳤다. 정답은 그대로다.
    - 사용자 결정: 테스트용은 마지막 측정 때 IR 방식, 기준선, 정의까지 준 SQL을 모두 잰다.
-   - 사용자 답을 기다리는 것: 할부 0회인 신용카드 결제 2건을 `sql/silver/03_order_payments.sql`에서 1회(일시불)로 고칠지. 고치면 T22의 문장은 그대로 둔다.
+   - 사용자 답을 기다리는 것: 오역 문항의 질문 초안.
 
 ## 다음 작업 PR에 함께 넣을 것
 
-- 평가 실행기 PR의 2라운드 평가에서 남은 should 셋(`scripts/evaluate.py`): 정답 SQL의 오류도 LLM의 오답으로 셈, 그 분기와 "이미 쟀다" 분기의 테스트가 없음, 파일 이름에 `--rounds`와 `--every-sentence`가 없어 둘만 바꿔 다시 재지 못함.
-- 평가 실행기 PR의 2라운드 검토에서 남은 should 셋: `docs/plan.md`의 "기준선에는 테이블 구조만 준다"를 `eval/CLAUDE.md`의 표와 맞추기, `scripts/ask.py`의 `--model` 기본값을 Gemma로, `.claude/rules/docs.md` 정본 칸에 `eval/briefs/`를 넣기.
 - Databricks 방언을 확인할 때 경과 기간의 `month`를 본다. DuckDB의 `DATE_DIFF`는 달의 경계를 세는데, Databricks의 `DATEDIFF(MONTH, ...)`는 꽉 찬 달을 세는 것으로 안다(문서로 확인하지 않음).
 - 이미 막힌 답에서 난 양쪽 수정을 세션을 시작할 때 알릴지 사용자가 정한다(#56 남은 지적 3).
 - 안내를 조건으로 짐작하지 않고 결과에 나온 주마다 판정하는 방안을 4단계에서 함께 할지 사용자에게 묻는다(#50 첫 댓글).
