@@ -37,6 +37,14 @@ class ShellCall(NamedTuple):
     ShellCall("sed -n -e '1p' src/a.py", True),
     ShellCall("head -n 20 docs/plan.md", False),
     ShellCall("ls src/* | head -5", False),
+    ShellCall("sed -ne 1p src/a.py", True),
+    ShellCall("cat < src/a.py", True),
+    ShellCall("cat < src/*", True),
+    ShellCall("cat -n src/a.py", True),
+    ShellCall("sed -n -e '$p' docs/plan.md", False),
+    ShellCall("git log | sed -n -e '/a/,/b$/p'", False),
+    ShellCall('head -n "$n" docs/plan.md; tail -n +$n docs/plan.md', False),
+    ShellCall("Get-Content docs/plan.md -TotalCount $n", False),
 ])
 def test_main_does_not_print_lookable_files(case: ShellCall) -> None:
     assert (shell_guard.refusal({"tool_input": {"command": case.command}}) is not None) is case.refused

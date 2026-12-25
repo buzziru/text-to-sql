@@ -3,6 +3,7 @@ import re
 import shlex
 import sys
 from collections.abc import Iterator
+from itertools import pairwise
 from typing import Any
 
 LOOK = "uv run --no-sync python .claude/harness/look.py"
@@ -11,16 +12,25 @@ OPERATORS = ";&|()<>\n"
 READERS = {"cat", "head", "tail", "get-content"}
 LOOKABLE = (".py", ".yaml", ".ipynb")
 KEYWORDS = {"do", "then", "else", "!", "{"}
+VALUE_OPTIONS = {
+    "head": re.compile(r"-[qv]*[nc]"),
+    "tail": re.compile(r"-[qv]*[nc]"),
+    "sed": re.compile(r"-[Ens]*[ef]"),
+    "get-content": re.compile(r"-(totalcount|tail|encoding)", re.I),
+}
 EXPANDED = re.compile(r"[*?\[\]{}$`]")
 
 
 def simple_commands(command: str) -> Iterator[list[str]]:
     lexer = shlex.shlex(HEREDOC.sub(r"\1", command), posix=True, punctuation_chars=OPERATORS)
     lexer.whitespace = " \t\r"
+    lexer.whitespace_split = True
     lexer.commenters = ""
     words: list[str] = []
     redirected = False
     for token in lexer:
+        if token == "<":
+            continue
         if token and set(token) <= set(OPERATORS):
             redirected = token[-1] in "<>"
             if not redirected:
@@ -40,13 +50,17 @@ def without_keywords(words: list[str]) -> list[str]:
 
 
 def printed_paths(words: list[str]) -> list[str]:
-    """파일 내용을 출력하는 명령이면 읽을 경로들. 경로가 아닌 옵션의 값(`-n 20`의 20)도 섞인다."""
+    """파일 내용을 출력하는 명령이면 읽을 경로들."""
     name, args = words[0].lower(), words[1:]
-    paths = [arg for arg in args if not arg.startswith("-")]
+    takes_value = VALUE_OPTIONS.get(name)
+    paths = [
+        arg for before, arg in pairwise(["", *args])
+        if not arg.startswith("-") and not (takes_value and takes_value.fullmatch(before))
+    ]
     if name in READERS:
         return paths
-    if name == "sed" and any(re.fullmatch(r"-[Es]*n[Es]*", arg) for arg in args):
-        return paths if "-e" in args else paths[1:]
+    if name == "sed" and any(re.fullmatch(r"-[Es]*n[Ens]*[ef]?", arg) for arg in args):
+        return paths if any(map(VALUE_OPTIONS["sed"].fullmatch, args)) else paths[1:]
     return []
 
 
