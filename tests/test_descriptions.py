@@ -1,6 +1,8 @@
 import descriptions
 from rule_sql import LOADED
 
+from text_to_sql.catalog import sources
+
 METRICS = "ontology/metrics/a.yaml"
 
 
@@ -22,7 +24,7 @@ def test_every_kind_of_source_is_shown() -> None:
     lines = descriptions.report({*LOADED.dimensions, *LOADED.metrics}, LOADED)
     assert not [line for line in lines if "찾지 못함" in line]
     shown = {
-        id_: [name for name, _ in descriptions.sources(item, LOADED)]
+        id_: [name for name, _ in sources(item, LOADED)]
         for id_, item in {**LOADED.dimensions, **LOADED.metrics}.items()
     }
     assert shown["item_price"] == ["order_item.price"]
