@@ -70,8 +70,13 @@ _Period = tuple[date, date]
 
 @dataclass(frozen=True)
 class WithoutValue:
-    """가짓수에서 뺀 빈 값. `query`는 값이 빈 `per` 개체의 수를 한 행으로 내고, `label`은 그 빈 값의 이름이다."""
+    """가짓수에서 뺀 빈 값. `query`는 값이 빈 `per` 개체의 수를 한 행으로 내고, `label`은 그 빈 값의 이름이다.
 
+    `name`은 가짓수를 센 지표 열의 이름이고, `divide`로 나눌 가짓수면 `ValueCount.ref`다. `change`가 비교하는 기간의 빈
+    값은 세지 않는다.
+    """
+
+    name: str
     label: str
     per: str
     query: exp.Select
@@ -400,7 +405,7 @@ def _without_values(ir: IR, ontology: Ontology) -> list[WithoutValue]:
         label = ontology.dimensions[use.metric.of.id].null_label
         if label is None:
             continue
-        counted = WithoutValue(label, use.metric.per, without_value(use.metric, use, ontology))
+        counted = WithoutValue(use.name, label, use.metric.per, without_value(use.metric, use, ontology))
         if counted not in found:
             found.append(counted)
     return found

@@ -33,7 +33,8 @@ def main(ids: list[str]) -> None:
                     print("정답:", con.sql(sql).fetchall()[:SHOWN_ROWS])
                     print("컴파일:", con.sql(compiled).fetchall()[:SHOWN_ROWS])
                     for empty in result.without_values:
-                        print(f"{empty.label}({empty.per}):", con.sql(empty.query.sql(dialect=DIALECT)).fetchall())
+                        count = con.sql(empty.query.sql(dialect=DIALECT)).fetchall()
+                        print(f"{empty.name}: {empty.label}({empty.per}):", count)
 
 
 if __name__ == "__main__":

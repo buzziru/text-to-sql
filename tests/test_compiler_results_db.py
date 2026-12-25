@@ -758,6 +758,7 @@ class EmptyCase(NamedTuple):
     ir: dict[str, Any]
     per: str
     sql: str
+    name: str = "value_count"
 
 
 EMPTY_ITEMS = (
@@ -781,7 +782,18 @@ EMPTY_CASES = [
         },
         "order_item", EMPTY_ITEMS + IN_2017,
     ),
-    EmptyCase("나눌 가짓수", {"metrics": [{"id": "order_count", "calc": [OF_ITEMS]}]}, "order_item", EMPTY_ITEMS),
+    EmptyCase(
+        "달마다 나눈 상품은 팔린 것만",
+        {
+            "metrics": [counted("product_category", "product")],
+            "dimensions": [{"id": "purchase_date", "grain": "month"}],
+        },
+        "product", EMPTY_ITEMS.replace("COUNT(*)", "COUNT(DISTINCT product_id)"),
+    ),
+    EmptyCase(
+        "나눌 가짓수", {"metrics": [{"id": "order_count", "calc": [OF_ITEMS]}]}, "order_item", EMPTY_ITEMS,
+        name="product_category의 가짓수",
+    ),
 ]
 
 
@@ -789,7 +801,7 @@ EMPTY_CASES = [
 def test_entities_without_the_counted_value_are_reported(case: EmptyCase, con: duckdb.DuckDBPyConnection) -> None:
     (empty,) = compiled(case.ir).without_values
     ((expected,),) = con.execute(case.sql).fetchall()
-    assert (empty.label, empty.per) == ("카테고리 없음", case.per)
+    assert (empty.name, empty.label, empty.per) == (case.name, "카테고리 없음", case.per)
     assert con.sql(empty.query.sql(dialect="duckdb")).fetchall() == [(expected,)]
     assert expected > 0
 

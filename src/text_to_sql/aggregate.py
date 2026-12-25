@@ -3,7 +3,6 @@
 import re
 from calendar import monthrange
 from collections.abc import Sequence
-from dataclasses import replace
 from datetime import date, timedelta
 
 import sqlglot
@@ -206,8 +205,11 @@ def aggregate(
 
 
 def without_value(value: ValueAggregate | ValueCount, use: MetricUse, ontology: Ontology) -> exp.Select:
-    """결과를 나누지 않고, `use`가 세는 범위에서 `value.of`가 빈 `value.per` 개체의 수를 한 행으로 낸다."""
-    plan = _plan_of(replace(use, dimensions=[]), ontology)
+    """`use`의 결과 행에 드는 `value.per` 개체 가운데 `value.of`가 빈 것의 수를 한 행으로 낸다.
+
+    여러 결과 행에 드는 개체도 한 번만 센다.
+    """
+    plan = _plan_of(use, ontology)
     scope = _Scope(plan.base, plan.joins)
     conditions = [_condition(condition, scope, ontology) for condition in plan.row_filters]
     conditions += [_exists(item, scope, ontology) for item in plan.exists_filters]
