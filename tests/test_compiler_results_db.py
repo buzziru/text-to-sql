@@ -641,10 +641,10 @@ def test_empty_group_of_entities_is_named() -> None:
 
 
 @pytest.mark.parametrize("dimension", [
-    "customer_city", "customer_state", "first_purchase_date", "late_delivery_status", "payment_type",
-    "product_category", "purchase_date", "review_record_score", "seller_state",
+    "customer_state", "first_purchase_date", "late_delivery_status", "payment_type", "product_category",
+    "purchase_date", "review_record_score", "seller_state",
 ])
-@pytest.mark.parametrize("metric", ["customer_city_count", "customer_count", "order_count", "seller_count"])
+@pytest.mark.parametrize("metric", ["customer_count", "order_count", "seller_count"])
 def test_overlap_is_noted_when_rows_add_up_to_more_than_the_whole(
     metric: str, dimension: str, con: duckdb.DuckDBPyConnection
 ) -> None:
@@ -653,7 +653,7 @@ def test_overlap_is_noted_when_rows_add_up_to_more_than_the_whole(
     rows = {**whole, "dimensions": [{"id": dimension, **by_year}]}
     ((total,),) = con.sql(compiled(whole).sql()).fetchall()
     result = compiled(rows)
-    added = sum(count for *_, count in con.sql(result.sql()).fetchall())
+    added = sum(count for _, count in con.sql(result.sql()).fetchall())
     assert not compiled(whole).notes
     assert bool(result.notes) == (added > total)
 

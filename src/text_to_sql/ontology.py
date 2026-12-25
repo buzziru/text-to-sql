@@ -126,7 +126,7 @@ class MetricGrain(_Model):
 class MetricSource(_Model):
     table: Text
     column: Text | Annotated[list[Text], Field(min_length=2, max_length=2)]
-    operation: Literal["add", "days_between", "hours_between", "pair"] | None = None
+    operation: Literal["add", "days_between", "hours_between"] | None = None
 
     @model_validator(mode="after")
     def _operation_needs_two_columns(self) -> Self:
@@ -158,12 +158,6 @@ class BaseMetric(_Metric):
     grain: MetricGrain
     source: MetricSource
     default_filters: list[RuleRef]
-
-    @model_validator(mode="after")
-    def _pair_is_only_counted(self) -> Self:
-        if self.source.operation == "pair" and self.aggregation is not Aggregation.COUNT_DISTINCT:
-            raise ValueError("pair는 COUNT_DISTINCT에만 쓴다")
-        return self
 
 
 class RatioMetric(_Metric):
@@ -485,11 +479,11 @@ class Ontology:
         if metric.aggregation is not Aggregation.COUNT_DISTINCT:
             return False
         keys = {item.id: item.identity_columns for item in self.concepts.values()}
-        columns = metric.source.columns
+        (column,) = metric.source.columns
         for counted, key in keys.items():
-            if key == tuple(columns):
+            if key == (column,):
                 return bool(self.graph.fan_outs(counted, concept))
-        return not any(set(columns) <= set(key) and counted == concept for counted, key in keys.items())
+        return not any(column in key and counted == concept for counted, key in keys.items())
 
     def null_labels(self, dimension: str) -> set[str]:
         """차원값이 NULL일 때 값으로 보는 이름들. 이어진 행이 없어 빈 값은 관계의 이름으로 부른다."""
