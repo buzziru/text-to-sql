@@ -22,6 +22,7 @@ from text_to_sql.aggregate import (
     ratio,
     without_value,
 )
+from text_to_sql.conditions import conditions_of
 from text_to_sql.grouped import grouped_names, grouped_split, with_grouped
 from text_to_sql.ir import (
     BLANK_IN_TOTALS,
@@ -84,7 +85,8 @@ class Compiled:
     """`columns`는 결과 열의 이름이고 앞의 `dimensions`개가 차원이다.
 
     `null_labels`는 빈 값이 NULL로 남는 차원 열과, 그 값을 보일 때 쓸 이름이다. `has_total`이면 마지막 행이 합계다.
-    `basis`는 어떤 상태의 주문을 세었는지이고, 결과마다 보인다. `notes`는 그 결과에서만 조심할 점을 알리는 안내다.
+    `basis`는 어떤 상태의 주문을 세었는지이고, `conditions`는 IR에 적힌 조건을 말로
+    옮긴 것이다. 둘 다 결과마다 보인다. `notes`는 그 결과에서만 조심할 점을 알리는 안내다.
     `without_values`는 가짓수를 센 값마다 결과와 함께 알릴 빈 값의 수이고, 0이면
     알리지 않는다.
     """
@@ -95,6 +97,7 @@ class Compiled:
     null_labels: dict[str, str]
     has_total: bool
     basis: list[str]
+    conditions: list[str]
     notes: list[str]
     without_values: list[WithoutValue]
 
@@ -144,6 +147,7 @@ def compile_ir(ir: IR, ontology: Ontology) -> Compiled:
         null_labels=table.null_labels(),
         has_total=ir.totals is not None,
         basis=basis_of(ir, ontology),
+        conditions=conditions_of(ir, ontology),
         notes=notes_of(ir, ontology),
         without_values=table.without_values,
     )

@@ -437,6 +437,12 @@ class ConceptGraph:
         return [step.relationship for step in self.path(start, end) if step.fans_out]
 
 
+def label_of(item: Metric | Dimension) -> str:
+    """안내에서 지표나 차원을 부를 이름."""
+    texts = [alias for alias in item.aliases if isinstance(alias, str)]
+    return texts[0] if texts else next((alias.text for alias in item.aliases if not isinstance(alias, str)), item.name)
+
+
 @dataclass(frozen=True)
 class Ontology:
     concepts: dict[str, Concept]
