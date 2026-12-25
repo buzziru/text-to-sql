@@ -798,3 +798,5 @@
 {"kind":"observation","date":"2026-12-25","at":"2026-12-25T10:56:53.364Z","id":"claude/optimistic-faraday-mmlhfk:r14:F3","task":"claude/optimistic-faraday-mmlhfk","source":"findings","type":"quality","target":".claude/rubrics/code.md#new","summary":"파일 이름에 --rounds와 --every-sentence가 없고 기록에도 따로 남지 않아, 같은 커밋에서 이 둘만 바꿔 재려 하면 재지 않은 설정인데도 '이미 쟀다'며 멈춘다(앞 기록을 덮어쓰지는 않는다).","ref":"_workspace/findings/claude/optimistic-faraday-mmlhfk/r14.json"}
 {"kind":"pr","date":"2026-12-25","at":"2026-12-25T10:56:53.382Z","task":"claude/optimistic-faraday-mmlhfk","start":"2026-12-25T09:56:24.000Z","harness":true}
 {"kind":"eval-start","date":"2026-12-25","at":"2026-12-25T11:25:00.883Z","task":"claude/optimistic-faraday-mmlhfk","agent":"sql-writer","commit":"0d6191644ff368b2ab6a3012fed8d453839606aa"}
+{"kind":"eval-start","date":"2026-12-25","at":"2026-12-25T11:41:48.080Z","task":"claude/optimistic-faraday-mmlhfk","agent":"code-evaluator","commit":"9f6a7153775ef0feb5b3fe0de65b9da7d305be6c"}
+{"kind":"eval-start","date":"2026-12-25","at":"2026-12-25T11:41:55.457Z","task":"claude/optimistic-faraday-mmlhfk","agent":"pr-reviewer","commit":"9f6a7153775ef0feb5b3fe0de65b9da7d305be6c"}
