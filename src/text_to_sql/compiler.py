@@ -54,15 +54,7 @@ from text_to_sql.ir import (
     divisor_of,
 )
 from text_to_sql.joins import dimension_nodes
-from text_to_sql.ontology import (
-    AttributeRef,
-    BaseMetric,
-    CategoryDimension,
-    Metric,
-    Ontology,
-    RatioMetric,
-    TimeDimension,
-)
+from text_to_sql.ontology import CategoryDimension, Metric, Ontology, RatioMetric, TimeDimension
 from text_to_sql.validate import referenced_ids
 from text_to_sql.values import Grain, Op, Scalar
 
@@ -396,20 +388,10 @@ def _overlap_notes(ir: IR, ontology: Ontology) -> list[str]:
             continue
         if item.aggregation.counts_items and any(isinstance(ref, PairDimension) for ref in ir.dimensions):
             names[_label(item)] = None
-        refs = [ref for ref in metric.split(ir.dimensions) if not _is_part_of_counted(ref, item, ontology)]
-        nodes = [node for ref in refs for node in dimension_nodes(ref, ontology)]
+        nodes = [node for ref in metric.split(ir.dimensions) for node in dimension_nodes(ref, ontology)]
         if any(ontology.counts_again(item, node.concept) for node in nodes):
             names[_label(item)] = None
     return [f"{name}: 한 대상을 여러 행에서 셀 수 있어, 행의 합이 전체보다 클 수 있다." for name in names]
-
-
-def _is_part_of_counted(ref: Dimension, item: BaseMetric, ontology: Ontology) -> bool:
-    """지표가 세는 값의 일부인 차원인지 본다. 세는 값마다 하나라서 이 차원으로 나누면 한 행에서만 센다."""
-    dimension = ontology.dimensions[ref.id] if isinstance(ref, DimensionRef) and ref.id is not None else None
-    if dimension is None or not isinstance(dimension.source, AttributeRef):
-        return False
-    source = ontology.concepts[dimension.source.concept].attribute(dimension.source.attribute).source
-    return source.table == item.source.table and source.column in item.source.columns
 
 
 def _label(item: Metric | TimeDimension) -> str:

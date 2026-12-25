@@ -300,8 +300,6 @@ def _source_value(source: MetricSource, base: Node, scope: _Scope) -> exp.Expr:
     first, second = columns
     if source.operation == "add":
         return first + second
-    if source.operation == "pair":
-        return exp.Tuple(expressions=[first, second])
     if source.operation == "days_between":
         return _date_diff("day", exp.cast(first, "date"), exp.cast(second, "date"))
     return _date_diff("second", exp.cast(first, "timestamp"), exp.cast(second, "timestamp")) / exp.Literal.number(3600)

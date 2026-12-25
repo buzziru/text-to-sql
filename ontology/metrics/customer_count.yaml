@@ -20,26 +20,3 @@ metrics:
 
     default_filters:
       - rule: valid_order
-
-  - id: customer_city_count
-    name: Customer City Count
-    aliases:
-      - 고객 도시 수
-      - 고객이 사는 도시 수
-
-    description: >
-      주문한 고객이 사는 도시의 수. 이름이 같아도 주가 다르면 다른 도시로 센다.
-
-    aggregation: COUNT_DISTINCT
-
-    grain:
-      concept: order
-      attribute: order_id
-
-    source:
-      table: gold.fact_orders
-      column: [customer_city, customer_state]
-      operation: pair
-
-    default_filters:
-      - rule: valid_order
