@@ -332,6 +332,14 @@ def _date_diff(unit: str, start: exp.Expr, end: exp.Expr) -> exp.Expr:
     return exp.func("DATE_DIFF", exp.Literal.string(unit), start, end, dialect=DIALECT)
 
 
+def _full_months(start: exp.Expr, end: exp.Expr) -> exp.Expr:
+    """`start`에서 달의 차이만큼 옮긴 날이 `end`를 넘으면 마지막 달은 꽉 차지 않았으므로 뺀다."""
+    months = _date_diff("month", start, end)
+    moved = exp.cast(exp.DateAdd(this=start.copy(), expression=months.copy(), unit=exp.var("MONTH")), "date")
+    unfinished = exp.If(this=exp.GT(this=moved, expression=end.copy()), true=exp.Literal.number(1))
+    return exp.paren(exp.Sub(this=months, expression=exp.Case(ifs=[unfinished], default=exp.Literal.number(0))))
+
+
 def _raw(dimension: str, scope: _Scope, ontology: Ontology) -> exp.Expr:
     source = ontology.dimensions[dimension].source
     if isinstance(source, AttributeRef):
@@ -383,7 +391,7 @@ def _value(ref: Dimension, scope: _Scope, ontology: Ontology) -> exp.Expr:
         if ref.elapsed.unit == "month":
             return _date_diff("month", start, end)
         if ref.elapsed.unit == "full_month":
-            return exp.Anonymous(this="DATE_SUB", expressions=[exp.Literal.string("month"), start, end])
+            return _full_months(start, end)
         days = _date_diff("day", start, end)
         return exp.IntDiv(this=days, expression=exp.Literal.number(7)) if ref.elapsed.unit == "week" else days
     if ref.id is None:
