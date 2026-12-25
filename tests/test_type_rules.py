@@ -8,9 +8,10 @@ from typing import Any, NamedTuple
 
 import conftest
 import pytest
+import unchanged
 
 ROOT = Path(__file__).resolve().parent.parent
-CODE = [p for folder in ("src", "tests", ".claude/hooks", ".claude/harness") for p in (ROOT / folder).rglob("*.py")]
+CODE = [p for folder in unchanged.MODULE_ROOTS for p in (ROOT / folder).rglob("*.py")]
 SWITCH_OFF = re.compile(r"#\s*(type:\s*ignore|pyright:|ruff:|noqa|flake8:)", re.I)
 BYPASSES = {"cast", "no_type_check"}
 

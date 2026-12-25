@@ -5,14 +5,14 @@ from collections.abc import Iterator
 from dataclasses import replace
 
 import pytest
+from rule_sql import LOADED as ONTOLOGY
 
 from text_to_sql.copies import gold_copies
 from text_to_sql.database import conn_db
-from text_to_sql.ontology import AttributeRef, BaseMetric, DirectMapping, ExcludedColumns, Ontology, load_ontology
+from text_to_sql.ontology import AttributeRef, BaseMetric, DirectMapping, ExcludedColumns, Ontology
 
 type Column = tuple[str, str]
 
-ONTOLOGY = load_ontology()
 
 
 @pytest.fixture(scope="module")

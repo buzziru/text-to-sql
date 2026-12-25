@@ -5,15 +5,14 @@ from typing import Any, NamedTuple
 
 import duckdb
 import pytest
+from rule_sql import LOADED as ONTOLOGY
 
 from text_to_sql.compare import same_result
 from text_to_sql.compiler import Compiled, compile_ir
 from text_to_sql.config import DB_PATH
 from text_to_sql.ir import IR
-from text_to_sql.ontology import load_ontology
 from text_to_sql.validate import Problems, validate
 
-ONTOLOGY = load_ontology()
 FACTS = """
 WITH d AS (
     SELECT *, CAST(DATE_TRUNC('month', purchased_at) AS DATE) AS mon,

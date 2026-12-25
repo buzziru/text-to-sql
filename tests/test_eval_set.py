@@ -10,17 +10,18 @@ import pytest
 from eval_set import PAIRS, ROWS, SETS, Item, Pair, Rows
 from ir_checks import NO_MISMATCH, listed_forms, month_end_ranges, needs_mismatch
 from pydantic import BaseModel, create_model
+from rule_sql import LOADED as ONTOLOGY
 
 from text_to_sql.compiler import compile_ir
 from text_to_sql.config import DB_PATH
 from text_to_sql.grouped import with_grouped
 from text_to_sql.ir import IR, Dimension, DimensionRef, MetricRef, Share
 from text_to_sql.ir_forms import ir_forms
-from text_to_sql.ontology import BaseMetric, load_ontology
+from text_to_sql.ontology import BaseMetric
 from text_to_sql.validate import (
     validate,
 )
-from text_to_sql.values import Op
+from text_to_sql.values import Aggregation, Op
 
 
 def source_tables(node: object) -> set[str]:
@@ -34,7 +35,6 @@ def source_tables(node: object) -> set[str]:
     return set()
 
 
-ONTOLOGY = load_ontology()
 ONTOLOGY_TABLES = source_tables(vars(ONTOLOGY))
 
 
@@ -146,8 +146,11 @@ def test_needs_list_exactly_the_missing_ids(row: Item) -> None:
     assert needs_mismatch([IR.model_validate(ir) for ir in row["ir"]], row["needs"]) == NO_MISMATCH
 
 
-@pytest.mark.parametrize("row", ROWS, ids=[row["id"] for row in ROWS])
-def test_gold_sql_runs(row: Item, con: duckdb.DuckDBPyConnection) -> None:
+SQL_ONLY = [row for row in ROWS if row["sql"] and not row["ir"]]
+
+
+@pytest.mark.parametrize("row", SQL_ONLY, ids=[row["id"] for row in SQL_ONLY])
+def test_gold_sql_without_ir_runs(row: Item, con: duckdb.DuckDBPyConnection) -> None:
     for sql in row["sql"]:
         con.sql(sql).fetchall()
 
@@ -178,8 +181,7 @@ def test_partitions_add_up_to_total(pair: Pair, con: duckdb.DuckDBPyConnection) 
         pytest.skip("전체와 비교할 수 없는 정답")
     if validate(model, ONTOLOGY).missing:
         pytest.skip("온톨로지에 없는 id를 쓴다")
-    _, rows = result(con, sql)
-    checked = 0
+    added: list[tuple[int, MetricRef, Aggregation]] = []
     for i, metric in enumerate(model.metrics, start=len(shown_dimensions(model))):
         if not isinstance(metric, MetricRef):
             continue
@@ -187,16 +189,18 @@ def test_partitions_add_up_to_total(pair: Pair, con: duckdb.DuckDBPyConnection) 
         changed = metric.calc or metric.filters or metric.split_by or metric.each
         if changed or not isinstance(item, BaseMetric) or not item.aggregation.adds_up:
             continue
+        added.append((i, metric, item.aggregation))
+    if not added:
+        pytest.skip("나눠 더할 수 있는 지표가 없다")
+    _, rows = result(con, sql)
+    for i, metric, aggregation in added:
         whole = IR(metrics=[metric], filters=model.filters)
         total = float(con.sql(compile_ir(whole, ONTOLOGY).sql()).fetchall()[0][0])
         parts = sum(float(row[i]) for row in rows if row[i] is not None)
-        if item.aggregation.counts_every_row:
+        if aggregation.counts_every_row:
             assert math.isclose(parts, total, rel_tol=1e-9), metric.id
         else:
             assert parts >= total, metric.id
-        checked += 1
-    if not checked:
-        pytest.skip("나눠 더할 수 있는 지표가 없다")
 
 
 @pytest.mark.parametrize("pair", PAIRS, ids=[f"{p.id}-{p.position}" for p in PAIRS])

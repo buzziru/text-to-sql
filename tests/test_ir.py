@@ -5,20 +5,19 @@ from typing import Any, NamedTuple
 import pytest
 from ir_checks import NO_MISMATCH, QUESTIONS, listed_forms, month_end_ranges, needs_mismatch
 from pydantic import ValidationError
+from rule_sql import LOADED
 
 from text_to_sql.ir import (
     IR,
     Scalar,
 )
 from text_to_sql.ir_forms import BASIC, ir_forms
-from text_to_sql.ontology import load_ontology
 from text_to_sql.validate import ir_order_problems, referenced_ids
 
 type Item = dict[str, Any]
 
 
 
-LOADED = load_ontology()
 
 
 def load_examples() -> list[Item]:

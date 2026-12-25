@@ -2,12 +2,12 @@ import re
 from datetime import date, timedelta
 from pathlib import Path
 
+from rule_sql import LOADED
+
 from text_to_sql.ir import IR
-from text_to_sql.ontology import load_ontology
 from text_to_sql.validate import Reference, missing_ids
 
 QUESTIONS = Path(__file__).resolve().parent.parent / "docs" / "ir_questions.md"
-LOADED = load_ontology()
 
 
 def month_end_ranges(node: object) -> list[str]:

@@ -1,13 +1,16 @@
+import hashlib
 import os
 import subprocess
 import sys
 from collections.abc import Iterator
 from datetime import date
+from pathlib import Path
 from typing import Any, NamedTuple
 
 import duckdb
 import pytest
-from eval_set import EVAL, PAIRS, ROWS, Pair
+from eval_set import PAIRS, ROWS, Pair
+from rule_sql import LOADED as ONTOLOGY
 from sqlglot import exp
 
 from text_to_sql.aggregate import bin_labels
@@ -15,10 +18,8 @@ from text_to_sql.compare import same_result
 from text_to_sql.compiler import Compiled, compile_ir
 from text_to_sql.config import DB_PATH
 from text_to_sql.ir import IR
-from text_to_sql.ontology import load_ontology
 from text_to_sql.validate import validate
 
-ONTOLOGY = load_ontology()
 NEEDS = {row["id"] for row in ROWS if row["needs"]}
 ANSWERABLE = [pair for pair in PAIRS if pair.id not in NEEDS]
 
@@ -39,32 +40,21 @@ def test_compiled_gold_ir_matches_gold_sql(pair: Pair, con: duckdb.DuckDBPyConne
     assert same_result(expected, actual, compiled.dimensions, sort_columns)
 
 
-COMPILE_ALL = """
-import hashlib, json, sys
-from pathlib import Path
-from text_to_sql.compiler import compile_ir
-from text_to_sql.ir import IR
-from text_to_sql.ontology import load_ontology
-ontology = load_ontology()
-digest = hashlib.sha256()
-for line in Path(sys.argv[1]).read_text(encoding="utf-8").splitlines():
-    row = json.loads(line)
-    for ir in [] if row["needs"] else row["ir"]:
-        digest.update(compile_ir(IR.model_validate(ir), ontology).sql().encode())
-print(digest.hexdigest())
-"""
+def compiled_dev_set() -> str:
+    pairs = [pair for pair in ANSWERABLE if pair.id.startswith("D")]
+    assert pairs
+    sql = "\n".join(compile_ir(IR.model_validate(pair.ir), ONTOLOGY).sql() for pair in pairs)
+    return hashlib.sha256(sql.encode()).hexdigest()
 
 
 def test_same_ir_compiles_to_same_sql_in_another_process() -> None:
-    def compiled(seed: str) -> str:
-        env = {**os.environ, "PYTHONHASHSEED": seed}
-        done = subprocess.run(
-            [sys.executable, "-c", COMPILE_ALL, str(EVAL / "dev.jsonl")],
-            env=env, capture_output=True, text=True, check=True,
-        )
-        return done.stdout
-
-    assert compiled("1") == compiled("2") != ""
+    seed = "2" if os.environ.get("PYTHONHASHSEED") == "1" else "1"
+    other = subprocess.run(
+        [sys.executable, "-c", f"import {__name__} as t; print(t.compiled_dev_set())"],
+        cwd=Path(__file__).parent, env={**os.environ, "PYTHONHASHSEED": seed},
+        capture_output=True, text=True, check=True,
+    )
+    assert other.stdout.strip() == compiled_dev_set()
 
 
 def test_bin_labels_name_each_range_by_its_edges() -> None:
@@ -196,10 +186,15 @@ EMPTY_CASES = [
 ]
 
 
+@pytest.fixture(scope="module")
+def order_total(con: duckdb.DuckDBPyConnection) -> int:
+    return count(con, "SELECT COUNT(*) FROM silver.orders")
+
+
 @pytest.mark.parametrize("negate", [False, True], ids=["in", "not_in"])
 @pytest.mark.parametrize("case", EMPTY_CASES, ids=[f"{c.dimension}-{c.values}" for c in EMPTY_CASES])
 def test_empty_values_match_only_their_own_name(
-    case: EmptyCase, negate: bool, con: duckdb.DuckDBPyConnection
+    case: EmptyCase, negate: bool, con: duckdb.DuckDBPyConnection, order_total: int
 ) -> None:
     single = len(case.values) == 1
     op = ("!=" if negate else "=") if single else ("not_in" if negate else "in")
@@ -222,13 +217,15 @@ def test_empty_values_match_only_their_own_name(
         ).fetchall())
 
     ((counted,),) = run(raw, con)[1]
-    assert 0 < orders(case.match) < count(con, "SELECT COUNT(*) FROM silver.orders")
-    assert orders(case.match) != orders(case.misread)
-    assert counted == orders(case.match)
+    expected = orders(case.match)
+    assert 0 < expected < order_total
+    assert expected != orders(case.misread)
+    assert counted == expected
 
     rows = set(run({**raw, "dimensions": [{"id": "product_category"}]}, con)[1])
-    assert orders_by_category(case.match) != orders_by_category(case.misread)
-    assert rows == orders_by_category(case.match)
+    expected_rows = orders_by_category(case.match)
+    assert expected_rows != orders_by_category(case.misread)
+    assert rows == expected_rows
 
 
 def test_order_without_items_meets_a_negated_filter_on_the_same_row(con: duckdb.DuckDBPyConnection) -> None:
