@@ -22,6 +22,7 @@ from typing import Annotated, Literal, Self
 from pydantic import (
     AfterValidator,
     BaseModel,
+    BeforeValidator,
     ConfigDict,
     Discriminator,
     Field,
@@ -109,9 +110,21 @@ class Elapsed(_Model):
     `full_month`에 < 3이다.
     """
 
-    start: str
-    end: str
+    start: DimensionId
+    end: DimensionId
     unit: Literal[PeriodUnit.DAY, PeriodUnit.WEEK, PeriodUnit.MONTH, "full_month"]
+
+
+def _as_id(value: object) -> object:
+    """차원의 id만 적을 자리에 `{"id": …}`로 적은 것도 받는다."""
+    match value:
+        case {"id": str(id_), **rest} if not rest:
+            return id_
+        case _:
+            return value
+
+
+type DimensionId = Annotated[str, BeforeValidator(_as_id)]
 
 
 class DimensionRef(_Model):
@@ -128,6 +141,12 @@ class DimensionRef(_Model):
     grain: Grain | None = None
     bins: list[float] | None = None
     name: str | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def _from_id(cls, value: object) -> object:
+        """id만 적은 것도 받는다."""
+        return {"id": value} if isinstance(value, str) else value
 
     @model_validator(mode="after")
     def _check(self) -> Self:
@@ -151,7 +170,12 @@ class DimensionRef(_Model):
 
 
 class DimensionFilter(_Model):
-    """차원 값에 거는 조건. 날짜 범위는 `TimeRangeFilter`로 적는다."""
+    """차원 값에 거는 조건. 날짜 범위는 `TimeRangeFilter`로 적는다.
+
+    두 시간 차원을 견주는 조건은 값에 차원을 적지 않고 `elapsed`에 건다. 달마다 산 고객 수 옆에 그달에 처음 산
+    고객 수를 놓으려면 결과를 purchase_date의 month로 나누고, 둘째 지표의 `filters`에 start
+    first_purchase_date, end purchase_date, unit month인 `elapsed`가 = 0이라는 조건을 건다.
+    """
 
     kind: Literal["dimension"]
     dimension: DimensionRef
@@ -181,12 +205,13 @@ class LastPeriod(_Model):
 class TimeRangeFilter(_Model):
     """시간 차원의 범위. `start`는 포함하고 `end`는 포함하지 않는다.
 
-    "2018년"은 start 2018-01-01, end 2019-01-01이다. 날짜를 적는 대신 `last`로 최근 기간을
+    "2018년"은 start 2018-01-01, end 2019-01-01이다. "3월 5일 이후"와 "3월 5일부터"는 그날을 포함하므로 start만
+    03-05로 적고, "3월 5일 전"은 end만 03-05로 적는다. 날짜를 적는 대신 `last`로 최근 기간을
     적을 수 있다. 기준일은 온톨로지가 정한다.
     """
 
     kind: Literal["time_range"]
-    dimension: str
+    dimension: DimensionId
     start: date | None = None
     end: date | None = None
     last: LastPeriod | None = None
@@ -261,7 +286,8 @@ class MetricFilter(Counted):
     주문이 없는 판매자는 `filters`에 6~8월을 두고 order_count = 0으로 적는다.
 
     "2018년에 두 번 이상 주문한 고객"은 per customer, metric order_count, >= 2이고 `filters`에
-    2018년 범위를 둔다. `filters`는 이 개체별 집계에만 걸리고, 바깥 IR의 filters는 여기에
+    2018년 범위를 둔다. 질문이 횟수로 말하면 이렇게 적고, 업무 규칙의 이름으로 말할 때만 `SegmentFilter`를
+    쓴다. `filters`는 이 개체별 집계에만 걸리고, 바깥 IR의 filters는 여기에
     걸리지 않는다. 개체 속성이 온톨로지 차원으로 있으면(고객의 평생 구매 횟수) 차원 조건으로
     적는다.
 
@@ -510,10 +536,10 @@ class Each(_Model):
     행마다 거기에 드는 기간만 센다(연도별 월평균, 요일별 하루 평균). 같은 시간 차원에 다른 조건을 걸었으면
     그 조건을 만족하는 날이 하루라도 있는 기간만 센다(평일 조건이면 하루 평균은 평일만, 월평균은 모든 달).
     기간이 통째로 들지 않는 단위로는 나누지 않는다(월평균을 날짜별로, 주평균을 월별로).
-    그 시간 차원에는 시작과 끝이 있는 범위가 IR이나 지표의 `filters`에 있어야 한다.
+    `dimension`은 기간을 나누는 시간 차원이고, 시작과 끝이 있는 범위가 IR이나 지표의 `filters`에 있어야 한다.
     """
 
-    id: str
+    dimension: DimensionId
     grain: Literal[Grain.DAY, Grain.WEEK, Grain.MONTH, Grain.QUARTER, Grain.YEAR]
     stat: Literal["avg", "median", "min", "max"]
     skip_empty: bool = False
@@ -576,7 +602,7 @@ class RunningTotal(_Model):
     """
 
     type: Literal["running_total"]
-    along: str
+    along: DimensionId
 
 
 class MovingAverage(_Model):
@@ -589,7 +615,7 @@ class MovingAverage(_Model):
     """
 
     type: Literal["moving_average"]
-    along: str
+    along: DimensionId
     n: int = Field(ge=2)
 
 
@@ -619,7 +645,7 @@ class Change(_Model):
     """
 
     type: Literal["change"]
-    time_dimension: str
+    time_dimension: DimensionId
     shift: int = Field(ge=1)
     unit: PeriodUnit
     output: Literal["previous", "difference", "pct_change"]
@@ -752,6 +778,10 @@ class MetricRef(Measure):
     비중을 구한 뒤 비교한다. 분모의 기간은 시간 범위를 통째로 비교 기간으로 옮길 때와 `within`에 그 시간 차원이 있을
     때 함께 옮긴다. 결과를 그 시간 차원으로 나누고 `within`에 넣지 않았으면 분모는 원래 범위의 전체 그대로다.
 
+    `hidden`이면 계산해서 `order_by`나 `having`에만 쓰고 결과 열로 내지 않는다. 질문이 다른 값을 보여 달라고
+    하고 정렬이나 조건에 쓴 값은 묻지 않았을 때 쓴다(리뷰가 많은 카테고리 10개의 5점 비율). 순위만 물으면 순위를
+    정한 값을 숨기지 않는다.
+
     `params`에는 지표가 받는 파라미터의 값을 적는다(45일 내 재구매율은 `{"days": 45}`). 값만 다른
     같은 지표를 여러 열로 두면 `name`을 붙인다.
     """
@@ -759,6 +789,7 @@ class MetricRef(Measure):
     id: str
     calc: list[Calc] = []
     name: str | None = None
+    hidden: bool = False
 
     @property
     def ref(self) -> str:
@@ -779,10 +810,12 @@ class ValueAggregate(Measure, _EntityValue):
 
     값이 없는 개체는 빼고 센다. 두 시점의 순서가 뒤바뀐 기간은 음수로 두고 함께 집계한다. 같은 뜻의 지표가
     있으면 그 지표를 쓰고, 개체마다 지표를 집계한 값으로 나누거나 거르려면 `EntityDimension`이나 `MetricFilter`를 쓴다.
+    `hidden`은 `MetricRef`와 같다.
     """
 
     calc: list[Calc] = []
     name: str
+    hidden: bool = False
 
     @model_validator(mode="after")
     def _check(self) -> Self:
@@ -975,6 +1008,7 @@ class IR(_Model):
             for calc in metric.calc:
                 self._check_calc(calc, metric, dimensions)
         self._check_measures()
+        self._check_hidden()
         for having in self.having:
             if isinstance(having, ColumnHaving):
                 self._check_column_having(having)
@@ -1049,7 +1083,7 @@ class IR(_Model):
     def _measure_use(self, name: str, metric: Aggregated, measure: Measure) -> MetricUse:
         dimensions = measure.split(self.dimensions)
         if measure.each is not None:
-            dimensions.append(DimensionRef(id=measure.each.id, grain=measure.each.grain))
+            dimensions.append(DimensionRef(id=measure.each.dimension, grain=measure.each.grain))
         return MetricUse(name, metric, measure.params, measure.orders, dimensions, [*self.filters, *measure.filters])
 
     @staticmethod
@@ -1057,7 +1091,9 @@ class IR(_Model):
         for ref, target in measure.split_by.items():
             dimension = dimensions.get(ref)
             if dimension is None:
-                raise ValueError(f"split_by의 '{ref}'가 IR의 차원이 아니다")
+                raise ValueError(
+                    f"split_by의 '{ref}'가 IR의 차원이 아니다. 키는 결과 차원의 이름, 값은 대신 쓸 차원이다"
+                )
             if target is None:
                 continue
             if not isinstance(dimension, DimensionRef) or dimension.id is None:
@@ -1081,6 +1117,21 @@ class IR(_Model):
                     f"나눌 지표에만 조건을 건 차원이 있다: {sorted(unmatched)}. 나누어질 지표에도 조건을 건다"
                 )
 
+    @property
+    def shown_metrics(self) -> list[ResultMetric]:
+        """결과 열로 내는 지표."""
+        return [metric for metric in self.metrics if not metric.hidden]
+
+    def _check_hidden(self) -> None:
+        if not self.shown_metrics:
+            raise ValueError("모든 지표가 hidden이라 결과에 낼 지표가 없다")
+        used = {order.by for order in self.order_by}
+        used |= {having.column for having in self.having if isinstance(having, ColumnHaving)}
+        used |= {having.metric for having in self.having if isinstance(having, Having)}
+        unused = [metric.ref for metric in self.metrics if metric.hidden and metric.ref not in used]
+        if unused:
+            raise ValueError(f"hidden인 지표를 order_by나 having에 쓰지 않았다: {unused}. 보일 지표면 hidden을 지운다")
+
     def _check_measures(self) -> None:
         """결과 행을 만들 지표가 있는지, `each`를 쓸 수 있는지, 조건이 서로 어긋나지 않는지 본다."""
         if self.dimensions and all(None in metric.split_by.values() for metric in self.metrics):
@@ -1092,14 +1143,17 @@ class IR(_Model):
                 self._check_each(measure.each, measure)
 
     def _check_each(self, each: Each, metric: Measure) -> None:
-        if not self._has_closed_range(each.id, metric):
-            raise ValueError(f"each의 '{each.id}'에 시작과 끝이 있는 시간 범위가 없어 셀 기간이 정해지지 않는다")
+        if not self._has_closed_range(each.dimension, metric):
+            raise ValueError(
+                f"each의 '{each.dimension}'에 시작과 끝이 있는 시간 범위가 없어 셀 기간이 정해지지 않는다. "
+                "each의 dimension에는 시간 범위를 건 시간 차원을 적는다"
+            )
         for dimension in metric.split(self.dimensions):
             if not isinstance(dimension, DimensionRef):
                 continue
-            if dimension.elapsed is not None and each.id in (dimension.elapsed.start, dimension.elapsed.end):
-                raise ValueError(f"each의 '{each.id}'로 잰 경과 기간으로는 결과를 나누지 못한다")
-            if dimension.id == each.id and dimension.grain not in {each.grain, *_COARSER_GRAINS[each.grain]}:
+            if dimension.elapsed is not None and each.dimension in (dimension.elapsed.start, dimension.elapsed.end):
+                raise ValueError(f"each의 '{each.dimension}'로 잰 경과 기간으로는 결과를 나누지 못한다")
+            if dimension.id == each.dimension and dimension.grain not in {each.grain, *_COARSER_GRAINS[each.grain]}:
                 raise ValueError(f"each의 {each.grain} 기간이 통째로 들지 않는 단위로 나눈 결과다: {dimension.ref}")
 
     def _has_closed_range(self, dimension: str, metric: Measure) -> bool:

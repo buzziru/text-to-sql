@@ -132,7 +132,8 @@ def referenced_ids(ir: IR) -> set[Reference]:
         for inner in item.filters:
             condition(inner)
         if item.each is not None:
-            refs.update({("dimension", item.each.id), ("time_grain", f"{item.each.id}/{item.each.grain}")})
+            period = item.each
+            refs.update({("dimension", period.dimension), ("time_grain", f"{period.dimension}/{period.grain}")})
 
     for metric in ir.metrics:
         source(metric if isinstance(metric, ValueAggregate) else metric.id)
@@ -295,6 +296,8 @@ def _condition_problems(
         values = [item for item in values if item not in ontology.null_labels(ref.id)]
     if wrong := [item for item in values if not dimension.accepts(item, ref.grain, op)]:
         yield f"{ref.id}: 조건에 쓸 수 없는 값이다: {wrong}. 값의 꼴: {dimension.expected_value(ref.grain)}"
+        if any(item in ontology.dimensions for item in wrong):
+            yield f"{ref.id}: 다른 시간 차원과 견주는 조건은 값에 차원을 적지 않고 elapsed로 적는다"
     elif (known := ontology.listed_values(ref.id)) and (unknown := [item for item in values if item not in known]):
         yield f"{ref.id}: 없는 값이다: {unknown}. 있는 값은 {', '.join(known)}이다"
 
@@ -404,7 +407,8 @@ def ir_calc_problems(ir: IR, ontology: Ontology) -> Iterator[str]:
                     yield f"{metric.ref}: {calc.along}은 순서가 있는 차원이 아니라 누적하지 못한다"
             if isinstance(calc, Change):
                 yield from _change_problems(metric, calc, ir, ontology)
-        if ir.totals == "shown" and not any(isinstance(calc, BLANK_IN_TOTALS) for calc in metric.calc):
+        blank = metric.hidden or any(isinstance(calc, BLANK_IN_TOTALS) for calc in metric.calc)
+        if ir.totals == "shown" and not blank:
             yield from _shown_total_problems(metric, ontology)
 
 

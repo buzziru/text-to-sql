@@ -183,8 +183,10 @@ NULL 칸에 "있음"이 없으면 지금 데이터에 NULL이 없다.
 | `payment_amount_mismatch` | BOOLEAN | 있음 | 주문 금액과 결제 금액의 차이가 0.01을 넘는다 |
 | `payment_amount_exceeds_order` | BOOLEAN | 있음 | 결제 금액이 주문 금액보다 0.01 넘게 크다 |
 | `payment_amount_below_order` | BOOLEAN | 있음 | 결제 금액이 주문 금액보다 0.01 넘게 작다 |
+| `invalid_payment_installments` | BOOLEAN | 있음 | 할부 횟수가 1보다 작은 결제가 있다 |
+| `payment_sequence_incomplete` | BOOLEAN | 있음 | 결제 순번이 1번부터 빈 번호 없이 이어지지 않는다 |
 
-NULL은 비교할 값이 없다는 뜻이다. 시각 비교는 한쪽 시각이 없을 때, 금액 비교는 배송 완료가 아니거나 결제 또는 상품 항목이 없을 때 NULL이다.
+NULL은 비교할 값이 없다는 뜻이다. 시각 비교는 한쪽 시각이 없을 때, 금액 비교는 배송 완료가 아니거나 결제 또는 상품 항목이 없을 때, 할부 횟수와 결제 순번 검사는 결제가 없을 때 NULL이다.
 
 ## gold
 

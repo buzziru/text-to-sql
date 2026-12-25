@@ -71,8 +71,8 @@ EVERY_PLACE = {
         {"id": "m4", "split_by": {"t1": "t5"}, "filters": [{"kind": "segment", "rule": "r2"}],
          "calc": [{"type": "minus", "metric": "m5", "split_by": {"t1": "t6"},
                    "filters": [{"kind": "segment", "rule": "r3"}]}]},
-        {"id": "m6", "each": {"id": "t4", "grain": "day", "stat": "avg"},
-         "calc": [{"type": "divide", "metric": "m7", "each": {"id": "t4", "grain": "week", "stat": "avg"},
+        {"id": "m6", "each": {"dimension": "t4", "grain": "day", "stat": "avg"},
+         "calc": [{"type": "divide", "metric": "m7", "each": {"dimension": "t4", "grain": "week", "stat": "avg"},
                    "filters": [{"kind": "segment", "rule": "r4"}]}]},
         {"aggregate": "avg", "per": "c3", "of": {"elapsed": {"start": "t7", "end": "t8", "unit": "day"}}, "name": "v"},
         {"aggregate": "max", "per": "c4", "of": {"id": "d2"}, "name": "w"},
@@ -132,7 +132,7 @@ SELLER_SIDE = {"id": "order_count", "name": "b", "split_by": {"customer_state": 
 
 
 def each(grain: str) -> Item:
-    return {"id": "purchase_date", "grain": grain, "stat": "avg"}
+    return {"dimension": "purchase_date", "grain": grain, "stat": "avg"}
 
 
 def dimension_filter(dimension: Item, op: str, value: Scalar | list[Scalar] | None = None) -> Item:
@@ -190,7 +190,7 @@ INVALID = {
     "짝의 비중": Invalid("calc, each, split_by", {
         "metrics": [{"id": "order_count", "calc": [{"type": "share"}]}], "dimensions": [PAIR]}),
     "짝으로 나눈 월평균": Invalid("calc, each, split_by", {
-        "metrics": [{"id": "order_count", "each": {"id": "purchase_date", "grain": "month", "stat": "avg"}}],
+        "metrics": [{"id": "order_count", "each": {"dimension": "purchase_date", "grain": "month", "stat": "avg"}}],
         "dimensions": [PAIR]}),
     "지표 하나만 짝으로 나눔": Invalid("calc, each, split_by", {
         "metrics": [{"id": "order_count", "split_by": {"category": None}}], "dimensions": [PAIR]}),
@@ -489,6 +489,13 @@ INVALID = {
             {"type": "share"}, {"type": "minus", "metric": "customer_count"},
             {"type": "running_total", "along": "purchase_date"}]}],
         "dimensions": [MONTH]}),
+    "모든 지표가 hidden": Invalid(
+        "모든 지표가 hidden이라 결과에 낼 지표가 없다",
+        {"metrics": [{"id": "order_count", "hidden": True}], "dimensions": [STATE],
+         "order_by": [{"by": "order_count"}]}),
+    "쓰지 않는 hidden": Invalid(
+        "hidden인 지표를 order_by나 having에 쓰지 않았다: ['order_count']",
+        {"metrics": [{"id": "customer_count"}, {"id": "order_count", "hidden": True}], "dimensions": [STATE]}),
     "having.dimension이 모르는 이름": Invalid(
         "having.dimension 'purchase_date'이 IR의 차원이 아니다",
         {
@@ -519,12 +526,12 @@ INVALID = {
         "결과의 모든 차원으로 나누는 지표가 하나는 있어야 한다",
         {"metrics": [{"id": "order_count", "split_by": {"customer_state": None}}], "dimensions": [STATE]}),
     "split_by의 키가 모르는 이름": Invalid(
-        "split_by의 'product_category'가 IR의 차원이 아니다",
+        "split_by의 'product_category'가 IR의 차원이 아니다. 키는 결과 차원의 이름, 값은 대신 쓸 차원이다",
         {
         "metrics": [*METRIC, {"id": "seller_count", "split_by": {"product_category": None}}],
         "dimensions": [STATE]}),
     "minus의 split_by 키가 모르는 이름": Invalid(
-        "split_by의 'product_category'가 IR의 차원이 아니다",
+        "split_by의 'product_category'가 IR의 차원이 아니다. 키는 결과 차원의 이름, 값은 대신 쓸 차원이다",
         {
         "metrics": [{"id": "order_count", "calc": [
             {"type": "minus", "metric": "customer_count", "split_by": {"product_category": None}}]}],
@@ -549,13 +556,13 @@ INVALID = {
     "each에 끝이 있는 시간 범위가 없다": Invalid(
         "시작과 끝이 있는 시간 범위가 없어 셀 기간이 정해지지 않는다",
         {
-        "metrics": [{"id": "order_count", "each": {"id": "purchase_date", "grain": "month", "stat": "avg"}}],
+        "metrics": [{"id": "order_count", "each": {"dimension": "purchase_date", "grain": "month", "stat": "avg"}}],
         "filters": [{"kind": "time_range", "dimension": "purchase_date", "start": "2018-01-01"}]}),
     "나눌 지표의 each에 시간 범위가 없다": Invalid(
         "시작과 끝이 있는 시간 범위가 없어 셀 기간이 정해지지 않는다",
         {"metrics": [{"id": "order_count", "calc": [{
         "type": "divide", "metric": "order_count",
-        "each": {"id": "purchase_date", "grain": "day", "stat": "avg"}}]}]}),
+        "each": {"dimension": "purchase_date", "grain": "day", "stat": "avg"}}]}]}),
     "each의 달보다 작은 날짜로 나눈다": Invalid(
         "each의 month 기간이 통째로 들지 않는 단위로 나눈 결과다: purchase_date",
         {"metrics": [{"id": "order_count", "each": each("month")}],

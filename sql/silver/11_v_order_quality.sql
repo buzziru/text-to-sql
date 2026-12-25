@@ -9,7 +9,10 @@ WITH order_amounts AS (
 payments AS (
     SELECT
         order_id,
-        SUM(payment_value) AS order_paid_amount
+        SUM(payment_value) AS order_paid_amount,
+        MIN(payment_installments) < 1 AS has_invalid_installments,
+        MIN(payment_sequential) != 1
+            OR MAX(payment_sequential) != COUNT(*) AS has_sequence_gap
     FROM silver.order_payments
     GROUP BY order_id
 )
@@ -93,7 +96,13 @@ SELECT
             OR a.order_id IS NULL
         THEN NULL
         ELSE p.order_paid_amount < a.order_total_amount - 0.01
-    END AS payment_amount_below_order
+    END AS payment_amount_below_order,
+
+    -- Payment Domain Validity
+    p.has_invalid_installments AS invalid_payment_installments,
+
+    -- Payment Completeness
+    p.has_sequence_gap AS payment_sequence_incomplete
 
 FROM silver.orders o
 

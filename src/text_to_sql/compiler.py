@@ -138,14 +138,17 @@ def compile_ir(ir: IR, ontology: Ontology) -> Compiled:
         ordered = [*(exp.Ordered(this=_sort_key(name, table.dimensions)) for name in per), *ordered]
     elif ir.limit:
         query = query.order_by(*ordered).limit(ir.limit.n)
+    columns = [*table.names, *(metric.ref for metric in ir.shown_metrics)]
     if ir.totals:
-        query = _with_total(query, _total(ir, table, ontology), [*table.names, *metrics])
+        query = _with_total(query, _total(ir, table, ontology), columns)
         ordered = [exp.Ordered(this=_output(_IS_TOTAL)), *ordered]
+    elif len(ir.shown_metrics) < len(ir.metrics):
+        query = exp.select(*map(_output, columns)).from_(query.subquery("result"))
     if ordered:
         query = query.order_by(*ordered, append=False)
     return Compiled(
         query=query,
-        columns=[*table.names, *metrics],
+        columns=columns,
         dimensions=len(table.names),
         null_labels=table.null_labels(),
         has_total=ir.totals is not None,
@@ -440,7 +443,7 @@ class _Table:
     def _each(self, use: MetricUse, each: Each, split: Collection[str]) -> exp.Select:
         """기간마다 집계한 값을 `each.stat`으로 다시 집계한다."""
         names = [ref.ref for ref in use.dimensions]
-        period = DimensionRef(id=each.id, grain=each.grain, name=_PERIOD)
+        period = DimensionRef(id=each.dimension, grain=each.grain, name=_PERIOD)
         uses = self._bases(replace(use, dimensions=[*use.dimensions, period]))
         parts = [_Part(self._aggregate(base, split), [*names, _PERIOD]) for base in uses]
         values = [
@@ -577,11 +580,11 @@ def _shown_time(day: exp.Expr, grain: Grain) -> exp.Expr:
 def _every_period(by_period: exp.Select, use: MetricUse, each: Each, ontology: Ontology) -> exp.Select:
     """집계할 행이 없는 기간도 넣은 표. `p`는 기간마다의 값이고 `g`는 결과의 차원값이다."""
     names = [ref.ref for ref in use.dimensions]
-    days, day = days_meeting(use.filters, each.id, ontology)
+    days, day = days_meeting(use.filters, each.dimension, ontology)
     grains = {
         ref.ref: ref.grain
         for ref in use.dimensions
-        if isinstance(ref, DimensionRef) and ref.id == each.id and ref.grain is not None
+        if isinstance(ref, DimensionRef) and ref.id == each.dimension and ref.grain is not None
     }
     periods = days.select(*(
         _shown_time(day, grain).as_(name, quoted=True) for name, grain in {**grains, _PERIOD: each.grain}.items()
@@ -609,7 +612,10 @@ def _total(ir: IR, table: _Table, ontology: Ontology) -> exp.Select:
         whole = _Table(ir, ontology, is_total=True)
         query = whole.query({metric.ref: whole.metric(metric) for metric in ir.metrics}, [])
     else:
-        blank = {metric.ref for metric in ir.metrics if any(isinstance(calc, BLANK_IN_TOTALS) for calc in metric.calc)}
+        blank = {
+            metric.ref for metric in ir.metrics
+            if metric.hidden or any(isinstance(calc, BLANK_IN_TOTALS) for calc in metric.calc)
+        }
         query = exp.select(*(
             (exp.null() if metric.ref in blank else exp.Sum(this=_output(metric.ref))).as_(metric.ref, quoted=True)
             for metric in ir.metrics

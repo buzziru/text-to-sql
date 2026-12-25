@@ -243,9 +243,9 @@ SHOWN = [
     ], "product_amount"),
     Shown("COUNT를 나눔", "order_item_count", [Divide(type="divide", metric="customer_count")], "order_item_count"),
     Shown("하루 평균", "product_amount", [], "product_amount",
-          Each(id="purchase_date", grain=Grain.DAY, stat="avg")),
+          Each(dimension="purchase_date", grain=Grain.DAY, stat="avg")),
     Shown("하루 중앙값", "product_amount", [], "product_amount",
-          Each(id="purchase_date", grain=Grain.DAY, stat="median")),
+          Each(dimension="purchase_date", grain=Grain.DAY, stat="median")),
     Shown("비우는 running_total에서 AVG를 뺌", "product_amount", [
         RunningTotal(type="running_total", along="purchase_date"), *minus("average_review_score"),
     ], None),
@@ -717,7 +717,7 @@ UNFIT = [
         "customer_state": "seller_state"}}], "dimensions": [{"id": "customer_state"}]},
         "payment_amount: customer_state"),
     Unfit("기간마다 다시 집계", {"metrics": [{"id": "payment_amount", "each": {
-        "id": "shipping_limit_date", "grain": "month", "stat": "avg"}}], "filters": [SHIPPING_YEAR]},
+        "dimension": "shipping_limit_date", "grain": "month", "stat": "avg"}}], "filters": [SHIPPING_YEAR]},
         "payment_amount: shipping_limit_date"),
     Unfit("개체별 지표 조건", {"metrics": ORDERS, "filters": [
         {"kind": "metric", "metric": "payment_amount", "per": "seller", "op": ">", "value": 1}]},

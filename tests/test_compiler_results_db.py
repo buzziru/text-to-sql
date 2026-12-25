@@ -212,14 +212,14 @@ IN_RR = {"kind": "dimension", "dimension": STATE, "op": "=", "value": "RR"}
 
 
 def monthly(stat: str, skip_empty: bool = False) -> dict[str, Any]:
-    return {"id": "purchase_date", "grain": "month", "stat": stat, "skip_empty": skip_empty}
+    return {"dimension": "purchase_date", "grain": "month", "stat": stat, "skip_empty": skip_empty}
 
 
 EACH_CASES = [
     *(
         Case(
             f"days_with_a_matching_moment_count_{name}",
-            {"metrics": [{"id": "order_count", "each": {"id": "purchase_date", "grain": "day", "stat": "avg"}}],
+            {"metrics": [{"id": "order_count", "each": {"dimension": "purchase_date", "grain": "day", "stat": "avg"}}],
              "filters": [during("2018-03-01", "2018-04-01"), {
                  "kind": "dimension", "dimension": {"id": "purchase_date"}, "op": op, "value": value,
              }]},
@@ -388,7 +388,7 @@ CALC_CASES = [
         "change_keeps_the_period_of_a_divisor_without_the_time",
         {"metrics": [{"id": "product_amount", "filters": [HALF], "calc": [{
             "type": "divide", "metric": "product_amount", "filters": [YEAR], "split_by": {"purchase_date": None},
-            "each": {**MONTH, "stat": "avg"},
+            "each": {"dimension": MONTH["id"], "grain": MONTH["grain"], "stat": "avg"},
         }, CHANGE]}], "dimensions": [MONTH]},
         BY_MONTH + """, w AS (SELECT AVG(p) AS p FROM m WHERE k >= '2017-01-01' AND k < '2018-01-01'),
         o AS (SELECT SUM(p) / 12 AS p FROM m WHERE k >= '2016-12-01' AND k < '2017-12-01')
@@ -560,7 +560,7 @@ TOTAL_CASES = [
 
 WEEKDAY = {"id": "purchase_date", "grain": "day_of_week"}
 HOUR = {"id": "purchase_date", "grain": "hour"}
-DAILY = {"id": "order_count", "each": {"id": "purchase_date", "grain": "day", "stat": "avg"}}
+DAILY = {"id": "order_count", "each": {"dimension": "purchase_date", "grain": "day", "stat": "avg"}}
 MARCH = during("2018-03-01", "2018-04-01")
 IN_MARCH = "purchased_at >= '2018-03-01' AND purchased_at < '2018-04-01'"
 WEEKDAY_NAME = "['월요일', '화요일', '수요일', '목요일', '금요일', '토요일', '일요일'][{}]"
@@ -685,7 +685,50 @@ PAIR_CASES = [
         "= 'canceled'", "= 'delivered'",
     ),
 ]
-CASES = [*PAIR_CASES, *ENTITY_CASES, *SPLIT_CASES, *EACH_CASES, *CALC_CASES, *HAVING_CASES, *TOTAL_CASES, *TIME_CASES]
+TOP_MONTHS = {"order_by": [{"by": "n", "direction": "desc"}], "limit": {"n": 3}}
+HIDDEN_COUNT = {"id": "order_count", "name": "n", "hidden": True}
+CHANGE_BY_MONTH = {"type": "change", "time_dimension": "purchase_date", "shift": 1, "unit": "month"}
+HIDDEN_CASES = [
+    Case(
+        "hidden_metric_orders_rows_without_being_shown",
+        {"metrics": [HIDDEN_COUNT, {"id": "customer_count"}], "dimensions": [MONTH], "filters": [YEAR], **TOP_MONTHS},
+        f"""SELECT mon, COUNT(DISTINCT customer_unique_id) FROM d WHERE {IN_YEAR}
+        GROUP BY 1 ORDER BY {{}} DESC LIMIT 3""",
+        "COUNT(*)", "-COUNT(*)",
+    ),
+    Case(
+        "total_adds_the_rows_a_hidden_metric_picked",
+        {"metrics": [HIDDEN_COUNT, {"id": "freight_amount"}], "dimensions": [MONTH], "filters": [YEAR],
+         "totals": "shown", **TOP_MONTHS},
+        f""", m AS (SELECT mon, COUNT(DISTINCT order_id) AS n, SUM(freight_value) AS f
+        FROM i WHERE {IN_YEAR} GROUP BY 1),
+        top AS (FROM m ORDER BY n DESC LIMIT 3)
+        SELECT mon, f FROM top UNION ALL SELECT NULL, (SELECT SUM(f) FROM {{}})""",
+        "top", "m",
+    ),
+    Case(
+        "hidden_average_can_pick_the_rows_a_total_adds",
+        {"metrics": [{"id": "average_review_score", "hidden": True}, {"id": "order_count"}], "dimensions": [STATE],
+         "totals": "shown", "order_by": [{"by": "average_review_score", "direction": "desc"}], "limit": {"n": 5}},
+        """, s AS (SELECT customer_state, COUNT(*) AS n, AVG(review_score) AS score FROM d GROUP BY 1),
+        top AS (FROM s ORDER BY score DESC, customer_state LIMIT 5)
+        SELECT customer_state, n FROM top UNION ALL SELECT '합계', (SELECT SUM(n) FROM {})""",
+        "top", "s",
+    ),
+    Case(
+        "hidden_change_picks_rows_without_being_shown",
+        {"metrics": [{"id": "order_count"}, {"id": "order_count", "name": "growth", "hidden": True, "calc": [
+            {**CHANGE_BY_MONTH, "output": "difference"}]}],
+         "dimensions": [MONTH], "filters": [YEAR], "having": [{"column": "growth", "op": ">", "value": 0}]},
+        f""", m AS (SELECT mon, COUNT(*) AS n FROM d GROUP BY 1),
+        r AS (SELECT mon, n, n - COALESCE((SELECT p.n FROM m p WHERE p.mon = m.mon - INTERVAL 1 MONTH), 0) AS g
+        FROM m)
+        SELECT mon, n FROM r WHERE {IN_YEAR.replace("purchased_at", "mon")} AND {{}}""",
+        "g > 0", "TRUE",
+    ),
+]
+CASES = [*PAIR_CASES, *ENTITY_CASES, *SPLIT_CASES, *EACH_CASES, *CALC_CASES, *HAVING_CASES, *TOTAL_CASES, *TIME_CASES,
+         *HIDDEN_CASES]
 
 
 @pytest.mark.parametrize("case", CASES, ids=[case.name for case in CASES])
@@ -1098,7 +1141,7 @@ class WeekCase(NamedTuple):
 
 ORDERS = {"id": "order_count"}
 BY_WEEK = {"metrics": [ORDERS], "dimensions": [{"id": "purchase_date", "grain": "week"}]}
-WEEKLY = {"metrics": [{**ORDERS, "each": {"id": "purchase_date", "grain": "week", "stat": "avg"}}]}
+WEEKLY = {"metrics": [{**ORDERS, "each": {"dimension": "purchase_date", "grain": "week", "stat": "avg"}}]}
 CUT_LAST_WEEK = "2018-08-27에 시작하는 주는 2018-08-31까지의 값이라 한 주가 다 차지 않았다."
 
 
@@ -1279,3 +1322,16 @@ def test_split_city_needs_a_city_with_its_own_state() -> None:
         "dimensions": [{"id": "customer_city"}],
     })
     assert validate(ir, ONTOLOGY).rejected
+
+
+def test_rows_keep_the_order_of_a_hidden_metric(con: duckdb.DuckDBPyConnection) -> None:
+    ir: dict[str, Any] = {
+        "metrics": [{"id": "order_count"}, {"id": "customer_count"}], "dimensions": [MONTH], "filters": [YEAR],
+        "order_by": [{"by": "order_count", "direction": "desc"}], "limit": {"n": 3},
+    }
+    hidden = compiled({**ir, "metrics": [{"id": "order_count", "hidden": True}, {"id": "customer_count"}]})
+    assert hidden.columns == ["purchase_date", "customer_count"]
+    assert hidden.conditions == compiled(ir).conditions
+    expected = con.sql(FACTS + f"""SELECT mon, COUNT(DISTINCT customer_unique_id) FROM d WHERE {IN_YEAR}
+        GROUP BY 1 ORDER BY COUNT(*) DESC, mon LIMIT 3""").fetchall()
+    assert con.sql(hidden.sql()).fetchall() == expected

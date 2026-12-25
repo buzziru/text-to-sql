@@ -12,7 +12,7 @@ from text_to_sql.ask import ask
 from text_to_sql.catalog import dimension_values, system_prompt
 from text_to_sql.compiler import compile_ir
 from text_to_sql.config import DB_PATH
-from text_to_sql.llm import PRICES, Effort, connect
+from text_to_sql.llm import GEMMA, PRICES, Effort, connect
 from text_to_sql.ontology import load_ontology
 from text_to_sql.response import Answer
 
@@ -28,6 +28,8 @@ def main(question: str, model: str, effort: Effort) -> None:
             print("응답:", attempt.text)
             for problem in attempt.problems:
                 print("  걸린 것:", problem)
+            for doubt in attempt.doubts:
+                print("  되짚은 것:", doubt)
         if isinstance(reply.response, Answer):
             compiled = compile_ir(reply.response.ir, ontology)
             print("SQL:", compiled.sql())
@@ -43,7 +45,7 @@ def main(question: str, model: str, effort: Effort) -> None:
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("question")
-    parser.add_argument("--model", choices=PRICES, default="claude-haiku-5-5")
+    parser.add_argument("--model", choices=PRICES, default=GEMMA)
     parser.add_argument("--effort", choices=get_args(Effort.__value__), default="medium")
     args = parser.parse_args()
     main(args.question, args.model, args.effort)

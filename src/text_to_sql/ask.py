@@ -1,11 +1,12 @@
 """질문을 LLM의 응답으로 옮기고, 검증에 걸리면 한 번 다시 받는다."""
 
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 
 from pydantic import TypeAdapter
 
-from text_to_sql.llm import LLM, InvalidResponse, Message
+from text_to_sql.confirm import points_to_confirm
+from text_to_sql.llm import LLM, InvalidResponse, Message, StoppedEarly
 from text_to_sql.ontology import Ontology
 from text_to_sql.response import Response, response_problems
 
@@ -14,11 +15,13 @@ _RESPONSE: TypeAdapter[Response] = TypeAdapter(Response)
 
 @dataclass(frozen=True)
 class Attempt[T]:
-    """한 번 받은 응답. `response`가 없으면 형식이 틀린 것이고, `problems`가 비면 검증을 통과한 것이다."""
+    """한 번 받은 응답. `response`가 없으면 형식이 틀린 것이고, `problems`가 비면 검증을 통과한 것이다.
+    `doubts`는 다시 받으며 되짚게 한 점이다."""
 
     text: str
     response: T | None
     problems: list[str]
+    doubts: list[str] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -29,28 +32,55 @@ class Reply[T]:
 
     @property
     def response(self) -> T | None:
-        """검증을 통과한 응답. 다시 받아도 통과하지 못했으면 없다."""
-        last = self.attempts[-1]
-        return None if last.problems else last.response
+        """검증을 통과한 마지막 응답. 다시 받아도 통과하지 못했으면 없다."""
+        passed = [attempt.response for attempt in self.attempts if not attempt.problems]
+        return passed[-1] if passed else None
 
 
 def ask(question: str, system: str, llm: LLM, ontology: Ontology) -> Reply[Response]:
     """질문을 IR, 되묻기, 거절 가운데 하나로 받는다."""
-    return ask_checked(question, system, llm, _RESPONSE, lambda response: response_problems(response, ontology))
+    return ask_checked(
+        question,
+        system,
+        llm,
+        _RESPONSE,
+        lambda response: response_problems(response, ontology),
+        lambda response: points_to_confirm(response, ontology),
+    )
 
 
 def ask_checked[T](
-    question: str, system: str, llm: LLM, schema: TypeAdapter[T], check: Callable[[T], list[str]]
+    question: str,
+    system: str,
+    llm: LLM,
+    schema: TypeAdapter[T],
+    check: Callable[[T], list[str]],
+    confirm: Callable[[T], list[str]] = lambda _: [],
 ) -> Reply[T]:
-    """`check`가 문제를 내면 그 문제를 알려 주고 한 번만 다시 받는다."""
+    """`check`의 문제나 `confirm`의 되짚을 점이 있으면 알려 주고 한 번만 다시 받는다.
+
+    되짚을 점은 처음 응답에서만 본다. 검증을 통과한 응답을 되짚다가 응답이 끊기면 처음 응답을 쓴다.
+    """
     messages = [Message("system", system), Message("user", question)]
     first = _attempt(messages, llm, schema, check)
-    if not first.problems:
+    doubts = confirm(first.response) if first.response is not None else []
+    if not first.problems and not doubts:
         return Reply([first])
-    problems = "\n".join(f"- {problem}" for problem in first.problems)
-    again = f"응답이 검증에 걸렸다.\n{problems}\n고친 JSON 전체를 다시 적는다."
+    again = "\n".join(
+        [
+            *(["응답이 검증에 걸렸다.", *(f"- {problem}" for problem in first.problems)] if first.problems else []),
+            *(["질문의 뜻과 맞는지 확인한다.", *(f"- {doubt}" for doubt in doubts)] if doubts else []),
+            "JSON 전체를 다시 적는다.",
+        ]
+    )
+    first = replace(first, doubts=doubts)
     turns = [Message("assistant", first.text)] if first.text else []
-    return Reply([first, _attempt([*messages, *turns, Message("user", again)], llm, schema, check)])
+    try:
+        return Reply([first, _attempt([*messages, *turns, Message("user", again)], llm, schema, check)])
+    except StoppedEarly:
+        if first.problems:
+            raise
+        return Reply([first])
 
 
 def _attempt[T](

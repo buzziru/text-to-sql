@@ -14,13 +14,13 @@ from rule_sql import LOADED as ONTOLOGY
 from text_to_sql.compare import ir_key
 from text_to_sql.compiler import compile_ir
 from text_to_sql.config import DB_PATH
+from text_to_sql.evaluate import Question, grade
 from text_to_sql.grouped import with_grouped
 from text_to_sql.ir import IR, Dimension, DimensionRef, MetricRef, Share
 from text_to_sql.ir_forms import ir_forms
 from text_to_sql.ontology import BaseMetric
-from text_to_sql.validate import (
-    validate,
-)
+from text_to_sql.response import Answer
+from text_to_sql.validate import Problems, validate
 from text_to_sql.values import Aggregation
 
 
@@ -63,7 +63,7 @@ def body(ir: IR, rows: Rows) -> Rows:
 
 
 def test_ids_are_unique_and_prefixed() -> None:
-    for name, prefix in (("test", "T"), ("dev", "D")):
+    for name, prefix in (("test", "T"), ("dev", "D"), ("misread", "M")):
         ids = [row["id"] for row in SETS[name]]
         assert len(ids) == len(set(ids))
         assert all(i.startswith(prefix) for i in ids)
@@ -109,7 +109,7 @@ def test_sql_columns_follow_ir(pair: Pair, con: duckdb.DuckDBPyConnection) -> No
     model = IR.model_validate(ir)
     columns, rows = result(con, sql)
     dimensions = shown_dimensions(model)
-    assert len(columns) == len(dimensions) + len(model.metrics)
+    assert len(columns) == len(dimensions) + len(model.shown_metrics)
     if model.dimensions:
         keys = [row[: len(dimensions)] for row in body(model, rows)]
         assert len(keys) == len(set(keys)), "차원 값 조합이 겹친다"
@@ -124,7 +124,7 @@ def test_partitions_add_up_to_total(pair: Pair, con: duckdb.DuckDBPyConnection) 
     if validate(model, ONTOLOGY).missing:
         pytest.skip("온톨로지에 없는 id를 쓴다")
     added: list[tuple[int, MetricRef, Aggregation]] = []
-    for i, metric in enumerate(model.metrics, start=len(shown_dimensions(model))):
+    for i, metric in enumerate(model.shown_metrics, start=len(shown_dimensions(model))):
         if not isinstance(metric, MetricRef):
             continue
         item = ONTOLOGY.metrics.get(metric.id)
@@ -149,7 +149,7 @@ def test_partitions_add_up_to_total(pair: Pair, con: duckdb.DuckDBPyConnection) 
 def test_shares_add_up_to_one(pair: Pair, con: duckdb.DuckDBPyConnection) -> None:
     _, _, ir, sql = pair
     model = IR.model_validate(ir)
-    shares = [(i, m.calc[0]) for i, m in enumerate(model.metrics, start=len(shown_dimensions(model)))
+    shares = [(i, m.calc[0]) for i, m in enumerate(model.shown_metrics, start=len(shown_dimensions(model)))
               if len(m.calc) == 1 and isinstance(m.calc[0], Share)]
     if not shares or model.limit or model.having:
         pytest.skip("비중이 없거나 일부 행만 남는 정답")
@@ -164,7 +164,8 @@ def test_shares_add_up_to_one(pair: Pair, con: duckdb.DuckDBPyConnection) -> Non
 
 def test_dev_shares_no_gold_ir_with_test() -> None:
     test_irs = {match_key(ir) for row in SETS["test"] for ir in row["ir"]}
-    shared = [row["id"] for row in SETS["dev"] for ir in row["ir"] if match_key(ir) in test_irs]
+    ours = [*SETS["dev"], *SETS["misread"]]
+    shared = [row["id"] for row in ours for ir in row["ir"] if match_key(ir) in test_irs]
     assert not shared
 
 
@@ -327,7 +328,7 @@ def test_match_key_compares_new_fields(monkeypatch: pytest.MonkeyPatch) -> None:
     assert [ir for ir in changed if match_key(ir) == match_key(BY_MONTH)] == []
 
 
-@pytest.mark.parametrize("name", SETS)
+@pytest.mark.parametrize("name", ["test", "dev"])
 def test_each_set_covers_every_ir_form_and_kind(name: str) -> None:
     rows = SETS[name]
     forms = set().union(*(ir_forms(IR.model_validate(ir)) for row in rows for ir in row["ir"]))
@@ -347,3 +348,14 @@ def test_gold_ir_fits_ontology(pair: Pair) -> None:
     if problems.missing:
         pytest.skip("온톨로지에 없는 id를 쓴다")
     assert problems.rejected == []
+
+
+@pytest.mark.parametrize("row", SETS["misread"], ids=lambda row: row["id"])
+def test_misread_answers_are_accepted_as_ir_but_graded_wrong(row: Item, con: duckdb.DuckDBPyConnection) -> None:
+    question = Question.model_validate(row)
+    assert row["misread"]
+    for misread in row["misread"]:
+        ir = IR.model_validate(misread)
+        assert validate(ir, ONTOLOGY) == Problems([], [])
+        response = Answer(kind="answer", ir=ir)
+        assert not grade(question, response, lambda sql: con.execute(sql).fetchall(), ONTOLOGY).result
