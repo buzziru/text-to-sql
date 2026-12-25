@@ -22,14 +22,14 @@
 4. 3단계를 닫는 작업을 #59로 병합했다. 월과 카테고리처럼 함께 나누면 데이터가 하나도 없는 기간만 한 행으로 낸다(사용자 결정).
    - 점검 질문 `order-and-time`의 W06은 2016년의 빈 주가 0으로 더 나와 그때의 정답 SQL과 다르다. 그때의 기록이라 고치지 않았다.
 5. 다음은 4단계다. `docs/plan.md`의 4단계와 "4단계에서 할 일"을 보고, 시작할 때 범위를 사용자와 정한다. 먼저 Console 크레딧의 잔액과 만료일을 사용자에게 확인한다.
-   - 1번(LLM 연결)은 https://github.com/buzziru/text-to-sql/pull/60 으로 열었다. 병합을 기다린다. 비교할 모델은 Haiku 5.5, Sonnet 5.6, Gemma 4 31B(OpenRouter의 PrimeIntellect)다(사용자 결정).
+   - 1번(LLM 연결)은 https://github.com/buzziru/text-to-sql/pull/60 으로 병합됐다. 비교할 모델은 Haiku 5.5, Sonnet 5.6, Gemma 4 31B(OpenRouter의 PrimeIntellect)다(사용자 결정).
    - Gemma로는 질문에서 결과까지 돌았고, 질문 하나에 약 $0.002다. Claude는 실제로 부르지 못했다.
    - Claude API 키는 사용자의 Doppler에 있어 LLM 호출은 사용자의 컴퓨터에서 한다. `doppler run --project text-to-sql --config dev -- uv run python scripts/ask.py "<질문>"`으로 부른다. 키 값은 출력하지 않는다.
    - Gemma 4 31B는 이 클라우드 환경에서 부를 수 있다. Doppler의 `OPENROUTER_API`를 `api.doppler.com`에서 받아 그 명령에만 넘긴다(Doppler 토큰은 환경의 Network secrets, `openrouter.ai`는 허용 도메인). 키 값은 출력하지 않는다.
    - 클라우드 세션에서는 Doppler의 키를 받아도 Claude API가 403(Access restricted by network policy)으로 거절한다(2026-12-25 확인).
    - 사용자 답을 기다리는 것: 오역을 찾는 문항을 개발용에만 더하고 점수를 따로 낼지, 테스트용을 마지막에 첫 측정 때의 코드와 최종 코드로 함께 잴지, Claude를 컴퓨터와 GitHub Actions 가운데 어디서 부를지.
    - 다음 PR에서 고칠 should: `docs/plan.md`의 "다시 받지 않고"는 재시도를 하지 않는다는 뜻으로 읽힌다. `eval/CLAUDE.md`의 "4단계에서"는 "4단계부터"로. `docs/data/data_dictionary.md` 312행 `seller_city`에 도시 표기.
-   - 이어서 할 일: 병합을 확인하면 2번(평가 실행기)을 시작해 Gemma의 첫 개발용 점수를 낸다. 40문항을 돌리기 전에 예상 금액을 알린다(약 $0.04\~0.07). 첫 측정 때의 커밋에 태그를 붙일지는 위 답에 따른다.
+   - 이어서 할 일: 2번(평가 실행기)을 시작해 Gemma의 첫 개발용 점수를 낸다. 40문항을 돌리기 전에 예상 금액을 알린다(약 $0.04\~0.07). 첫 측정 때의 커밋에 태그를 붙일지는 위 답에 따른다.
 
 ## 다음 작업 PR에 함께 넣을 것
 
