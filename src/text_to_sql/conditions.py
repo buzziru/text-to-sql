@@ -119,7 +119,7 @@ def _plain_metric(metric: ResultMetric) -> str | None:
 
 def _entity(per: Per, ontology: Ontology) -> str:
     ids = [per] if isinstance(per, str) else per
-    return "·".join(label_of(ontology.dimensions[id_]) for id_ in ids)
+    return "·".join(ontology.concepts[id_].aliases[0] for id_ in ids)
 
 
 def _dimension(ref: DimensionRef, ontology: Ontology) -> str:

@@ -51,6 +51,10 @@ class Shown(NamedTuple):
         {"kind": "metric", "per": "customer", "metric": "order_count", "op": ">=", "value": 2, "filters": [IN_2017]},
         f"고객마다 주문 수: 2 이상 ({SHOWN_2017})",
     ),
+    Shown(
+        {"kind": "metric", "per": ["order_customer", "product"], "metric": "order_item_count", "op": ">=", "value": 2},
+        "주문 고객 레코드·상품마다 판매 수량: 2 이상",
+    ),
 ], ids=lambda case: case.text)
 def test_filter_is_put_into_words(case: Shown) -> None:
     assert shown({"filters": [case.condition]}) == [case.text]
