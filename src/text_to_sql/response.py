@@ -86,17 +86,27 @@ def validate_response(response: Response, ontology: Ontology) -> Problems:
 
 
 def _term_problems(clarification: Clarification, ontology: Ontology) -> Iterator[str]:
-    named = {
-        alias if isinstance(alias, str) else alias.text
-        for item in [*ontology.metrics.values(), *ontology.dimensions.values()] for alias in item.aliases
-    }
-    for concept in ontology.concepts.values():
-        named.update(alias for attribute in concept.attributes for alias in attribute.aliases)
+    settled = _settled_terms(ontology)
     for item in clarification.terms:
         listed = item.term in ontology.ambiguous_terms
         if item.source == "glossary" and not listed:
             yield f"되물을 말 목록에 {item.term}이 없다"
         if item.source == "new" and listed:
             yield f"{item.term}은 되물을 말 목록에 있으므로 목록의 질문을 쓴다"
-        if item.term in ontology.defined_terms or item.term in named:
+        if item.term in settled:
             yield f"{item.term}은 뜻이 하나로 정해진 말이므로 되묻지 않는다"
+
+
+def _settled_terms(ontology: Ontology) -> set[str]:
+    """뜻이 하나로 정해져 되묻지 않을 말. 값을 물어야 하는 파라미터가 남은 지표의 별칭은 뺀다."""
+    settled = set(ontology.defined_terms)
+    for concept in ontology.concepts.values():
+        settled.update(concept.aliases)
+        settled.update(alias for attribute in concept.attributes for alias in attribute.aliases)
+    for dimension in ontology.dimensions.values():
+        settled.update(alias if isinstance(alias, str) else alias.text for alias in dimension.aliases)
+    for id_, metric in ontology.metrics.items():
+        needs_value = bool(ontology.metric_parameters(id_))
+        settled.update(alias.text for alias in metric.aliases if not isinstance(alias, str))
+        settled.update(alias for alias in metric.aliases if isinstance(alias, str) and not needs_value)
+    return settled

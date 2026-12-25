@@ -27,8 +27,9 @@ MANY: Item = new("많이 사는", "매출", "상품 수")
 @pytest.mark.parametrize("response", [
     {"kind": "answer", "ir": {"metrics": [{"id": "product_amount"}]}},
     clarify(REVENUE, MANY),
+    clarify(new("N일 내 재구매율", "30일", "90일")),
     {"kind": "reject", "missing": ["환불 기록"], "reason": "환불 건수를 셀 수 없다"},
-], ids=["answer", "clarify", "reject"])
+], ids=["answer", "clarify", "clarify_a_value", "reject"])
 def test_each_kind_is_accepted(response: Item) -> None:
     problems = validate_response(RESPONSE.validate_python(response), ONTOLOGY)
     assert (problems.missing, problems.rejected) == ([], [])
@@ -59,7 +60,8 @@ def test_malformed_response_is_rejected(case: Mismatch) -> None:
     Mismatch(clarify(new("배송비 부담", "합계", "상품당 평균")), "되묻지 않는다"),
     Mismatch(clarify(new("상품 매출", "배송비 제외", "배송비 포함")), "되묻지 않는다"),
     Mismatch(clarify(new("상품 폭", "가로", "세로")), "되묻지 않는다"),
-], ids=["not_listed", "listed", "defined", "metric_alias", "attribute_alias"])
+    Mismatch(clarify(new("벤더", "판매자", "배송업체")), "되묻지 않는다"),
+], ids=["not_listed", "listed", "defined", "metric_alias", "attribute_alias", "concept_alias"])
 def test_clarification_must_match_the_glossary(case: Mismatch) -> None:
     [problem] = validate_response(RESPONSE.validate_python(case.response), ONTOLOGY).rejected
     assert case.message in problem
