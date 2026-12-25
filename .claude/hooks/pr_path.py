@@ -5,8 +5,9 @@ import re
 import sys
 from typing import Any
 
-PULLS = re.compile(r"\bgh\s+api\b[^\n|;&]*/pulls(?=[\"'\s]|$)[^\n|;&]*")
-API = re.compile(r"\bgh\s+api\b[^\n|;&]*")
+API = re.compile(r"""\bgh\s+api\b(?:"[^"]*"|'[^']*'|[^\n|;&"'])*""")
+PULLS = re.compile(r"/pulls(?=[\"'\s]|$)")
+GRAPHQL = re.compile(r"\bgh\s+api\s+graphql\b.*\bcreatePullRequest\b", re.DOTALL)
 WRITES = re.compile(r"(?:-X|--method)[\s=]*[\"']?POST|\s-[fF]\b|\s--(?:raw-)?field\b|\s--input\b", re.IGNORECASE)
 READS = re.compile(r"(?:-X|--method)[\s=]*[\"']?GET", re.IGNORECASE)
 
@@ -20,7 +21,7 @@ def bypasses(event: dict[str, Any]) -> bool:
     if event.get("tool_name", "").endswith("create_pull_request"):
         return True
     command = event.get("tool_input", {}).get("command", "").replace("\\\n", " ")
-    return any(
+    return bool(GRAPHQL.search(command)) or any(
         PULLS.search(call) and WRITES.search(call) and not READS.search(call)
         for call in API.findall(command)
     )

@@ -21,6 +21,8 @@ CALLS = [
     Call(shell("gh api repos/o/r/pulls -f title=x -f head=b"), True),
     Call(shell("git push && gh api -X POST 'repos/o/r/pulls' --input body.json"), True),
     Call(shell("gh api repos/o/r/pulls \\\n  --field title=x"), True),
+    Call(shell("gh api -f title='A & B; C' repos/o/r/pulls"), True),
+    Call(shell("gh api graphql -f query='mutation {\n createPullRequest(input: {}) { clientMutationId } }'"), True),
     Call({"tool_name": "mcp__github__create_pull_request", "tool_input": {}}, True),
     Call(shell("gh api repos/o/r/pulls"), False),
     Call(shell("gh api -X GET repos/o/r/pulls -f state=open"), False),

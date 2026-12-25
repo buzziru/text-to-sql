@@ -57,7 +57,7 @@ def main() -> int:
     origin = subprocess.run(
         ["git", "remote", "get-url", "origin"], cwd=ROOT, capture_output=True, text=True, check=True,
     )
-    request ={"title": args.title, "head": args.head, "base": "main", "body": body.read_text(encoding="utf-8")}
+    request = {"title": args.title, "head": args.head, "base": "main", "body": body.read_text(encoding="utf-8")}
     made = subprocess.run(
         ["gh", "api", f"repos/{slug(origin.stdout)}/pulls", "--input", "-", "--jq", ".html_url"],
         cwd=ROOT, input=json.dumps(request).encode(), capture_output=True,
