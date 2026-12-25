@@ -1,0 +1,13 @@
+id: in_progress
+
+name: In Progress
+
+description: >
+  진행 중인 주문. 결제가 승인됐고 아직 배송 완료, 취소, 구할 수 없음이 아닌 주문이다. 배송 중인 주문도 든다.
+
+condition: >
+  order_status IN ('approved', 'processing', 'invoiced', 'shipped')
+
+scope:
+  concept: order
+  table: gold.fact_orders

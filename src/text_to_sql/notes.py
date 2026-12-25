@@ -16,7 +16,7 @@ from text_to_sql.ir import (
     TimeRangeFilter,
     ValueAggregate,
 )
-from text_to_sql.joins import dimension_nodes, value_dimensions
+from text_to_sql.joins import dimension_nodes, order_concept, releases_orders, value_dimensions
 from text_to_sql.ontology import AS_OF_DATE, Metric, Ontology, RatioMetric, TimeDimension
 from text_to_sql.periods import Period, common, is_in, moved_back, periods_of, time_bounds, week_start
 from text_to_sql.validate import referenced_ids
@@ -24,8 +24,22 @@ from text_to_sql.values import Grain
 
 
 def notes_of(ir: IR, ontology: Ontology) -> list[str]:
-    kinds = (_overlap_notes, _dimension_notes, _disordered_notes, _month_end_notes, _cut_week_notes)
+    kinds = (_delivered_notes, _overlap_notes, _dimension_notes, _disordered_notes, _month_end_notes, _cut_week_notes)
     return [note for notes in kinds for note in notes(ir, ontology)]
+
+
+def _delivered_notes(ir: IR, ontology: Ontology) -> list[str]:
+    """배송 완료 주문만 센 주문 수의 안내. 배송 완료로만 정의된 지표(지연 주문 수)에는 붙이지 않는다."""
+    names: dict[str, None] = {}
+    for metric in ir.metrics:
+        if isinstance(metric, ValueAggregate) or metric.orders != "delivered":
+            continue
+        item = ontology.metrics[metric.id]
+        if isinstance(item, RatioMetric) or not releases_orders(metric.id, ontology):
+            continue
+        if item.aggregation.counts_items and item.grain.concept == order_concept(ontology):
+            names[metric.name or _label(item)] = None
+    return [f"{name}: 배송 완료 주문 기준이다." for name in names]
 
 
 def _overlap_notes(ir: IR, ontology: Ontology) -> list[str]:

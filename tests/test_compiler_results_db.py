@@ -937,6 +937,35 @@ def test_values_that_are_never_empty_are_not_reported() -> None:
     assert compiled({"metrics": [counted("customer_city", "order")]}).without_values == []
 
 
+def other_notes(result: Compiled) -> list[str]:
+    """배송 완료 주문 기준이라는 안내를 뺀 나머지."""
+    return [note for note in result.notes if not note.endswith(DELIVERED_BASIS)]
+
+
+DELIVERED_BASIS = ": 배송 완료 주문 기준이다."
+ALL_ORDERS = {"id": "order_count", "orders": "all"}
+
+
+class BasisCase(NamedTuple):
+    metrics: list[dict[str, Any]]
+    names: list[str]
+
+
+BASIS_CASES = {
+    "orders": BasisCase([{"id": "order_count"}], ["주문 수"]),
+    "orders_of_every_status": BasisCase([ALL_ORDERS], []),
+    "both": BasisCase([ALL_ORDERS, {"id": "order_count", "name": "delivered"}], ["delivered"]),
+    "late_orders": BasisCase([{"id": "late_order_count"}], []),
+    "items": BasisCase([{"id": "order_item_count"}], []),
+    "average_order_value": BasisCase([{"id": "average_order_value"}], []),
+}
+
+
+@pytest.mark.parametrize("case", BASIS_CASES.values(), ids=BASIS_CASES)
+def test_order_count_says_it_counts_delivered_orders(case: BasisCase) -> None:
+    assert compiled({"metrics": case.metrics}).notes == [f"{name}{DELIVERED_BASIS}" for name in case.names]
+
+
 @pytest.mark.parametrize("dimension", [
     "customer_state", "first_purchase_date", "late_delivery_status", "payment_type", "product_category",
     "purchase_date", "review_record_score", "seller_state",
@@ -953,8 +982,8 @@ def test_overlap_is_noted_when_rows_add_up_to_more_than_the_whole(
     ((total,),) = con.sql(compiled(whole).sql()).fetchall()
     result = compiled(rows)
     added = sum(count for _, count in con.sql(result.sql()).fetchall())
-    assert not compiled(whole).notes
-    assert bool(result.notes) == (added > total)
+    assert not other_notes(compiled(whole))
+    assert bool(other_notes(result)) == (added > total)
 
 
 class NoteCase(NamedTuple):
@@ -986,7 +1015,7 @@ NOTE_CASES = {
 def test_only_columns_that_count_are_noted(case: NoteCase) -> None:
     plain = {"id": "average_review_score", "name": "plain"}
     result = compiled({"metrics": [plain, case.metric], "dimensions": [case.dimension]})
-    assert bool(result.notes) == case.noted
+    assert bool(other_notes(result)) == case.noted
 
 
 def test_a_review_has_one_score(con: duckdb.DuckDBPyConnection) -> None:
@@ -1027,7 +1056,7 @@ def test_comparison_with_the_last_day_is_noted(case: MonthEndCase) -> None:
         "filters": [case.period] if case.period else [],
     })
     expected = ["비교할 달에 같은 날이 없으면 그 달의 말일과 비교했다."] if case.noted else []
-    assert result.notes == expected
+    assert other_notes(result) == expected
 
 
 class WeekCase(NamedTuple):
@@ -1140,7 +1169,7 @@ WEEK_CASES = {
 
 @pytest.mark.parametrize("case", WEEK_CASES.values(), ids=WEEK_CASES)
 def test_weeks_cut_by_the_period_are_noted(case: WeekCase) -> None:
-    assert compiled({**case.query, "filters": case.filters}).notes == case.notes
+    assert other_notes(compiled({**case.query, "filters": case.filters})) == case.notes
 
 
 def elapsed(start: str, end: str) -> dict[str, Any]:

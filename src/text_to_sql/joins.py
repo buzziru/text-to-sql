@@ -157,10 +157,10 @@ def meet_in_one_row(concepts: list[str], ontology: Ontology) -> bool:
 
 def in_one_order(concept: str, ontology: Ontology) -> bool:
     """개체 하나가 주문 하나에 속하는 개념인지 관계의 `type`으로 본다."""
-    return not ontology.graph.fan_outs(concept, _order_concept(ontology))
+    return not ontology.graph.fan_outs(concept, order_concept(ontology))
 
 
-def _order_concept(ontology: Ontology) -> str:
+def order_concept(ontology: Ontology) -> str:
     return ontology.rules[VALID_ORDER.rule].scope.concept
 
 
@@ -262,7 +262,7 @@ def plan_joins(
         for rule in item.default_rules
         if orders == "delivered" or rule != VALID_ORDER.rule
     ]
-    to_orders = frozenset(ontology.graph.fan_outs(item.base.concept, _order_concept(ontology)))
+    to_orders = frozenset(ontology.graph.fan_outs(item.base.concept, order_concept(ontology)))
     conditions = [*defaults, *filters]
     try:
         _place_filters(conditions, _Joins(item.base, ontology), to_orders, ontology)
@@ -378,7 +378,7 @@ def pair_joins(ref: PairDimension, ontology: Ontology) -> tuple[Node, list[Join]
 
 def comes_from_items(node: Node, ontology: Ontology) -> bool:
     """주문에서 상품 항목을 거쳐야 정해지는 개념인지 본다."""
-    return any(step.target == ORDER_ITEM for step in ontology.graph.path(_order_concept(ontology), node.concept))
+    return any(step.target == ORDER_ITEM for step in ontology.graph.path(order_concept(ontology), node.concept))
 
 
 def identity_node(concept: str, ontology: Ontology) -> Node:
@@ -404,7 +404,7 @@ def dimension_nodes(ref: Dimension, ontology: Ontology) -> list[Node]:
     if isinstance(ref, EntityDimension):
         return [identity_node(concept, ontology) for concept in per_concepts(ref.per)]
     if isinstance(ref, PairDimension):
-        return [identity_node(_order_concept(ontology), ontology)]
+        return [identity_node(order_concept(ontology), ontology)]
     ids = [ref.id] if ref.elapsed is None else [ref.elapsed.start, ref.elapsed.end]
     return [node for dimension in ids if dimension is not None for node in _source_nodes(dimension, ontology)]
 

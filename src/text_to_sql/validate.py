@@ -313,7 +313,7 @@ def ir_order_problems(ir: IR, ontology: Ontology) -> Iterator[str]:
             if not releasable:
                 yield f"{use.name}: 배송 완료 주문으로만 정의된 지표라 orders에 all을 쓰지 못한다"
         elif any(isinstance(ref, DimensionRef) and ref.id == ORDER_STATUS for ref in _read_dimensions(use)) or any(
-            map(_looks_beyond_delivered, use.filters)
+            _looks_beyond_delivered(item, ontology) for item in use.filters
         ):
             yield f"{use.name}: 배송 완료 주문만 세므로 다른 주문 상태를 보려면 orders를 all로 둔다"
 
@@ -370,9 +370,11 @@ def _read_dimensions(use: MetricUse) -> list[Dimension]:
     return use.dimensions if isinstance(use.metric, str) else [*use.dimensions, use.metric.of]
 
 
-def _looks_beyond_delivered(item: Filter) -> bool:
+def _looks_beyond_delivered(item: Filter, ontology: Ontology) -> bool:
     if isinstance(item, SegmentFilter):
-        return item.rule == VALID_ORDER.rule and item.negate
+        if item.rule == VALID_ORDER.rule:
+            return item.negate
+        return ORDER_STATUS in ontology.rules[item.rule].condition
     if not isinstance(item, DimensionFilter) or item.dimension.id != ORDER_STATUS:
         return False
     return not (item.op in (Op.EQ, Op.IN) and item.value in (DELIVERED, [DELIVERED]))
