@@ -1,4 +1,4 @@
-{"task": "claude/optimistic-faraday-mmlhfk", "round": 2, "commit": "df7cecc4fab872061bd163b1aa606f59e442f01b", "date": "2026-12-25",
+{"task": "claude/optimistic-faraday-mmlhfk", "round": 14, "commit": "df7cecc4fab872061bd163b1aa606f59e442f01b", "date": "2026-12-25",
  "evaluator": "code-evaluator", "rubric": ".claude/rubrics/code.md",
  "inputs": ["eval/dev.jsonl", "eval/test.jsonl", "eval/runs/dev-gemma-4-31b-it-86b4fb8.jsonl", "scripts/ask.py", "scripts/evaluate.py", "src/text_to_sql/ask.py", "src/text_to_sql/baseline.py", "src/text_to_sql/catalog.py", "src/text_to_sql/compare.py", "src/text_to_sql/compiler.py", "src/text_to_sql/evaluate.py", "src/text_to_sql/llm.py", "src/text_to_sql/response.py", "tests/test_compare.py", "tests/test_eval_set.py", "tests/test_evaluate.py", "tests/test_measurements.py"],
  "findings": [
