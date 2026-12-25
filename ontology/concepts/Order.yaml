@@ -26,7 +26,7 @@ attributes:
 
   - id: order_status
     name: Order Status
-    description: 고객의 결제 승인 여부, 배송 진행 상태, 취소 등 주문의 현재 처리 상태를 나타내는 값
+    description: 고객의 결제 승인 여부, 배송 진행 상태, 취소 등 주문의 현재 처리 상태를 나타내는 값. canceled는 주문 취소이고, 환불과 반품 기록은 이 데이터에 없다
     source:
       table: gold.fact_orders
       column: order_status

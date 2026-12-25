@@ -34,6 +34,12 @@ CASES = {
     "판매자의 주로 나눔": Asked(
         {"metrics": [{"id": "seller_count", "split_by": {"customer_state": "seller_state"}}], "dimensions": STATE}, 0),
     "고객의 주가 맞다고 적음": Asked({"metrics": [{"id": "seller_count", "split_by": {}}], "dimensions": STATE}, 0),
+    "분자만 나누지 않은 비율": Asked(
+        {"metrics": [*CUSTOMERS, {**PER_SELLER, "split_by": {"product_category": None}}],
+         "dimensions": [{"id": "product_category"}]}, 1),
+    "분모만 나누지 않은 비율": Asked(
+        {"metrics": [{**PER_SELLER, "calc": [{**PER_SELLER["calc"][0], "split_by": {"product_category": None}}]}],
+         "dimensions": [{"id": "product_category"}]}, 0),
     "고객 수를 고객의 주로 나눔": Asked({"metrics": CUSTOMERS, "dimensions": STATE}, 0),
 }
 

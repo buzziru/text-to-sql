@@ -45,7 +45,7 @@ NULL 칸에 "있음"이 없으면 지금 데이터에 NULL이 없다.
 | --- | --- | --- | --- |
 | `order_id` | VARCHAR | | 주문 식별자 |
 | `customer_id` | VARCHAR | | 이 주문의 고객 레코드 식별자 |
-| `order_status` | VARCHAR | | 주문의 현재 상태. `delivered`, `shipped`, `canceled`, `unavailable`, `invoiced`, `processing`, `created`, `approved` |
+| `order_status` | VARCHAR | | 주문의 현재 상태. `delivered`, `shipped`, `canceled`, `unavailable`, `invoiced`, `processing`, `created`, `approved`. `canceled`는 주문 취소이고 환불과 반품 기록은 없다 |
 | `purchased_at` | TIMESTAMP | | 주문한 시각 |
 | `approved_at` | TIMESTAMP | 있음 | 결제가 승인된 시각 |
 | `handed_to_carrier_at` | TIMESTAMP | 있음 | 배송업체에 넘긴 시각 |

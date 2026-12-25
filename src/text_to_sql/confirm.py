@@ -22,7 +22,7 @@ def points_to_confirm(response: Response, ontology: Ontology) -> list[str]:
     if not isinstance(response, Answer):
         return []
     ir = response.ir
-    return [*_ranges_left_out(ir), *_places_left_out(ir, ontology)]
+    return [*_ranges_left_out(ir), *_places_left_out(ir, ontology), *_wholes_left_out(ir)]
 
 
 def _ranges_left_out(ir: IR) -> Iterator[str]:
@@ -41,6 +41,21 @@ def _ranges_left_out(ir: IR) -> Iterator[str]:
                     f"per {per}, metric {item.metric}에 filters가 없어 전체 기간으로 집계한다. "
                     f"바깥의 {', '.join(ranges)} 범위는 여기에 걸리지 않는다. 같은 기간으로 집계하려면 그 "
                     "time_range를 이 filters에도 적고, 전체 기간이 맞으면 filters를 []로 적는다"
+                )
+
+
+def _wholes_left_out(ir: IR) -> Iterator[str]:
+    """나누어질 지표만 결과의 차원으로 나누지 않은 비율. 행마다 전체를 그 행의 값으로 나누게 된다."""
+    for metric in ir.metrics:
+        for calc in metric.calc:
+            if not isinstance(calc, Divide):
+                continue
+            wholes = {ref for ref, target in metric.split_by.items() if target is None}
+            if left_out := sorted(wholes - calc.split_by.keys()):
+                yield (
+                    f"{metric.ref}: split_by가 null인 {', '.join(left_out)}을 divide에는 적지 않아 전체 값을 "
+                    "행마다의 값으로 나눈다. 전체의 비율이면 divide의 split_by에도 null을 적고, "
+                    "지금 계산이 맞으면 그대로 답한다"
                 )
 
 

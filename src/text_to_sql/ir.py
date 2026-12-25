@@ -835,7 +835,8 @@ class Divide(Measure):
     `filters`, `split_by`, `each`는 `Minus`처럼 나눌 지표에만 걸린다(그날 판매 수를 앞 기간의
     하루 평균으로 나눔). 두 지표의 `filters`와 `split_by`가
     같고 온톨로지에 그 비율 지표가 있으면 그 지표를 쓴다.
-    같은 지표를 더 넓은 묶음의 값으로 나눌 때는 `share`를 쓴다.
+    같은 지표를 더 넓은 묶음의 값으로 나눌 때는 `share`를 쓴다. 행마다의 비율 옆에 전체 비율을 놓으려면
+    나누어질 지표와 `divide`의 `split_by`에 모두 `null`을 적는다.
 
     `orders`는 나누어질 지표와 같게 적는다. 전체 주문 가운데 취소한 주문의 비율은 두 지표를 모두 `all`로 두고
     나누어질 지표의 `filters`에만 주문 상태를 건다. 나눌 지표에만 어떤 차원의 값이나 시간 범위를 조건으로 걸면
@@ -1109,6 +1110,7 @@ class IR(_Model):
     값을 더한다(상위 10곳의 합계). 여러 행에서 센 고객은 그만큼 더해지므로 합이 실제 고객 수보다 클 수
     있다. 두 방식 모두 `running_total`, `moving_average`, `change`를 붙인 지표는 비운다. 비우지 않는
     평균, 중앙값, 비율 지표, 차원값의 집계나 `each`, `divide`, 값이 `null`인 `split_by`가 있으면 `shown`을 쓰지 않는다.
+    `hidden`인 지표는 합계 행에 나오지 않으므로 이 제한을 받지 않는다.
     """
 
     metrics: list[ResultMetric] = Field(min_length=1)
