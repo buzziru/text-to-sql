@@ -382,6 +382,8 @@ def _value(ref: Dimension, scope: _Scope, ontology: Ontology) -> exp.Expr:
         start, end = (exp.cast(_raw(id_, scope, ontology), "date") for id_ in (ref.elapsed.start, ref.elapsed.end))
         if ref.elapsed.unit == "month":
             return _date_diff("month", start, end)
+        if ref.elapsed.unit == "full_month":
+            return exp.Anonymous(this="DATE_SUB", expressions=[exp.Literal.string("month"), start, end])
         days = _date_diff("day", start, end)
         return exp.IntDiv(this=days, expression=exp.Literal.number(7)) if ref.elapsed.unit == "week" else days
     if ref.id is None:

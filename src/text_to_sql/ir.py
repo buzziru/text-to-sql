@@ -109,11 +109,14 @@ class Elapsed(_Model):
     시점)을 `end`로 두면 주문마다 그 고객의 첫 구매로부터 흐른 기간이 된다. 시각은 버리고
     센다. `day`는 두 시점을 날짜로 자른 뒤 센 일수라서 같은 날이면 0이다. `week`는 그 일수를
     7로 나눈 몫이다. `month`는 두 시점을 달의 1일로 자른 뒤 센 달 수다(1월 31일 → 2월 1일은 1).
+    `full_month`는 `start`의 날짜부터 꽉 찬 달 수다(1월 31일 → 2월 27일은 0, 2월 28일은 1). 첫 구매 달을
+    0으로 세는 "3개월 차"나 "그달에 처음 판"은 `month`, 어떤 날부터 재는 "첫 판매일부터 6개월 동안"은
+    `full_month`에 < 6이다.
     """
 
     start: str
     end: str
-    unit: Literal[PeriodUnit.DAY, PeriodUnit.WEEK, PeriodUnit.MONTH]
+    unit: Literal[PeriodUnit.DAY, PeriodUnit.WEEK, PeriodUnit.MONTH, "full_month"]
 
 
 class DimensionRef(_Model):

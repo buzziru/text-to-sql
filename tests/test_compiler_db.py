@@ -279,6 +279,25 @@ def test_product_with_an_unjudged_order_is_not_free_of_late_ones(con: duckdb.Duc
     assert counted == expected
 
 
+def test_full_months_are_counted_from_the_first_day(con: duckdb.DuckDBPyConnection) -> None:
+    def sold(unit: str) -> set[tuple[Any, ...]]:
+        since = {"elapsed": {"start": "seller_first_sale_date", "end": "purchase_date", "unit": unit}}
+        within = {"kind": "dimension", "dimension": since, "op": "<", "value": 6}
+        raw = {"metrics": [{"id": "product_amount"}], "dimensions": [{"id": "seller"}], "filters": [within]}
+        return set(run(raw, con)[1])
+
+    expected = con.sql("""
+        WITH sold AS (
+            SELECT seller_id, price, CAST(purchased_at AS DATE) AS day,
+                MIN(CAST(purchased_at AS DATE)) OVER (PARTITION BY seller_id) AS first_day
+            FROM gold.fact_order_items WHERE order_status = 'delivered'
+        )
+        SELECT seller_id, SUM(price) FROM sold WHERE day < first_day + INTERVAL 6 MONTH GROUP BY 1
+    """).fetchall()
+    assert sold("full_month") == set(expected)
+    assert sold("month") != set(expected)
+
+
 def test_elapsed_weeks_count_full_seven_days(con: duckdb.DuckDBPyConnection) -> None:
     weeks = {"elapsed": {"start": "purchase_date", "end": "delivered_date", "unit": "week"}, "name": "weeks"}
     one_or_two = {"kind": "dimension", "dimension": weeks, "op": "between", "value": [1, 2]}
