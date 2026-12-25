@@ -29,6 +29,7 @@ from text_to_sql.ir import (
     Subtrahend,
     TimeRangeFilter,
     ValueAggregate,
+    ValueCount,
 )
 from text_to_sql.ontology import load_ontology
 from text_to_sql.validate import (
@@ -468,6 +469,28 @@ def test_aggregated_value_is_a_number_and_single_per_entity(case: Value) -> None
         assert case.rejected in problems[0]
 
 
+COUNTED = [
+    Value("주문의 범주", "order", DimensionRef(id="customer_city"), None),
+    Value("상품 항목마다 그 상품의 범주", "order_item", DimensionRef(id="product_category"), None),
+    Value("개체를 가리키는 차원", "order", DimensionRef(id="customer"), "개체라"),
+    Value("수치 차원", "order", SCORE, "범주 차원이 아니라"),
+    Value("시간 차원", "order", DimensionRef(id="purchase_date"), "범주 차원이 아니라"),
+    Value("두 시점", "order", APPROVAL_TO_CARRIER, "범주 차원이 아니라"),
+    Value("고객마다 여러 도시", "customer", DimensionRef(id="customer_city"), "값이 여럿이라"),
+]
+
+
+@pytest.mark.parametrize("case", COUNTED, ids=lambda case: case.label)
+def test_counted_value_is_a_category_and_single_per_entity(case: Value) -> None:
+    count = ValueCount(aggregate="count_distinct", per=case.per, of=case.of)
+    divide = Divide(type="divide", metric=count)
+    column = ValueAggregate(aggregate="count_distinct", per=case.per, of=case.of, name="value")
+    for ir in (IR(metrics=[column]), IR(metrics=[MetricRef(id="order_count", name="value", calc=[divide])])):
+        problems = list(ir_value_problems(ir, ONTOLOGY))
+        assert len(problems) == (case.rejected is not None), problems
+        assert all(case.rejected in problem for problem in problems if case.rejected)
+
+
 @pytest.mark.parametrize("of", [RECENCY, FIRST_TO_LAST_PURCHASE], ids=["수치", "두 시점"])
 def test_customer_values_do_not_release_delivered(of: DimensionRef) -> None:
     problems = list(ir_order_problems(average("customer", of, "all"), ONTOLOGY))
@@ -479,6 +502,13 @@ def test_customer_values_do_not_release_delivered(of: DimensionRef) -> None:
 @pytest.mark.parametrize("of", [SCORE, APPROVAL_TO_CARRIER], ids=["수치", "두 시점"])
 def test_order_values_release_delivered(of: DimensionRef, per: str) -> None:
     assert list(ir_order_problems(average(per, of, "all"), ONTOLOGY)) == []
+
+
+@pytest.mark.parametrize("orders", ["delivered", "all"])
+def test_counted_order_status_needs_all_orders(orders: OrderScope) -> None:
+    status = DimensionRef(id="order_status")
+    value = ValueAggregate(aggregate="count_distinct", per="order", of=status, name="value", orders=orders)
+    assert bool(list(ir_order_problems(IR(metrics=[value]), ONTOLOGY))) == (orders == "delivered")
 
 
 def entity_metric_filter(per: str, orders: OrderScope) -> IR:

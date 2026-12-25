@@ -725,16 +725,103 @@ def test_empty_group_of_entities_is_named() -> None:
     assert compiled(raw).null_labels == {"group": "값 없음"}
 
 
+def counted(of: str, per: str) -> dict[str, Any]:
+    return {"aggregate": "count_distinct", "of": {"id": of}, "per": per, "name": "value_count"}
+
+
+def test_cities_with_the_same_name_in_two_states_are_counted_apart(con: duckdb.DuckDBPyConnection) -> None:
+    cities = {(city, state) for city, state in con.execute(
+        "SELECT c.customer_city, c.customer_state FROM silver.orders JOIN silver.customers c USING (customer_id)"
+        " WHERE order_status = 'delivered'"
+    ).fetchall()}
+    assert con.sql(compiled({"metrics": [counted("customer_city", "order")]}).sql()).fetchall() == [(len(cities),)]
+    assert len({city for city, _ in cities}) < len(cities)
+
+
+def test_empty_values_are_not_counted_and_repeated_rows_count_once(con: duckdb.DuckDBPyConnection) -> None:
+    rows = con.execute(
+        "SELECT COALESCE(pay.payment_type, '결제 기록 없음'), p.product_category_name"
+        " FROM silver.orders JOIN silver.order_items USING (order_id) JOIN silver.products p USING (product_id)"
+        " LEFT JOIN silver.order_payments pay USING (order_id)"
+        " WHERE order_status = 'delivered'"
+    ).fetchall()
+    found: dict[str, set[str | None]] = {}
+    for payment, category in rows:
+        found.setdefault(payment, set()).add(category)
+    result = compiled({"metrics": [counted("product_category", "order_item")], "dimensions": [{"id": "payment_type"}]})
+    assert dict(con.sql(result.sql()).fetchall()) == {name: len(values - {None}) for name, values in found.items()}
+    assert any(None in values for values in found.values())
+
+
+class EmptyCase(NamedTuple):
+    label: str
+    ir: dict[str, Any]
+    per: str
+    sql: str
+    name: str = "value_count"
+
+
+EMPTY_ITEMS = (
+    "SELECT COUNT(*) FROM silver.order_items JOIN silver.orders USING (order_id)"
+    " JOIN silver.products USING (product_id) WHERE product_category_name IS NULL AND order_status = 'delivered'"
+)
+IN_2017 = " AND purchased_at >= '2017-01-01' AND purchased_at < '2018-01-01'"
+BY_ITEM = counted("product_category", "order_item")
+OF_ITEMS = {"type": "divide", "metric": {key: value for key, value in BY_ITEM.items() if key != "name"}}
+EMPTY_CASES = [
+    EmptyCase(
+        "상품 전체", {"metrics": [counted("product_category", "product")]}, "product",
+        "SELECT COUNT(*) FROM silver.products WHERE product_category_name IS NULL",
+    ),
+    EmptyCase("팔린 상품 항목", {"metrics": [BY_ITEM]}, "order_item", EMPTY_ITEMS),
+    EmptyCase(
+        "달마다 나눠도 전체에서 한 번",
+        {
+            "metrics": [BY_ITEM], "dimensions": [{"id": "purchase_date", "grain": "month"}],
+            "filters": [during("2017-01-01", "2018-01-01")],
+        },
+        "order_item", EMPTY_ITEMS + IN_2017,
+    ),
+    EmptyCase(
+        "달마다 나눈 상품은 팔린 것만",
+        {
+            "metrics": [counted("product_category", "product")],
+            "dimensions": [{"id": "purchase_date", "grain": "month"}],
+        },
+        "product", EMPTY_ITEMS.replace("COUNT(*)", "COUNT(DISTINCT product_id)"),
+    ),
+    EmptyCase(
+        "나눌 가짓수", {"metrics": [{"id": "order_count", "calc": [OF_ITEMS]}]}, "order_item", EMPTY_ITEMS,
+        name="product_category의 가짓수",
+    ),
+]
+
+
+@pytest.mark.parametrize("case", EMPTY_CASES, ids=lambda case: case.label)
+def test_entities_without_the_counted_value_are_reported(case: EmptyCase, con: duckdb.DuckDBPyConnection) -> None:
+    (empty,) = compiled(case.ir).without_values
+    ((expected,),) = con.execute(case.sql).fetchall()
+    assert (empty.name, empty.label, empty.per) == (case.name, "카테고리 없음", case.per)
+    assert con.sql(empty.query.sql(dialect="duckdb")).fetchall() == [(expected,)]
+    assert expected > 0
+
+
+def test_values_that_are_never_empty_are_not_reported() -> None:
+    assert compiled({"metrics": [counted("customer_city", "order")]}).without_values == []
+
+
 @pytest.mark.parametrize("dimension", [
     "customer_state", "first_purchase_date", "late_delivery_status", "payment_type", "product_category",
     "purchase_date", "review_record_score", "seller_state",
 ])
-@pytest.mark.parametrize("metric", ["customer_count", "order_count", "seller_count"])
+@pytest.mark.parametrize("metric", [
+    {"id": "customer_count"}, {"id": "order_count"}, {"id": "seller_count"}, counted("customer_city", "order"),
+], ids=["customer_count", "order_count", "seller_count", "city_count"])
 def test_overlap_is_noted_when_rows_add_up_to_more_than_the_whole(
-    metric: str, dimension: str, con: duckdb.DuckDBPyConnection
+    metric: dict[str, Any], dimension: str, con: duckdb.DuckDBPyConnection
 ) -> None:
     by_year = {"grain": "year"} if dimension.endswith("_date") else {}
-    whole = {"metrics": [{"id": metric}]}
+    whole = {"metrics": [metric]}
     rows = {**whole, "dimensions": [{"id": dimension, **by_year}]}
     ((total,),) = con.sql(compiled(whole).sql()).fetchall()
     result = compiled(rows)

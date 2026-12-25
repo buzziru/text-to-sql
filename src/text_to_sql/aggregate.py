@@ -24,6 +24,7 @@ from text_to_sql.ir import (
     SegmentFilter,
     TimeRangeFilter,
     ValueAggregate,
+    ValueCount,
     per_concepts,
 )
 from text_to_sql.joins import (
@@ -35,6 +36,7 @@ from text_to_sql.joins import (
     nearest_column,
     pair_joins,
     plan_joins,
+    value_dimensions,
 )
 from text_to_sql.ontology import AttributeRef, BaseMetric, CategoryDimension, MetricSource, Ontology, RatioMetric
 from text_to_sql.values import Aggregation, Grain, Op, Params, Scalar
@@ -66,9 +68,9 @@ def compare_value(value: exp.Expr, op: Op, operands: Sequence[Scalar]) -> exp.Ex
 
 
 def aggregation_of(use: MetricUse, ontology: Ontology) -> Aggregation:
-    if isinstance(use.metric, ValueAggregate):
-        return Aggregation(use.metric.aggregate.upper())
-    return ontology.base_metrics(use.metric)[0].aggregation
+    if isinstance(use.metric, str):
+        return ontology.base_metrics(use.metric)[0].aggregation
+    return Aggregation(use.metric.aggregate.upper())
 
 
 class _Scope:
@@ -166,10 +168,13 @@ def aggregate(
         dimensions = [*ids, *dimensions]
     names = [column.alias for column in dimensions]
     aggregation = aggregation_of(use, ontology)
-    if isinstance(use.metric, ValueAggregate):
-        value = _value(use.metric.of, scope, ontology)
-    else:
+    if isinstance(use.metric, str):
         value = _source_value(ontology.base_metrics(use.metric)[0].source, plan.base, scope)
+    else:
+        value, *others = (_value(ref, scope, ontology) for ref in value_dimensions(use.metric, ontology))
+        if others:
+            together = exp.Tuple(expressions=[value, *others])
+            value = exp.Case(ifs=[exp.If(this=exp.not_(value.is_(exp.null())), true=together)])
     collect = _AGGREGATES[aggregation]
     entities = [_entity_values(ref, scope, ontology) for ref in use.dimensions if isinstance(ref, EntityDimension)]
     pairs = [
@@ -197,6 +202,22 @@ def aggregate(
             collect(exp.column(VALUE)).as_(use.name, quoted=True),
         ).from_(once.subquery("once"))
     return query.group_by(*(exp.Literal.number(i + 1) for i in range(len(names))))
+
+
+def without_value(value: ValueAggregate | ValueCount, use: MetricUse, ontology: Ontology) -> exp.Select:
+    """`use`의 결과 행에 드는 `value.per` 개체 가운데 `value.of`가 빈 것의 수를 한 행으로 낸다.
+
+    여러 결과 행에 드는 개체도 한 번만 센다.
+    """
+    plan = _plan_of(use, ontology)
+    scope = _Scope(plan.base, plan.joins)
+    conditions = [_condition(condition, scope, ontology) for condition in plan.row_filters]
+    conditions += [_exists(item, scope, ontology) for item in plan.exists_filters]
+    conditions.append(_value(value.of, scope, ontology).is_(exp.null()))
+    keys: list[exp.Expr] = [scope.column(plan.base, name) for name in ontology.concepts[value.per].identity_columns]
+    entity = keys[0] if len(keys) == 1 else exp.Tuple(expressions=keys)
+    count = _AGGREGATES[Aggregation.COUNT_DISTINCT](entity)
+    return scope.rows().where(*conditions).select(count.as_(VALUE, quoted=True))
 
 
 def _entities(per: Per | None, ontology: Ontology) -> list[Node]:

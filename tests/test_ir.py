@@ -162,6 +162,7 @@ def minus(metric: str, **fields: str | list[Item] | dict[str, None]) -> Item:
 
 
 DELIVERY_DAYS = {"elapsed": {"start": "purchase_date", "end": "delivered_date", "unit": "day"}}
+CITY_COUNT: Item = {"aggregate": "count_distinct", "per": "order", "of": {"id": "customer_city"}}
 AVERAGE_DAYS: Item = {"aggregate": "avg", "per": "order", "of": DELIVERY_DAYS, "name": "days"}
 VALUE_AS_IS = "집계할 값에는 bins와 grain을 쓰지 않는다"
 
@@ -723,8 +724,11 @@ INVALID = {
     "집계할 값에 grain을 쓴다": Invalid(VALUE_AS_IS, {"metrics": [AVERAGE_DAYS | {"of": MONTH}]}),
     "지표 id와 aggregate를 함께 쓴다": Invalid(
         ".id\n  Extra inputs are not permitted", {"metrics": [AVERAGE_DAYS | {"id": "order_count"}]}),
+    "가짓수를 같은 가짓수로 나눔": Invalid(
+        "늘 같은 값이다",
+        {"metrics": [CITY_COUNT | {"name": "one", "calc": [{"type": "divide", "metric": CITY_COUNT}]}]}),
     "차원값의 합계": Invalid(
-        ".aggregate\n  Input should be 'avg', 'median', 'min' or 'max'",
+        ".aggregate\n  Input should be 'avg', 'median', 'min', 'max' or 'count_distinct'",
         {"metrics": [AVERAGE_DAYS | {"aggregate": "sum"}]}),
 }
 

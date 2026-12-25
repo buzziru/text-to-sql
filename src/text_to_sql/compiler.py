@@ -24,6 +24,7 @@ from text_to_sql.aggregate import (
     ratio,
     time_bounds,
     week_start,
+    without_value,
 )
 from text_to_sql.grouped import grouped_names, grouped_split, with_grouped
 from text_to_sql.ir import (
@@ -50,10 +51,11 @@ from text_to_sql.ir import (
     Share,
     TimeRangeFilter,
     ValueAggregate,
+    ValueCount,
     compared_time,
     divisor_of,
 )
-from text_to_sql.joins import dimension_nodes
+from text_to_sql.joins import dimension_nodes, value_dimensions
 from text_to_sql.ontology import CategoryDimension, Metric, Ontology, RatioMetric, TimeDimension
 from text_to_sql.validate import referenced_ids
 from text_to_sql.values import Grain, Op, Scalar
@@ -67,11 +69,26 @@ _Period = tuple[date, date]
 
 
 @dataclass(frozen=True)
+class WithoutValue:
+    """가짓수에서 뺀 빈 값. `query`는 값이 빈 `per` 개체의 수를 한 행으로 내고, `label`은 그 빈 값의 이름이다.
+
+    `name`은 가짓수를 센 지표 열의 이름이고, `divide`로 나눌 가짓수면 `ValueCount.ref`다. `change`가 비교하는 기간의 빈
+    값은 세지 않는다.
+    """
+
+    name: str
+    label: str
+    per: str
+    query: exp.Select
+
+
+@dataclass(frozen=True)
 class Compiled:
     """`columns`는 결과 열의 이름이고 앞의 `dimensions`개가 차원이다.
 
     `null_labels`는 빈 값이 NULL로 남는 차원 열과, 그 값을 보일 때 쓸 이름이다. `has_total`이면 마지막 행이 합계다.
-    `notes`는 결과와 함께 보여 줄 안내다.
+    `notes`는 결과와 함께 보여 줄 안내다. `without_values`는 가짓수를 센 값마다 결과와 함께 알릴 빈 값의 수이고, 0이면
+    알리지 않는다.
     """
 
     query: exp.Select
@@ -80,6 +97,7 @@ class Compiled:
     null_labels: dict[str, str]
     has_total: bool
     notes: list[str]
+    without_values: list[WithoutValue]
 
     def sql(self, dialect: str = DIALECT) -> str:
         return self.query.sql(dialect=dialect, pretty=True)
@@ -127,6 +145,7 @@ def compile_ir(ir: IR, ontology: Ontology) -> Compiled:
         null_labels=table.null_labels(),
         has_total=ir.totals is not None,
         notes=[*_overlap_notes(ir, ontology), *_dimension_notes(ir, ontology), *_time_notes(ir, ontology)],
+        without_values=_without_values(ir, ontology),
     )
 
 
@@ -172,7 +191,7 @@ class _Table:
         return self._calculated(source, metric, metric.calc, None)
 
     def value(
-        self, metric: str | ValueAggregate, measure: Measure, before: _Before | None = None,
+        self, metric: str | ValueAggregate | ValueCount, measure: Measure, before: _Before | None = None,
         within: list[str] | None = None,
     ) -> exp.Expr:
         """계산을 하지 않은 지표 값. `before`가 있으면 비교 기간의 값, `within`이 있으면 그 차원으로만 나눈 값이다.
@@ -261,7 +280,7 @@ class _Table:
         return found
 
     def _calculated(
-        self, metric: str | ValueAggregate, measure: Measure, calcs: list[Calc], before: _Before | None
+        self, metric: str | ValueAggregate | ValueCount, measure: Measure, calcs: list[Calc], before: _Before | None
     ) -> exp.Expr:
         """`calcs`를 차례로 한 값. `before`가 있으면 같은 계산을 비교 기간에서 한다."""
         if not calcs:
@@ -325,7 +344,7 @@ class _Table:
 
     def _bases(self, use: MetricUse) -> list[MetricUse]:
         """비율 지표를 분자와 분모의 집계로 푼다."""
-        if isinstance(use.metric, ValueAggregate):
+        if not isinstance(use.metric, str):
             return [use]
         return [replace(use, metric=base.id) for base in self._ontology.base_metrics(use.metric)]
 
@@ -377,14 +396,37 @@ class _Table:
         return [labels[item] if isinstance(item, bool) else item for item in wanted]
 
 
+def _without_values(ir: IR, ontology: Ontology) -> list[WithoutValue]:
+    """가짓수를 세는 자리마다, 같은 범위에서 값이 빈 개체를 세는 질의. 빈 값이 없는 차원이면 내지 않는다."""
+    found: list[WithoutValue] = []
+    for use in ir.metric_uses():
+        if isinstance(use.metric, str) or use.metric.aggregate != "count_distinct" or use.metric.of.id is None:
+            continue
+        label = ontology.dimensions[use.metric.of.id].null_label
+        if label is None:
+            continue
+        counted = WithoutValue(use.name, label, use.metric.per, without_value(use.metric, use, ontology))
+        if counted not in found:
+            found.append(counted)
+    return found
+
+
 def _overlap_notes(ir: IR, ontology: Ontology) -> list[str]:
     """행마다 센 값을 더하면 전체보다 클 수 있는 지표의 안내."""
     names: dict[str, None] = {}
     for metric in ir.metrics:
-        if isinstance(metric, ValueAggregate) or metric.each:
+        if metric.each or not all(isinstance(calc, (Share, RunningTotal)) for calc in metric.calc):
+            continue
+        if isinstance(metric, ValueAggregate):
+            counted = {ref.id for ref in value_dimensions(metric, ontology)}
+            rows = metric.split(ir.dimensions)
+            if metric.aggregate == "count_distinct" and any(
+                not isinstance(ref, DimensionRef) or ref.id not in counted for ref in rows
+            ):
+                names[metric.name] = None
             continue
         item = ontology.metrics[metric.id]
-        if isinstance(item, RatioMetric) or not all(isinstance(calc, (Share, RunningTotal)) for calc in metric.calc):
+        if isinstance(item, RatioMetric):
             continue
         if item.aggregation.counts_items and any(isinstance(ref, PairDimension) for ref in ir.dimensions):
             names[_label(item)] = None
