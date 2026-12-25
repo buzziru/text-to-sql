@@ -2,7 +2,7 @@
 
 | 층 | 파일 | 담는 것 |
 | --- | --- | --- |
-| 정본 | 코드, `sql/`, `ontology/`, 평가셋(`eval/*.jsonl`), 설정, 테스트, 폴더 `CLAUDE.md`, 스킬 | 결정과 작업 규약 |
+| 정본 | 코드, `sql/`, `ontology/`, 평가셋(`eval/*.jsonl`, `eval/briefs/`), 설정, 테스트, 폴더 `CLAUDE.md`, 스킬 | 결정과 작업 규약 |
 | 진행 | `docs/plan.md` | 목표, 아직 정본에 반영되지 않은 결정, 단계와 완료 조건 |
 | 아이디어 | `docs/ideas.md` | 단계가 정해지지 않은 아이디어, 검토한 뒤 미루거나 접은 아이디어와 그 이유 |
 | 기록 | `notebooks/`, `docs/data/data_quality.md`, `eval/runs/` | 그때의 분석, 검증 결과(수치와 결과 파일 경로), 정제 이력 |

@@ -18,13 +18,14 @@ from pathlib import Path
 import duckdb
 
 from text_to_sql.ask import Reply, ask, ask_checked
-from text_to_sql.baseline import SQL_RESPONSE, run_select, sql_check, table_definitions
+from text_to_sql.baseline import SQL_RESPONSE, SqlAnswer, run_select, sql_check, table_definitions
 from text_to_sql.catalog import dimension_values, schema_prompt, sql_prompt, system_prompt
 from text_to_sql.config import DB_PATH
-from text_to_sql.evaluate import Grade, Question, confidence, grade, load_questions
+from text_to_sql.evaluate import Grade, Question, Run, confidence, grade, load_questions
 from text_to_sql.ir_forms import ir_forms
 from text_to_sql.llm import PRICES, Effort, StoppedEarly, connect
-from text_to_sql.ontology import load_ontology
+from text_to_sql.ontology import Ontology, load_ontology
+from text_to_sql.response import Answer, Clarification, Rejection
 
 EVAL = Path(__file__).resolve().parent.parent / "eval"
 METHODS = {"ir": "IR 방식", "schema": "기준선(스키마만)", "sql": "정의까지 준 SQL"}
@@ -38,9 +39,8 @@ def main(
     methods: list[str], baseline: Path | None,
 ) -> None:
     commit = None if ids else committed()
-    path = EVAL / "runs" / f"{name}-{model.split('/')[-1]}-{commit}-{effort}-{'-'.join(methods)}.jsonl"
-    if path.exists():
-        raise SystemExit(f"이미 쟀다: {path}")
+    run_name = [name, model.split("/")[-1], str(commit), effort, *methods, f"x{rounds}"]
+    path = unused(EVAL / "runs" / f"{'-'.join(run_name + ['every'] * every_sentence)}.jsonl")
     questions = [question for question in load_questions(EVAL / f"{name}.jsonl") if not ids or question.id in ids]
     asked = {
         (question.id, sentence)
@@ -50,6 +50,9 @@ def main(
     kept = kept_rows(baseline, asked, methods) if baseline else []
     ontology = load_ontology()
     con = duckdb.connect(str(DB_PATH), read_only=True, config={"enable_external_access": "false"})
+    for question in questions:
+        for sql in question.sql:
+            run_select(con, sql)
     values = dimension_values(con, ontology)
     prompts = {
         "ir": system_prompt(ontology, values),
@@ -73,11 +76,7 @@ def main(
             stopped = None
         seconds = time.monotonic() - started
         response = reply.response if reply.attempts else None
-        try:
-            graded = grade(question, response, lambda sql: run_select(cursor, sql), ontology)
-        except duckdb.Error as error:
-            graded = Grade(False)
-            stopped = str(error)
+        graded, failed = grade_or_error(question, response, lambda sql: run_select(cursor, sql), ontology)
         return {
             "id": question.id,
             "method": method,
@@ -90,8 +89,11 @@ def main(
             "right": graded.result,
             "right_at_first": graded.result and len(reply.attempts) == 1,
             "ir_right": graded.ir,
-            "attempts": [{"text": attempt.text, "problems": attempt.problems} for attempt in reply.attempts],
-            "stopped": stopped,
+            "attempts": [
+                {"text": attempt.text, "problems": attempt.problems, "doubts": attempt.doubts}
+                for attempt in reply.attempts
+            ],
+            "stopped": stopped or failed,
             "usage": [asdict(usage) for usage in llm.calls],
             "cost": sum(usage.cost(PRICES[model]) for usage in llm.calls),
             "seconds": round(seconds, 1),
@@ -124,6 +126,25 @@ def committed() -> str:
         raise SystemExit(f"커밋하지 않은 변경이 있다.\n{changed}")
     head = subprocess.run(["git", "rev-parse", "--short", "HEAD"], capture_output=True, text=True, check=True)
     return head.stdout.strip()
+
+
+def unused(path: Path) -> Path:
+    if path.exists():
+        raise SystemExit(f"이미 쟀다: {path}")
+    return path
+
+
+def grade_or_error(
+    question: Question, response: Answer | SqlAnswer | Clarification | Rejection | None, run: Run, ontology: Ontology
+) -> tuple[Grade, str | None]:
+    """채점과, 답을 실행하지 못했으면 그 오류.
+
+    정답 SQL은 LLM을 부르기 전에 돌려 보므로 여기서 나는 오류는 답의 것이다.
+    """
+    try:
+        return grade(question, response, run, ontology), None
+    except duckdb.Error as error:
+        return Grade(False), str(error)
 
 
 def kept_rows(baseline: Path, asked: set[tuple[str, str]], methods: Collection[str]) -> list[Record]:
