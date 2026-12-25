@@ -309,7 +309,7 @@ NULL은 비교할 값이 없다는 뜻이다. 시각 비교는 한쪽 시각이 
 | 컬럼 | 타입 | NULL | 의미 |
 | --- | --- | --- | --- |
 | `seller_id` | VARCHAR | | 판매자 식별자 |
-| `seller_city` | VARCHAR | | 판매자 사업장의 도시 |
+| `seller_city` | VARCHAR | | 판매자 사업장의 도시(소문자로, 악센트 없이 정규화하고 교정한 이름) |
 | `seller_state` | VARCHAR | | 판매자 사업장의 주 |
 | `first_sale_at` | TIMESTAMP | 있음 | 첫 판매 시각. 배송 완료 주문만 본다. 없으면 NULL |
 | `longest_streak_month_count` | BIGINT | 있음 | 2017-01-01 이후 판매 실적이 끊기지 않고 이어진 가장 긴 개월 수. 그 뒤로 배송 완료 주문이 없으면 NULL |

@@ -1,6 +1,6 @@
 """온톨로지를 LLM에 넘길 글로 옮긴다."""
 
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterator, Mapping, Sequence
 
 import duckdb
 import yaml
@@ -18,9 +18,15 @@ _INSTRUCTIONS = """\
 컴파일러가 `answer`의 `ir`을 SQL로 바꿔 실행한다. 응답의 모양은 응답 스키마를 따른다.
 
 - `answer`: 질문의 뜻이 하나로 정해지고 아래 온톨로지의 지표와 차원으로 적을 수 있을 때.
+"""
+
+_UNCLEAR = """\
 - `clarify`: 뜻이 갈리는 말이 있을 때. "되물을 말"에 있는 말은 `source: glossary`로 그 말만 적는다. 그 밖에
   뜻을 짐작해야 하는 말은 `source: new`로 질문과 선택지를 적는다.
   질문의 나머지 부분이 뜻을 정해 주면 되묻지 않는다.
+"""
+
+_RULES = """\
 - `reject`: 묻는 것이 데이터나 온톨로지에 없거나 IR로 적을 수 없을 때.
 
 지킬 것:
@@ -33,6 +39,48 @@ _INSTRUCTIONS = """\
 - `labels`가 있는 차원의 값은 이름이 아니라 `true`나 `false`로 적는다.
 - 값이 비어 있는 행은 차원의 `null_labels`에 있는 이름을 값으로 적어 고른다.
 - JSON 말고 다른 글은 쓰지 않는다.
+"""
+
+_SQL_INSTRUCTIONS = """\
+브라질 이커머스 Olist의 데이터에 대한 한국어 질문을 받아 JSON 하나로 응답한다. `answer`의 `sql`은 DuckDB에서
+그대로 실행한다. 응답의 모양은 응답 스키마를 따른다.
+
+- `answer`: 질문의 뜻이 하나로 정해지고 아래 테이블로 구할 수 있을 때.
+"""
+
+_SCHEMA_UNCLEAR = """\
+- `clarify`: 뜻이 갈려 짐작해야 하는 말이 있을 때. 그 말을 `source: new`로 적고 질문과 선택지를 적는다. 질문의
+  나머지 부분이 뜻을 정해 주면 되묻지 않는다.
+"""
+
+_SQL_RULES = """\
+- `reject`: 묻는 것이 데이터에 없을 때.
+
+지킬 것:
+
+- `SELECT` 문 하나만 쓴다. 아래 테이블만 읽는다.
+- 질문에 없는 조건이나 행 수를 더하지 않는다. 질문에 있는 조건은 빠뜨리지 않는다.
+- JSON 말고 다른 글은 쓰지 않는다.
+
+결과 표의 꼴:
+
+- 열은 묶는 기준, 지표 순서로 둔다. 순위를 물으면 순위를 정한 값도 낸다. 값이 같으면 묶는 기준의 오름차순으로 가린다.
+- 기간으로 묶으면 그 기간이 시작하는 날짜를 낸다. 시간대는 0부터 23까지의 수다. 첫 기간과 마지막 기간 사이에 행이
+  없는 기간이 있으면 개수와 합을 0으로 낸다.
+- 비율은 0부터 1까지의 수로 낸다. 값을 반올림하지 않는다.
+- 참거짓은 `true`와 `false`로, 구간은 `2 미만`, `2 이상 4 미만`, `4 이상`처럼 적는다. 요일은 `월요일`처럼 적고, 두 곳이
+  같은지로 묶으면 `같은 도시`와 `다른 도시`처럼 적는다.
+- 합계 행은 질문이 합계나 전체를 함께 달라고 할 때만 낸다. 맨 끝에 두고 묶는 기준을 NULL로 둔다.
+"""
+
+_DEFINED_RULES = """\
+
+아래 정의를 쓰는 방법:
+
+- 지표, 차원, 업무 규칙은 정의를 따른다. 지표의 `default_filters`는 질문이 다른 범위를 말하지 않으면 건다.
+- 차원에 `group_with`가 있으면 그 차원도 묶는 기준에 넣는다. 비어 있는 차원값은 차원의 `null_labels`에 있는 이름으로
+  적는다.
+- 이동평균은 앞선 기간이 다 차지 않으면 비운다.
 """
 
 
@@ -90,11 +138,34 @@ def dimension_values(con: duckdb.DuckDBPyConnection, ontology: Ontology) -> dict
 
 def system_prompt(ontology: Ontology, values: Values) -> str:
     """질문을 응답으로 옮기는 지시와 온톨로지. 같은 온톨로지와 값에서는 늘 같은 글이 나온다."""
-    sections = {
+    return _join([_INSTRUCTIONS + _UNCLEAR + _RULES], _definitions(ontology, values))
+
+
+def schema_prompt(tables: Sequence[str]) -> str:
+    """기준선에 주는 글. 테이블 구조와 결과 표의 꼴만 있고 온톨로지에서 온 것은 없다."""
+    return _join([_SQL_INSTRUCTIONS + _SCHEMA_UNCLEAR + _SQL_RULES, _tables(tables)], {})
+
+
+def sql_prompt(ontology: Ontology, values: Values, tables: Sequence[str]) -> str:
+    """테이블 구조에 `system_prompt`와 같은 정의를 원천 컬럼까지 더한 글. 정의가 주는 효과를 볼 때 쓴다."""
+    sections = _definitions(ontology, values) | {
+        "지표": [_plain(item) for item in ontology.metrics.values()],
+        "차원": [_with_blanks(id_, _plain(item, "null_label"), ontology) for id_, item in ontology.dimensions.items()],
+        "업무 규칙": [_plain(item) for item in ontology.rules.values()],
+        "개체": [_plain(item) for item in ontology.concepts.values()],
+    }
+    return _join([_SQL_INSTRUCTIONS + _UNCLEAR + _SQL_RULES + _DEFINED_RULES, _tables(tables)], sections)
+
+
+def _tables(tables: Sequence[str]) -> str:
+    return "## 테이블\n\n" + "\n".join(tables)
+
+
+def _definitions(ontology: Ontology, values: Values) -> dict[str, object]:
+    return {
         "지표": [_with_sources(item, ontology) for item in ontology.metrics.values()],
         "차원": [
-            _with_sources(item, ontology) | {"null_labels": sorted(ontology.null_labels(id_))}
-            for id_, item in ontology.dimensions.items()
+            _with_blanks(id_, _with_sources(item, ontology), ontology) for id_, item in ontology.dimensions.items()
         ],
         "차원의 값": dict(values) | {id_: "값이 많아 목록을 뺐다" for id_ in _listable(ontology) if id_ not in values},
         "업무 규칙": [_plain(item, "condition", "scope") for item in ontology.rules.values()],
@@ -105,7 +176,14 @@ def system_prompt(ontology: Ontology, values: Values) -> str:
         "뜻을 정한 말": [_plain(item) for item in ontology.defined_terms.values()],
         "분석에 쓰지 않는 컬럼": [_plain(item) for item in ontology.excluded_columns.values()],
     }
-    return "\n".join([_INSTRUCTIONS, *(f"## {title}\n\n{_yaml(body)}" for title, body in sections.items())])
+
+
+def _join(parts: list[str], sections: Mapping[str, object]) -> str:
+    return "\n".join([*parts, *(f"## {title}\n\n{_yaml(body)}" for title, body in sections.items())])
+
+
+def _with_blanks(id_: str, item: dict[str, object], ontology: Ontology) -> dict[str, object]:
+    return item | {"null_labels": sorted(ontology.null_labels(id_))}
 
 
 def _with_sources(item: Dimension | BaseMetric | RatioMetric, ontology: Ontology) -> dict[str, object]:

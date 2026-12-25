@@ -1,0 +1,207 @@
+"""평가셋의 문항을 LLM에 묻고 채점한다.
+
+`--methods`에 적은 방식을 `--rounds`번 돌린다. `--baseline`에 앞서 쓴 결과 파일을 주면 거기 적힌 다른 방식과
+견준다. 결과는 `eval/runs/`에 문항마다 한 줄로 쓰고 요약을
+출력한다. `--ids`로 고른 문항만 돌리면 출력만 한다. 키는 `scripts/ask.py`와 같다.
+"""
+
+import argparse
+import json
+import subprocess
+import time
+from collections import defaultdict
+from collections.abc import Collection
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import asdict
+from pathlib import Path
+
+import duckdb
+
+from text_to_sql.ask import Reply, ask, ask_checked
+from text_to_sql.baseline import SQL_RESPONSE, run_select, sql_check, table_definitions
+from text_to_sql.catalog import dimension_values, schema_prompt, sql_prompt, system_prompt
+from text_to_sql.config import DB_PATH
+from text_to_sql.evaluate import Grade, Question, confidence, grade, load_questions
+from text_to_sql.ir_forms import ir_forms
+from text_to_sql.llm import PRICES, Effort, StoppedEarly, connect
+from text_to_sql.ontology import load_ontology
+
+EVAL = Path(__file__).resolve().parent.parent / "eval"
+METHODS = {"ir": "IR 방식", "schema": "기준선(스키마만)", "sql": "정의까지 준 SQL"}
+AT_ONCE = 16
+
+type Record = dict[str, object]
+
+
+def main(
+    name: str, model: str, effort: Effort, ids: list[str], every_sentence: bool, rounds: int,
+    methods: list[str], baseline: Path | None,
+) -> None:
+    commit = None if ids else committed()
+    path = EVAL / "runs" / f"{name}-{model.split('/')[-1]}-{commit}-{effort}-{'-'.join(methods)}.jsonl"
+    if path.exists():
+        raise SystemExit(f"이미 쟀다: {path}")
+    questions = [question for question in load_questions(EVAL / f"{name}.jsonl") if not ids or question.id in ids]
+    asked = {
+        (question.id, sentence)
+        for question in questions
+        for sentence in (question.sentences if every_sentence else question.sentences[:1])
+    }
+    kept = kept_rows(baseline, asked, methods) if baseline else []
+    ontology = load_ontology()
+    con = duckdb.connect(str(DB_PATH), read_only=True, config={"enable_external_access": "false"})
+    values = dimension_values(con, ontology)
+    prompts = {
+        "ir": system_prompt(ontology, values),
+        "schema": schema_prompt(table_definitions(con)),
+        "sql": sql_prompt(ontology, values, table_definitions(con)),
+    }
+
+    def answer(method: str, round_: int, question: Question, sentence: str) -> Record:
+        llm, cursor = connect(model, effort), con.cursor()
+        started = time.monotonic()
+        try:
+            if method == "ir":
+                reply = ask(sentence, prompts[method], llm, ontology)
+            else:
+                check = sql_check(cursor, ontology if method == "sql" else None)
+                reply = ask_checked(sentence, prompts[method], llm, SQL_RESPONSE, check)
+        except StoppedEarly as error:
+            reply = Reply([])
+            stopped = str(error)
+        else:
+            stopped = None
+        seconds = time.monotonic() - started
+        response = reply.response if reply.attempts else None
+        try:
+            graded = grade(question, response, lambda sql: run_select(cursor, sql), ontology)
+        except duckdb.Error as error:
+            graded = Grade(False)
+            stopped = str(error)
+        return {
+            "id": question.id,
+            "method": method,
+            "round": round_,
+            "sentence": sentence,
+            "difficulty": question.difficulty,
+            "forms": sorted(set().union(*(ir_forms(ir) for ir in question.ir))),
+            "expected": question.kind,
+            "got": response.kind if response else None,
+            "right": graded.result,
+            "right_at_first": graded.result and len(reply.attempts) == 1,
+            "ir_right": graded.ir,
+            "attempts": [{"text": attempt.text, "problems": attempt.problems} for attempt in reply.attempts],
+            "stopped": stopped,
+            "usage": [asdict(usage) for usage in llm.calls],
+            "cost": sum(usage.cost(PRICES[model]) for usage in llm.calls),
+            "seconds": round(seconds, 1),
+        }
+
+    jobs = [
+        (method, round_, question, sentence)
+        for method in methods
+        for round_ in range(1, rounds + 1)
+        for question in questions
+        for sentence in (question.sentences if every_sentence else question.sentences[:1])
+    ]
+    with ThreadPoolExecutor(AT_ONCE) as pool:
+        records = list(pool.map(lambda job: answer(*job), jobs))
+    if commit:
+        run = {"model": model, "commit": commit, "effort": effort}
+        lines = [json.dumps({**run, **record}, ensure_ascii=False) for record in records]
+        path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        print(path)
+    print(summary(records + kept))
+
+
+def committed() -> str:
+    """지금 커밋. 점수를 낸 코드를 되찾을 수 있게, 커밋하지 않은 변경이 있으면 멈춘다."""
+    changed = subprocess.run(
+        ["git", "status", "--porcelain", "src", "sql", "ontology", "scripts", "eval/dev.jsonl", "eval/test.jsonl"],
+        capture_output=True, text=True, check=True,
+    ).stdout  # fmt: skip
+    if changed:
+        raise SystemExit(f"커밋하지 않은 변경이 있다.\n{changed}")
+    head = subprocess.run(["git", "rev-parse", "--short", "HEAD"], capture_output=True, text=True, check=True)
+    return head.stdout.strip()
+
+
+def kept_rows(baseline: Path, asked: set[tuple[str, str]], methods: Collection[str]) -> list[Record]:
+    """앞서 쓴 결과에서 이번에 재지 않는 방식의 줄. `asked`의 문장이 하나라도 없으면 견줄 수 없어 멈춘다."""
+    rows = [json.loads(line) for line in baseline.read_text(encoding="utf-8").splitlines()]
+    rows = [row for row in rows if row["method"] not in methods and (row["id"], row["sentence"]) in asked]
+    for method in {row["method"] for row in rows} or {"다른 방식"}:
+        found = {(row["id"], row["sentence"]) for row in rows if row["method"] == method}
+        if missing := sorted({id_ for id_, _ in asked - found}):
+            raise SystemExit(f"{baseline.name}의 {method}에 지금 문장이 없는 문항: {', '.join(missing)}")
+    return rows
+
+
+def summary(records: list[Record]) -> str:
+    """방식마다 맞힌 수와, IR 방식과 다른 방식을 문항마다 견준 것. 문장을 여럿 물은 문항은 맞힌 비율로 센다."""
+    lines = []
+    shares: dict[str, dict[str, float]] = {}
+    for method, title in METHODS.items():
+        rows = [record for record in records if record["method"] == method]
+        if not rows:
+            continue
+        by_round: dict[object, list[Record]] = defaultdict(list)
+        for row in rows:
+            by_round[row["round"]].append(row)
+        shares[method] = right_shares(rows)
+        asked = len(shares[method])
+        mean = sum(shares[method].values())
+        low, high = confidence(mean, asked)
+        cost = sum(float(str(row["cost"])) for row in rows)
+        lines += [
+            f"{title}: {', '.join(f'{sum(right_shares(group).values()):g}' for group in by_round.values())} / {asked}, "
+            f"평균 {mean:.1f} (95% 신뢰구간 {low:.0%}~{high:.0%}), 첫 응답 평균 "
+            f"{sum(right_shares(rows, 'right_at_first').values()):.1f}, ${cost:.3f}, "
+            f"가운데 시간 {sorted(float(str(row['seconds'])) for row in rows)[len(rows) // 2]}초",
+            *(f"  {label}: {score}" for label, score in split(rows).items()),
+            f"  늘 틀림: {', '.join(id_ for id_, share in shares[method].items() if share == 0)}",
+            f"  맞았다 틀렸다 함: {', '.join(id_ for id_, share in shares[method].items() if 0 < share < 1)}",
+        ]
+        if method == "ir":
+            answerable = sum(row["expected"] == "normal" for row in rows)
+            lines.append(f"  IR 일치: {count(rows, 'ir_right')}/{answerable}")
+    for method in [method for method in shares if method != "ir" and "ir" in shares]:
+        pairs = [(shares["ir"][key], shares[method][key]) for key in shares["ir"]]
+        lines.append(
+            f"IR 방식과 {METHODS[method]}을 문항마다 견주면: IR 방식이 더 맞힘 {sum(a > b for a, b in pairs)}, "
+            f"덜 맞힘 {sum(a < b for a, b in pairs)}, 같음 {sum(a == b for a, b in pairs)}"
+        )
+    return "\n".join(lines)
+
+
+def right_shares(rows: list[Record], key: str = "right") -> dict[str, float]:
+    by_question: dict[str, list[Record]] = defaultdict(list)
+    for row in rows:
+        by_question[str(row["id"])].append(row)
+    return {id_: count(group, key) / len(group) for id_, group in by_question.items()}
+
+
+def split(rows: list[Record]) -> dict[str, str]:
+    """종류와 난이도마다 맞힌 수."""
+    groups: dict[str, list[Record]] = defaultdict(list)
+    for row in rows:
+        groups[str(row["difficulty"]) if row["expected"] == "normal" else str(row["expected"])].append(row)
+    return {label: f"{count(group, 'right')}/{len(group)}" for label, group in groups.items()}
+
+
+def count(rows: list[Record], key: str) -> int:
+    return sum(row[key] is True for row in rows)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--set", dest="name", choices=("dev", "test"), default="dev")
+    parser.add_argument("--model", choices=PRICES, required=True)
+    parser.add_argument("--effort", choices=("low", "medium", "high"), default="medium")
+    parser.add_argument("--ids", nargs="*", default=[])
+    parser.add_argument("--every-sentence", action="store_true")
+    parser.add_argument("--rounds", type=int, default=3)
+    parser.add_argument("--methods", nargs="+", choices=METHODS, default=["ir"])
+    parser.add_argument("--baseline", type=Path)
+    args = parser.parse_args()
+    main(args.name, args.model, args.effort, args.ids, args.every_sentence, args.rounds, args.methods, args.baseline)

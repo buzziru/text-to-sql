@@ -1,9 +1,8 @@
-import json
 import math
 import re
 from collections import defaultdict
-from collections.abc import Iterable, Iterator
-from typing import Any, NamedTuple
+from collections.abc import Iterator
+from typing import NamedTuple
 
 import duckdb
 import pytest
@@ -12,6 +11,7 @@ from ir_checks import NO_MISMATCH, listed_forms, month_end_ranges, needs_mismatc
 from pydantic import BaseModel, create_model
 from rule_sql import LOADED as ONTOLOGY
 
+from text_to_sql.compare import ir_key
 from text_to_sql.compiler import compile_ir
 from text_to_sql.config import DB_PATH
 from text_to_sql.grouped import with_grouped
@@ -21,7 +21,7 @@ from text_to_sql.ontology import BaseMetric
 from text_to_sql.validate import (
     validate,
 )
-from text_to_sql.values import Aggregation, Op
+from text_to_sql.values import Aggregation
 
 
 def source_tables(node: object) -> set[str]:
@@ -45,66 +45,7 @@ def con() -> Iterator[duckdb.DuckDBPyConnection]:
 
 
 def match_key(ir: Item) -> str:
-    """`eval/CLAUDE.md` 비교 절의 IR 일치가 비교하는 값. 정한 것만 빼므로 IR에 더한 필드는 저절로 비교한다."""
-    model = IR.model_validate(ir)
-
-    def comparable(item: Item) -> Item:
-        if item.get("op") in (Op.IN, Op.NOT_IN):
-            item["value"] = unordered(item["value"])
-        return {k: v for k, v in item.items() if k != "name"}
-
-    def dump(node: BaseModel) -> Item:
-        return json.loads(node.model_dump_json(), object_hook=comparable)
-
-    dimensions = {d.ref: dump(d) for d in model.dimensions}
-    for dimension in dimensions.values():
-        if "filters" in dimension:
-            dimension["filters"] = sorted_filters(dimension["filters"])
-
-    def resolve_measure(measure: Item) -> Item:
-        measure["filters"] = sorted_filters(measure["filters"])
-        measure["split_by"] = unordered([dimensions[ref], target] for ref, target in measure["split_by"].items())
-        return measure
-
-    def resolve_calc(calc: Item) -> Item:
-        if "split_by" in calc:
-            resolve_measure(calc)
-        if "within" in calc:
-            calc["within"] = unordered(dimensions[ref] for ref in calc["within"])
-        if "along" in calc:
-            calc["along"] = dimensions[calc["along"]]
-        return calc
-
-    metrics = {}
-    for metric in model.metrics:
-        metrics[metric.ref] = resolve_measure(dump(metric))
-        metrics[metric.ref]["calc"] = [resolve_calc(calc) for calc in metrics[metric.ref]["calc"]]
-
-    key = dump(model)
-    key["metrics"] = unordered(metrics.values())
-    key["dimensions"] = unordered(dimensions.values())
-    key["filters"] = sorted_filters(key["filters"])
-    for having in key["having"]:
-        if "dimension" in having:
-            having["dimension"] = dimensions[having["dimension"]]
-        if "column" in having:
-            having["column"] = metrics[having["column"]]
-    key["having"] = unordered(key["having"])
-    if model.limit is None:
-        del key["order_by"]
-    else:
-        key["limit"]["per"] = unordered(dimensions[ref] for ref in model.limit.per)
-        for order in key["order_by"]:
-            order["by"] = (metrics | dimensions)[order["by"]]
-    return json.dumps(key, sort_keys=True)
-
-
-def unordered(items: Iterable[Any]) -> list[Any]:
-    return sorted(items, key=lambda item: json.dumps(item, sort_keys=True))
-
-
-def sorted_filters(filters: list[Item]) -> list[Item]:
-    return unordered({**f, "filters": sorted_filters(f["filters"])} if "filters" in f else f for f in filters)
+    return ir_key(IR.model_validate(ir))
 
 
 def result(con: duckdb.DuckDBPyConnection, sql: str) -> tuple[list[str], Rows]:
@@ -131,6 +72,7 @@ def test_ids_are_unique_and_prefixed() -> None:
 @pytest.mark.parametrize("row", ROWS, ids=[row["id"] for row in ROWS])
 def test_gold_matches_kind(row: Item) -> None:
     assert ("readings" in row) == (row["kind"] == "ambiguous")
+    assert ("terms" in row) == (row["kind"] == "ambiguous")
     assert ("reason" in row) == (row["kind"] == "reject")
     if row["kind"] == "reject":
         assert not row["ir"] and not row["sql"] and "ir_pending" not in row
