@@ -39,7 +39,7 @@ def refusal(event: dict[str, Any], root: Path) -> str | None:
         return (
             f"직전에 실패한 테스트가 {len(failed)}개 남았다. "
             f"전체 테스트 전에 `uv run pytest -q --lf`로 이것만 통과시킨다. "
-            f"지우거나 이름을 바꾼 테스트만 남았으면 전체 테스트에 `--cache-clear`를 붙인다.\n{names}"
+            f"지우거나 이름을 바꾼 테스트만 남았으면 `rm {LAST_FAILED.as_posix()}`로 실패 기록만 지운다.\n{names}"
         )
     ruff = subprocess.run(["ruff", "check", "--output-format", "concise"], cwd=root, capture_output=True, check=False)
     if ruff.returncode:

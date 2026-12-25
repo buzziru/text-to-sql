@@ -15,6 +15,9 @@ FILES = {
     "tests/test_free.py": "",
     "tests/test_db.py": "from text_to_sql.config import DB_PATH\nimport helper\n",
     "tests/test_answers.py": "from text_to_sql.config import DB_PATH\nimport eval_set\nimport ir_checks\n",
+    "tests/test_terms.py": "from text_to_sql.config import DB_PATH\nimport text_to_sql.ontology\n",
+    "tests/test_setting.py": "import read_limit\n",
+    "tests/test_shell_guard.py": "import guard\n",
     "tests/eval_set.py": "",
     "tests/ir_checks.py": "",
     "src/text_to_sql/config.py": "",
@@ -25,7 +28,10 @@ FILES = {
     "src/text_to_sql/build.py": "from text_to_sql.database import x\n",
     "src/text_to_sql/database.py": "x = 1\n",
     "src/text_to_sql/ir.py": "",
+    "src/text_to_sql/ontology.py": "",
     ".claude/hooks/guard.py": "",
+    ".claude/hooks/read_limit.py": "",
+    ".claude/githooks/pre-commit": "",
     ".claude/harness/check.py": "import text_to_sql.ir\n",
     ".claude/settings.json": "{}",
     ".claude/rules/a.md": "",
@@ -46,32 +52,38 @@ def write(file: Path, text: str) -> None:
     file.write_text(text, encoding="utf-8")
 
 
+DATABASE_TESTS = {"test_db", "test_answers", "test_terms"}
+HOOK_TESTS = {"test_hook", "test_setting", "test_shell_guard"}
+SKIPPABLE = {"test_sql", *DATABASE_TESTS, *HOOK_TESTS}
+
+
 class Change(NamedTuple):
     path: str
     run_again: set[str]
 
 
 @pytest.mark.parametrize("change", [
-    Change("sql/gold/a.sql", {"test_sql", "test_db", "test_answers"}),
-    Change("data/database.duckdb", {"test_sql", "test_db", "test_answers"}),
-    Change("ontology/metrics/a.yaml", {"test_db", "test_answers"}),
+    Change("sql/gold/a.sql", {"test_sql", *DATABASE_TESTS}),
+    Change("data/database.duckdb", {"test_sql", *DATABASE_TESTS}),
+    Change("ontology/metrics/a.yaml", {"test_terms"}),
     Change("eval/dev.jsonl", {"test_answers"}),
     Change("docs/ir_questions.md", {"test_answers"}),
     Change("docs/plan.md", set()),
-    Change("src/text_to_sql/config.py", {"test_db", "test_answers"}),
+    Change("src/text_to_sql/config.py", DATABASE_TESTS),
     Change("src/text_to_sql/build.py", {"test_sql"}),
     Change("src/text_to_sql/database.py", {"test_sql"}),
     Change("src/text_to_sql/ir.py", set()),
-    Change(".claude/hooks/guard.py", {"test_hook"}),
-    Change(".claude/settings.json", {"test_hook"}),
+    Change(".claude/hooks/guard.py", {"test_hook", "test_shell_guard"}),
+    Change(".claude/settings.json", {"test_setting"}),
+    Change(".claude/githooks/pre-commit", {"test_shell_guard"}),
     Change(".claude/rules/a.md", set()),
     Change("tests/test_hook.py", {"test_hook"}),
     Change("tests/helper.py", {"test_hook", "test_db"}),
-    Change("tests/conftest.py", {"test_sql", "test_hook", "test_db", "test_answers"}),
+    Change("tests/conftest.py", SKIPPABLE),
 ])
 def test_only_tests_that_use_the_changed_file_run_again(project: Path, change: Change) -> None:
     before = unchanged.fingerprints(project)
-    assert before.keys() == {"test_sql", "test_hook", "test_db", "test_answers"}
+    assert before.keys() == SKIPPABLE
     write(project / change.path, FILES[change.path] + "\n# changed\n")
     after = unchanged.fingerprints(project)
     assert {test for test in before if before[test] != after[test]} == change.run_again

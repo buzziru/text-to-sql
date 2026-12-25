@@ -5,17 +5,15 @@ from pathlib import Path
 
 MODULE_ROOTS = ("src", ".claude/hooks", ".claude/harness", "scripts", "tests")
 COMMON = ("tests/conftest.py", "tests/unchanged.py", "uv.lock")
-HARNESS = (
-    ".claude/hooks/*.py",
-    ".claude/harness/*.py",
-    ".claude/harness/config.json",
-    ".claude/settings.json",
-    ".claude/agents/*.md",
-    ".claude/githooks/*",
-)
-BUILD = ("sql/**/*.sql",)
-DATA = ("ontology/**/*.yaml", "sql/**/*.sql")
-READ_BY = {"tests/eval_set.py": ("eval/*.jsonl",), "tests/ir_checks.py": ("docs/ir_questions.md",)}
+SQL = "sql/**/*.sql"
+READ_BY = {
+    "src/text_to_sql/ontology.py": ("ontology/**/*.yaml",),
+    "tests/eval_set.py": ("eval/*.jsonl",),
+    "tests/ir_checks.py": ("docs/ir_questions.md",),
+    ".claude/hooks/read_limit.py": (".claude/settings.json",),
+    "tests/test_evaluator_shell.py": (".claude/agents/*.md", ".claude/settings.json"),
+    "tests/test_shell_guard.py": (".claude/githooks/*",),
+}
 DATABASE_MODULES = ("src/text_to_sql/build.py", "src/text_to_sql/config.py", "src/text_to_sql/database.py")
 DATABASE = "data/database.duckdb"
 
@@ -46,27 +44,29 @@ def imported(root: Path, test: Path, known: dict[Path, set[Path]]) -> set[Path]:
 def inputs(root: Path, test: Path, known: dict[Path, set[Path]]) -> set[Path] | None:
     modules = imported(root, test, known)
     used = {module.relative_to(root).parts[0] for module in modules}
-    if root / "src/text_to_sql/build.py" in modules:
-        patterns = BUILD
+    if root / "src/text_to_sql/build.py" in modules or known[test] & {root / module for module in DATABASE_MODULES}:
+        patterns = [*COMMON, SQL]
     elif ".claude" in used and not used & {"src", "scripts"}:
-        patterns = HARNESS
-    elif direct_imports(root, test) & {root / module for module in DATABASE_MODULES}:
-        read = [found for reader, found in READ_BY.items() if root / reader in modules]
-        patterns = (*DATA, *(pattern for found in read for pattern in found))
+        patterns = [*COMMON]
     else:
         return None
-    return {test, *modules, *(path for pattern in (*COMMON, *patterns) for path in root.glob(pattern))}
+    files = {test, *modules}
+    patterns += [pattern for reader, read in READ_BY.items() if root / reader in files for pattern in read]
+    return files | {path for pattern in patterns for path in root.glob(pattern)}
 
 
 def fingerprints(root: Path) -> dict[str, str]:
     found: dict[str, str] = {}
     known: dict[Path, set[Path]] = {}
+    contents: dict[Path, bytes] = {}
     for test in root.glob("tests/test_*.py"):
         if (paths := inputs(root, test, known)) is None:
             continue
         digest = hashlib.sha256()
         for path in sorted(paths):
-            digest.update(path.relative_to(root).as_posix().encode() + b"\0" + path.read_bytes() + b"\0")
+            if path not in contents:
+                contents[path] = hashlib.sha256(path.read_bytes()).digest()
+            digest.update(path.relative_to(root).as_posix().encode() + b"\0" + contents[path])
         database = root / DATABASE
         if paths & {root / module for module in DATABASE_MODULES} and database.is_file():
             stat = database.stat()
