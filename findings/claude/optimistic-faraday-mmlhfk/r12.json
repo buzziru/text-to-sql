@@ -1,0 +1,6 @@
+{"task": "claude/optimistic-faraday-mmlhfk", "round": 12, "commit": "bbc5bc7f06c9f26ebfe1f932a3ca723dd26fe420", "date": "2026-12-25",
+ "evaluator": "code-evaluator", "rubric": ".claude/rubrics/code.md",
+ "inputs": ["scripts/ask.py", "src/text_to_sql/ask.py", "src/text_to_sql/catalog.py", "src/text_to_sql/ir.py", "src/text_to_sql/llm.py", "ontology/concepts/OrderCustomer.yaml", "ontology/concepts/Seller.yaml", "tests/test_ask.py", "tests/test_catalog.py", "tests/test_descriptions.py", "tests/test_llm.py"],
+ "findings": [
+  {"id": "F1", "item": "new", "severity": "should", "file": "docs/data/data_dictionary.md", "line": 312, "summary": "Seller.yaml의 seller_city 설명에 표기 규칙을 더했는데 데이터 사전의 이 행은 '판매자 사업장의 도시'로 남아, 온톨로지의 컬럼 설명을 바꾸면 같은 커밋에서 사전을 고친다는 .claude/rules/docs.md와 어긋난다(97, 119, 202행에는 소문자와 악센트 규칙이 이미 있다)."}
+ ]}
