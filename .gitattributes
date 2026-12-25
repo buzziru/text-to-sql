@@ -1,1 +1,2 @@
 .claude/githooks/* text eol=lf
+.claude/cloud/*.sh text eol=lf

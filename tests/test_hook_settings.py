@@ -1,4 +1,5 @@
 import json
+import re
 from fnmatch import fnmatchcase
 from typing import Any, NamedTuple
 
@@ -30,7 +31,7 @@ def launched(hooks: Hooks, event: str, script: str, given: dict[str, Any]) -> bo
     text = json.dumps(given, ensure_ascii=False, separators=(",", ":"))
     return any(
         f"/{script}.py" in hook["command"] and starts(hook["command"], text)
-        for entry in hooks[event] if "matcher" not in entry or given["tool_name"] in entry["matcher"].split("|")
+        for entry in hooks[event] if "matcher" not in entry or re.fullmatch(entry["matcher"], given["tool_name"])
         for hook in entry["hooks"]
     )
 
@@ -67,6 +68,9 @@ LAUNCHES = [
         for agent in review_diffs.AGENT_DIFFS for script in ("review_diffs", "test_marks")
     ),
     Launch("Stop", "test_marks", {"stop_hook_active": False}, True),
+    Launch("Stop", "records", {"stop_hook_active": False}, True),
+    Launch("PreToolUse", "pr_path", shell("gh api repos/o/r/pulls -f title=x"), True),
+    Launch("PreToolUse", "pr_path", {"tool_name": "mcp__github__create_pull_request"}, True),
     Launch("PreToolUse", "shell_guard", shell("git status"), False),
     Launch("PreToolUse", "test_run_guard", shell("uv run pytest -q"), True),
     Launch("PreToolUse", "test_marks", by_agent(test_marks.REVIEWER, "Write"), True),

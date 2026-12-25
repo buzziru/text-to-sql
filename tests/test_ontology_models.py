@@ -333,7 +333,7 @@ def test_chained_type(case: Chain) -> None:
 
 @pytest.fixture
 def root(tmp_path: Path) -> Path:
-    shutil.copytree(ONTOLOGY_DIR, tmp_path / "ontology")
+    shutil.copytree(ONTOLOGY_DIR, tmp_path / "ontology", ignore=shutil.ignore_patterns("CLAUDE.md"))
     shutil.copytree(CHECKS, tmp_path / "sql" / "checks")
     return tmp_path / "ontology"
 

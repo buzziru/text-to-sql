@@ -84,7 +84,7 @@ def con(sample_path: Path) -> Iterator[duckdb.DuckDBPyConnection]:
 
 @pytest.fixture
 def sql_dir(tmp_path: Path) -> Path:
-    return shutil.copytree(SQL_DIR, tmp_path / "sql")
+    return shutil.copytree(SQL_DIR, tmp_path / "sql", ignore=shutil.ignore_patterns("CLAUDE.md"))
 
 
 def replace(path: Path, old: str, new: str) -> None:

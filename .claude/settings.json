@@ -1,4 +1,5 @@
 {
+  "language": "korean",
   "bashOutputMaxChars": 8000,
   "permissions": {
     "deny": [
@@ -45,12 +46,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node",
-            "args": [
-              "${CLAUDE_PROJECT_DIR}/.claude/harness/scripts/signals.mjs",
-              "session"
-            ],
-            "timeout": 30
+            "command": "bash \"$CLAUDE_PROJECT_DIR/.claude/cloud/start.sh\"",
+            "timeout": 600
           }
         ]
       }
@@ -88,6 +85,19 @@
           {
             "type": "command",
             "command": "input=$(cat); case \"$input\" in *commit*|*'pr create'*|*'pr new'*) printf '%s' \"$input\" | uv run --no-sync --project \"$CLAUDE_PROJECT_DIR\" python \"$CLAUDE_PROJECT_DIR/.claude/hooks/test_marks.py\";; esac"
+          },
+          {
+            "type": "command",
+            "command": "input=$(cat); case \"$input\" in *pulls*) printf '%s' \"$input\" | uv run --no-sync --project \"$CLAUDE_PROJECT_DIR\" python \"$CLAUDE_PROJECT_DIR/.claude/hooks/pr_path.py\";; esac"
+          }
+        ]
+      },
+      {
+        "matcher": "mcp__.*create_pull_request",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "uv run --no-sync --project \"$CLAUDE_PROJECT_DIR\" python \"$CLAUDE_PROJECT_DIR/.claude/hooks/pr_path.py\""
           }
         ]
       },
@@ -186,6 +196,11 @@
           {
             "type": "command",
             "command": "uv run --no-sync --project \"$CLAUDE_PROJECT_DIR\" python \"$CLAUDE_PROJECT_DIR/.claude/hooks/test_marks.py\""
+          },
+          {
+            "type": "command",
+            "command": "uv run --no-sync --project \"$CLAUDE_PROJECT_DIR\" python \"$CLAUDE_PROJECT_DIR/.claude/harness/records.py\" stop",
+            "timeout": 60
           }
         ]
       }
