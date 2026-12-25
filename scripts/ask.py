@@ -1,6 +1,10 @@
-"""한국어 질문 하나를 LLM에 보내 응답, SQL, 결과, 비용을 출력한다. Claude API 인증이 있어야 한다."""
+"""한국어 질문 하나를 LLM에 보내 응답, SQL, 결과, 비용을 출력한다.
+
+Claude는 `ANTHROPIC_API_KEY`, Gemma는 `OPENROUTER_API` 환경 변수의 키로 부른다. `--effort`는 Claude에만 듣는다.
+"""
 
 import argparse
+import os
 from typing import get_args
 
 import anthropic
@@ -10,7 +14,7 @@ from text_to_sql.ask import ask
 from text_to_sql.catalog import dimension_values, system_prompt
 from text_to_sql.compiler import compile_ir
 from text_to_sql.config import DB_PATH
-from text_to_sql.llm import PRICES, AnthropicLLM, Effort
+from text_to_sql.llm import GEMMA, PRICES, AnthropicLLM, Effort, gemma
 from text_to_sql.ontology import load_ontology
 from text_to_sql.response import Answer
 
@@ -19,7 +23,10 @@ SHOWN_ROWS = 20
 
 def main(question: str, model: str, effort: Effort) -> None:
     ontology = load_ontology()
-    llm = AnthropicLLM(anthropic.Anthropic(), model, effort)
+    if model == GEMMA:
+        llm = gemma(os.environ["OPENROUTER_API"])
+    else:
+        llm = AnthropicLLM(anthropic.Anthropic(), model, effort)
     with duckdb.connect(str(DB_PATH), read_only=True) as con:
         reply = ask(question, system_prompt(ontology, dimension_values(con, ontology)), llm, ontology)
         for attempt in reply.attempts:

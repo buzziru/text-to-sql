@@ -6,7 +6,14 @@ from dataclasses import dataclass, field
 from typing import Literal, Protocol
 
 import anthropic
+import openai
 from anthropic.types import AssistantMessageParam, MessageParam, UserMessageParam
+from openai.types.chat import (
+    ChatCompletionAssistantMessageParam,
+    ChatCompletionMessageParam,
+    ChatCompletionSystemMessageParam,
+    ChatCompletionUserMessageParam,
+)
 from pydantic import TypeAdapter, ValidationError
 
 type Effort = Literal["low", "medium", "high", "xhigh", "max"]
@@ -47,10 +54,14 @@ class Price:
     cache_read: float
 
 
-# https://platform.claude.com/docs/en/about-claude/pricing 의 프롬프트 10만 토큰 이하 가격
+GEMMA = "google/gemma-4-31b-it"
+
+# Claude: https://platform.claude.com/docs/en/about-claude/pricing 의 프롬프트 10만 토큰 이하 가격
+# Gemma: https://openrouter.ai/api/v1/models/google/gemma-4-31b-it/endpoints 의 PrimeIntellect(fp8) 가격
 PRICES = {
     "claude-haiku-5-5": Price(input=0.10, output=0.50, cache_write=0.125, cache_read=0.01),
     "claude-sonnet-5-6": Price(input=2.00, output=10.00, cache_write=2.50, cache_read=0.10),
+    GEMMA: Price(input=0.069, output=0.115, cache_write=0.069, cache_read=0.034),
 }
 
 
@@ -85,8 +96,6 @@ class AnthropicLLM:
     calls: list[Usage] = field(default_factory=list)
 
     def generate_response[T](self, messages: Sequence[Message], response_schema: TypeAdapter[T]) -> T:
-        schema = json.dumps(response_schema.json_schema(), ensure_ascii=False, separators=(",", ":"))
-        system = [message.content for message in messages if message.role == "system"]
         turns: list[MessageParam] = [
             AssistantMessageParam(role="assistant", content=message.content)
             if message.role == "assistant"
@@ -101,7 +110,7 @@ class AnthropicLLM:
             system=[
                 {
                     "type": "text",
-                    "text": "\n".join([*system, "## 응답 스키마\n", schema]),
+                    "text": _system_with_schema(messages, response_schema),
                     "cache_control": {"type": "ephemeral"},
                 }
             ],
@@ -119,6 +128,63 @@ class AnthropicLLM:
         if reply.stop_reason != "end_turn":
             raise StoppedEarly(f"stop_reason: {reply.stop_reason}")
         return parse("".join(block.text for block in reply.content if block.type == "text"), response_schema)
+
+
+@dataclass
+class OpenAICompatibleLLM:
+    """OpenAI 호환 API(OpenRouter, vLLM)로 답을 받는다. 부를 때마다 쓴 토큰을 `calls`에 더한다.
+
+    `extra_body`에는 서버마다 다른 설정(OpenRouter의 `reasoning` 등)을 적는다.
+    """
+
+    client: openai.OpenAI
+    model: str
+    max_tokens: int = 16_000
+    extra_body: dict[str, object] = field(default_factory=dict)
+    calls: list[Usage] = field(default_factory=list)
+
+    def generate_response[T](self, messages: Sequence[Message], response_schema: TypeAdapter[T]) -> T:
+        turns: list[ChatCompletionMessageParam] = [
+            ChatCompletionSystemMessageParam(role="system", content=_system_with_schema(messages, response_schema)),
+            *(
+                ChatCompletionAssistantMessageParam(role="assistant", content=message.content)
+                if message.role == "assistant"
+                else ChatCompletionUserMessageParam(role="user", content=message.content)
+                for message in messages
+                if message.role != "system"
+            ),
+        ]
+        reply = self.client.chat.completions.create(
+            model=self.model, messages=turns, max_tokens=self.max_tokens, extra_body=self.extra_body
+        )
+        if (usage := reply.usage) is not None:
+            details = usage.prompt_tokens_details
+            cached = (details.cached_tokens or 0) if details else 0
+            self.calls.append(
+                Usage(
+                    input=usage.prompt_tokens - cached,
+                    output=usage.completion_tokens,
+                    cache_write=0,
+                    cache_read=cached,
+                )
+            )
+        [choice] = reply.choices
+        if choice.finish_reason != "stop":
+            raise StoppedEarly(f"finish_reason: {choice.finish_reason}")
+        return parse(choice.message.content or "", response_schema)
+
+
+def gemma(api_key: str) -> OpenAICompatibleLLM:
+    """OpenRouter의 Gemma 4 31B. 제공사마다 양자화와 가격이 달라 하나로 고정한다."""
+    client = openai.OpenAI(api_key=api_key, base_url="https://openrouter.ai/api/v1")
+    provider = {"only": ["PrimeIntellect"], "allow_fallbacks": False}
+    return OpenAICompatibleLLM(client, GEMMA, extra_body={"reasoning": {"enabled": True}, "provider": provider})
+
+
+def _system_with_schema[T](messages: Sequence[Message], response_schema: TypeAdapter[T]) -> str:
+    schema = json.dumps(response_schema.json_schema(), ensure_ascii=False, separators=(",", ":"))
+    system = [message.content for message in messages if message.role == "system"]
+    return "\n".join([*system, "## 응답 스키마\n", schema])
 
 
 def parse[T](text: str, schema: TypeAdapter[T]) -> T:
