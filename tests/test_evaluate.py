@@ -26,7 +26,9 @@ def graded(question: Question, response: object, con: duckdb.DuckDBPyConnection)
     return grade(question, response, lambda sql: run_select(con, sql), ONTOLOGY)
 
 
-@pytest.mark.parametrize("question", [q for q in QUESTIONS if q.kind == "normal"], ids=lambda question: question.id)
+@pytest.mark.parametrize(
+    "question", [q for q in QUESTIONS if q.kind == "normal" and q.ir], ids=lambda question: question.id
+)
 def test_gold_answers_are_right(question: Question, con: duckdb.DuckDBPyConnection) -> None:
     for ir, sql in zip(question.ir, question.sql, strict=True):
         assert graded(question, Answer(kind="answer", ir=ir), con) == Grade(True, True)
