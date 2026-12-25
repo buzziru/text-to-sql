@@ -25,7 +25,7 @@
    - 1번(LLM 연결)은 https://github.com/buzziru/text-to-sql/pull/60 으로 병합됐다. 모델은 Gemma 4 31B(OpenRouter의 PrimeIntellect)로 정했다(사용자 결정). Claude는 재지 않는다.
    - Gemma 4 31B는 이 클라우드 환경에서 부를 수 있다. Doppler의 `OPENROUTER_API`를 `api.doppler.com`에서 받아 그 명령에만 넘긴다(Doppler 토큰은 환경의 Network secrets, `openrouter.ai`는 허용 도메인). 키 값은 출력하지 않는다.
    - 2번(평가 실행기)은 https://github.com/buzziru/text-to-sql/pull/61 로 병합됐다. 최종 측정 때 함께 잴 첫 측정의 코드는 커밋 `86b4fb8`이다.
-   - 3번(개선): 첫 개선은 #62로 병합됐다. 그 뒤 작업은 브랜치 `claude/optimistic-faraday-mmlhfk`에 있고 PR은 아직 열지 않았다. 마지막 커밋 `5fa0b38`에서 전체 검사가 통과했다. **재측정만 남았다.** 아래 "다음 세션이 할 일"을 따른다.
+   - 3번(개선): 첫 개선은 #62로 병합됐다. 그 뒤 작업은 브랜치 `claude/optimistic-faraday-mmlhfk`에 있고 PR은 아직 열지 않았다. 마지막 커밋은 `c79580f`이고 전체 검사는 `5fa0b38`에서 통과했다(그 뒤에는 문서만 바꿈). **재측정만 남았다.** 아래 "다음 세션이 할 일"을 따른다.
    - 사용자 결정: 최종 측정 전에 역량 질문으로 빈틈을 찾아 개선한다. 순서는 질문 모으기, 판정, 두 평가셋에 나눠 고정, 넓힐 것 정하기, 개발용만 보고 개선이다. 개발용과 테스트용에 `hidden`이 필요한 질문과 미뤄 둔 질문도 더한다. 재측정은 모두 마친 뒤 사용자가 직접 지시할 때만 하고 임의로 시작하지 않는다.
    - 온톨로지의 사용 목적은 `docs/plan.md`의 목표 절에, 질문을 넣는 기준은 `extend-ontology-ir` 스킬에 적었다. 판정(`docs/question_checks/business-goals/`)은 26개다: 적힘 15, IR 부족 11.
    - 사용자 결정: 추천할 카테고리 질문(B11)은 알고리즘이나 기준이 필요해 뺀다. 두 번째 구매는 다른 날짜에 산 것으로 답하고, 결과 안내에 같은 날 다시 산 것은 세지 않았다고 적는다(`src/text_to_sql/notes.py`에 구현할 것).
