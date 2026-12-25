@@ -409,11 +409,15 @@ def _placed_contents(dimensions: list[Dimension]) -> list[tuple[str, str]]:
     return list(zip([d.ref for d in dimensions], _dimension_contents(dimensions), strict=True))
 
 
+def repeated_dimensions(dimensions: list[Dimension]) -> list[str]:
+    """이름만 다르고 내용이 같은 차원의 이름."""
+    contents = _dimension_contents(dimensions)
+    return [d.ref for d, content in zip(dimensions, contents, strict=True) if contents.count(content) > 1]
+
+
 def _check_distinct(dimensions: list[Dimension]) -> None:
     """이름만 다른 같은 차원을 거절한다. 두 열이 늘 같은 값이라 서로 다른 행의 짝이 되지 않는다."""
-    contents = _dimension_contents(dimensions)
-    repeated = [d.ref for d, content in zip(dimensions, contents, strict=True) if contents.count(content) > 1]
-    if repeated:
+    if repeated := repeated_dimensions(dimensions):
         raise ValueError(f"내용이 같은 차원이 두 번 있다: {repeated}. 한 개체 안의 짝은 IR로 적지 못한다")
 
 
@@ -986,8 +990,15 @@ class IR(_Model):
             raise ValueError("짝으로 나눌 때는 totals와 개체별 집계 차원을 쓰지 않는다")
 
     def operands(self) -> list[Minus | Divide]:
-        """지표 열에서 빼거나 나눌 지표들."""
-        return [calc for metric in self.metrics for calc in metric.calc if isinstance(calc, (Minus, Divide))]
+        """지표 열에서 빼거나 나눌 지표들. `divide` 뒤에 `minus`가 있으면 뺄 지표를 나눌 지표도 낸다."""
+        found: list[Minus | Divide] = []
+        for metric in self.metrics:
+            for calc in metric.calc:
+                if isinstance(calc, (Minus, Divide)):
+                    found.append(calc)
+                if isinstance(calc, Minus) and isinstance(first := metric.calc[0], Divide):
+                    found.append(divisor_of(calc, first))
+        return found
 
     def all_filters(self) -> Iterator[Filter]:
         """IR, 지표와 피연산자, 개체별 집계 차원에 걸린 조건을 안쪽 조건까지 모두 낸다."""
@@ -999,9 +1010,6 @@ class IR(_Model):
         """지표를 집계하는 자리를 모두 낸다. `each`가 있으면 그 기간도 나누는 차원에 넣는다."""
         for metric in self.metrics:
             yield self._measure_use(metric.ref, metric if isinstance(metric, ValueAggregate) else metric.id, metric)
-            for calc in metric.calc:
-                if isinstance(calc, Minus) and isinstance(first := metric.calc[0], Divide):
-                    yield self._measure_use(_name_of(first.metric), first.metric, divisor_of(calc, first))
         for operand in self.operands():
             yield self._measure_use(_name_of(operand.metric), operand.metric, operand)
         for having in self.having:
@@ -1057,13 +1065,7 @@ class IR(_Model):
         """결과 행을 만들 지표가 있는지, `each`를 쓸 수 있는지, 조건이 서로 어긋나지 않는지 본다."""
         if self.dimensions and all(None in metric.split_by.values() for metric in self.metrics):
             raise ValueError("결과의 모든 차원으로 나누는 지표가 하나는 있어야 한다")
-        divisors = [
-            divisor_of(calc, first)
-            for metric in self.metrics
-            for calc in metric.calc
-            if isinstance(calc, Minus) and isinstance(first := metric.calc[0], Divide)
-        ]
-        for measure in (*self.metrics, *self.operands(), *divisors):
+        for measure in (*self.metrics, *self.operands()):
             _check_distinct(measure.split(self.dimensions))
             _check_conflict([*self.filters, *measure.filters])
             if measure.each is not None:

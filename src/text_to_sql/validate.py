@@ -3,7 +3,7 @@
 from collections.abc import Iterator
 from dataclasses import dataclass
 
-from text_to_sql.grouped import with_grouped
+from text_to_sql.grouped import grouped_split, with_grouped
 from text_to_sql.ir import (
     BLANK_IN_TOTALS,
     IR,
@@ -30,6 +30,7 @@ from text_to_sql.ir import (
     ValueAggregate,
     compared_time,
     per_concepts,
+    repeated_dimensions,
 )
 from text_to_sql.joins import (
     VALID_ORDER,
@@ -221,7 +222,16 @@ def _dimension_problems(ir: IR, ontology: Ontology) -> Iterator[str]:
 
 
 def _split_problems(measure: Measure, dimensions: list[Dimension], ontology: Ontology) -> Iterator[str]:
-    """대신 쓸 차원의 값이 원래 차원과 같은 종류인지, 늘 함께 나누는 차원이 바꾼 뒤에도 짝인지 본다."""
+    """대신 쓸 차원의 값이 원래 차원과 같은 종류인지, 늘 함께 나누는 차원이 바꾼 뒤에도 짝이고 겹치지 않는지 본다."""
+    problems = list(_broken_splits(measure, dimensions, ontology))
+    yield from problems
+    if measure.split_by and not problems:
+        split = measure.model_copy(update={"split_by": grouped_split(measure, dimensions, ontology)})
+        if repeated := repeated_dimensions(split.split(with_grouped(dimensions, ontology))):
+            yield f"split_by로 바꾸면 늘 함께 나누는 차원까지 내용이 같은 차원이 두 번 생긴다: {repeated}"
+
+
+def _broken_splits(measure: Measure, dimensions: list[Dimension], ontology: Ontology) -> Iterator[str]:
     refs = {ref.id: ref for ref in dimensions if isinstance(ref, DimensionRef)}
     for ref in dimensions:
         if not isinstance(ref, DimensionRef) or ref.id is None:

@@ -751,6 +751,15 @@ UNFIT = [
           "'customer_state'를 seller_state로"),
     Unfit("이름을 붙인 주를 두고 도시만 바꿈", by_city({"customer_city": "seller_city"}, "st"),
           "'st'를 seller_state로"),
+    Unfit("뺄 지표를 나눌 지표에서 주만 뺌", {
+        "dimensions": [{"id": "customer_city", "name": "city"}, {"id": "customer_state", "name": "st"}],
+        "metrics": [{"id": "order_count", "calc": [
+            {"type": "divide", "metric": "order_count", "split_by": {"city": None, "st": None}},
+            {"type": "minus", "metric": "order_count", "split_by": {"city": "customer_city"}},
+        ]}]}, "'st'를 customer_state로"),
+    Unfit("바꾼 도시에 붙는 주가 이미 있음", {
+        "metrics": [*ORDERS, {"id": "order_count", "name": "other", "split_by": {"customer_city": "seller_city"}}],
+        "dimensions": [{"id": "customer_city"}, {"id": "seller_state"}]}, "내용이 같은 차원이 두 번 생긴다"),
     Unfit("수치 차원을 범주 차원으로 바꿈", {
         "metrics": [*ORDERS, {"id": "order_count", "name": "other", "split_by": {"review_score": "customer_state"}}],
         "dimensions": [{"id": "review_score"}]}, "review_score'와 customer_state은 값의 종류가 달라"),
