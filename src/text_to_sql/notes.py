@@ -152,23 +152,30 @@ def _cut_week_notes(ir: IR, ontology: Ontology) -> list[str]:
                 else:
                     may_miss_the_end = True
             for ref, found in row_conditions:
-                if ref not in use.dimensions:
+                own = next((one for one in use.dimensions if one.ref == ref.ref), None)
+                if own is None:
                     continue
-                if ref.id != time_id or found is None:
+                if not isinstance(own, DimensionRef) or own.id != time_id or found is None:
                     may_miss_the_end = True
                 elif ref.grain is Grain.WEEK:
                     weeks = common(weeks, found)
                 else:
                     days = common(days, found)
             cuts: list[tuple[date, str]] = []
-            for start, end in periods:
-                if start != week_start(start):
-                    cuts.append((start, f"{start}부터"))
-                if end not in (date.max, week_start(end)) and not (may_miss_the_end and end == as_of):
-                    last = end - timedelta(days=1)
-                    cuts.append((last, f"{last}까지"))
+            in_same_week = False
+            for (start, end), after in zip(periods, [*(start for start, _ in periods[1:]), None], strict=False):
+                last = end - timedelta(days=1)
+                if start != week_start(start) and not in_same_week:
+                    cuts.append((start, f"{start}부터의 값"))
+                in_same_week = after is not None and week_start(last) == week_start(after)
+                if after is not None and in_same_week:
+                    gap_end = after - timedelta(days=1)
+                    gap = f"{end} 하루를" if gap_end == end else f"{end}부터 {gap_end}까지를"
+                    cuts.append((last, f"{gap} 뺀 값"))
+                elif end not in (date.max, week_start(end)) and not (may_miss_the_end and end == as_of):
+                    cuts.append((last, f"{last}까지의 값"))
             notes += [
-                f"{week_start(day)}에 시작하는 주는 {part}의 값이라 한 주가 다 차지 않았다."
+                f"{week_start(day)}에 시작하는 주는 {part}이라 한 주가 다 차지 않았다."
                 for day, part in cuts if is_in(week_start(day), weeks) and is_in(day, days)
             ]
     return list(dict.fromkeys(notes))

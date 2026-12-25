@@ -1075,6 +1075,10 @@ def month_is(op: str, value: str | list[str]) -> dict[str, Any]:
     return {"kind": "dimension", "dimension": MONTH, "op": op, "value": value}
 
 
+def day_is(op: str, value: str | list[str]) -> dict[str, Any]:
+    return {"kind": "dimension", "dimension": {"id": "purchase_date", "grain": "day"}, "op": op, "value": value}
+
+
 CUT_MARCH = [
     "2018-02-26에 시작하는 주는 2018-03-01부터의 값이라 한 주가 다 차지 않았다.",
     "2018-03-26에 시작하는 주는 2018-03-31까지의 값이라 한 주가 다 차지 않았다.",
@@ -1111,6 +1115,22 @@ WEEK_CASES = {
         "2018-03-26에 시작하는 주는 2018-04-01부터의 값이라 한 주가 다 차지 않았다.",
         CUT_LAST_WEEK,
     ]),
+    "weeks_without_a_day": WeekCase(BY_WEEK, [during("2017-11-20", "2017-12-04"), day_is("!=", "2017-11-24")], [
+        "2017-11-20에 시작하는 주는 2017-11-24 하루를 뺀 값이라 한 주가 다 차지 않았다.",
+    ]),
+    "weeks_without_days_in_a_row": WeekCase(
+        BY_WEEK, [during("2017-11-20", "2017-12-04"), day_is("not_in", ["2017-11-23", "2017-11-24"])],
+        ["2017-11-20에 시작하는 주는 2017-11-23부터 2017-11-24까지를 뺀 값이라 한 주가 다 차지 않았다."],
+    ),
+    "weeks_without_a_monday": WeekCase(BY_WEEK, [during("2017-11-20", "2017-12-04"), day_is("!=", "2017-11-20")], [
+        "2017-11-20에 시작하는 주는 2017-11-21부터의 값이라 한 주가 다 차지 않았다.",
+    ]),
+    "last_weeks_of_another_time_without_the_last_month": WeekCase(
+        {"metrics": [ORDERS, {**ORDERS, "name": "delivered", "split_by": {"purchase_date": "delivered_date"},
+                              "filters": [{**LAST_WEEKS, "dimension": "delivered_date"}]}],
+         "dimensions": [MONTH],
+         "having": [{"dimension": "purchase_date", "op": "<", "value": "2018-08-01"}]}, [], [],
+    ),
     "mondays_of_weeks": WeekCase(BY_WEEK, [
         {"kind": "dimension", "dimension": {"id": "purchase_date", "grain": "day_of_week"}, "op": "=", "value": 1},
     ], []),
