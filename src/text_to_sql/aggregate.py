@@ -1,7 +1,6 @@
 """지표나 차원값의 집계 하나를 `SELECT` 하나로 옮긴다."""
 
 import re
-from calendar import monthrange
 from collections.abc import Sequence
 from datetime import date, timedelta
 
@@ -19,7 +18,6 @@ from text_to_sql.ir import (
     MetricUse,
     PairDimension,
     Per,
-    PeriodUnit,
     SecondOfPair,
     SegmentFilter,
     TimeRangeFilter,
@@ -42,7 +40,6 @@ from text_to_sql.joins import (
     value_dimensions,
 )
 from text_to_sql.ontology import (
-    AS_OF_DATE,
     AttributeRef,
     BaseMetric,
     CategoryDimension,
@@ -50,6 +47,7 @@ from text_to_sql.ontology import (
     Ontology,
     RatioMetric,
 )
+from text_to_sql.periods import time_bounds
 from text_to_sql.values import Aggregation, Grain, Op, Params, Scalar
 
 DIALECT = "duckdb"
@@ -484,30 +482,6 @@ def _condition(condition: Filter, scope: _Scope, ontology: Ontology, lenient: bo
     else:
         test = compare_value(_entity_value(condition, scope, ontology), condition.op, listed(condition.value))
     return exp.not_(exp.paren(test).is_(exp.false())) if lenient else test
-
-
-def time_bounds(condition: TimeRangeFilter, ontology: Ontology) -> tuple[date | None, date | None]:
-    """범위의 시작과 끝(끝은 포함하지 않는다). 최근 기간은 기준일부터 거꾸로 센다. 주는 기준일이 든 주부터 센다."""
-    if condition.last is None:
-        return condition.start, condition.end
-    as_of = ontology.reference_dates[AS_OF_DATE].value
-    if condition.last.unit is PeriodUnit.WEEK:
-        return moved_back(week_start(as_of), condition.last.n - 1, PeriodUnit.WEEK), as_of
-    return moved_back(as_of, condition.last.n, condition.last.unit), as_of
-
-
-def week_start(day: date) -> date:
-    """`day`가 든 주의 월요일."""
-    return day - timedelta(days=day.weekday())
-
-
-def moved_back(day: date, count: int, unit: PeriodUnit) -> date:
-    """`count` 단위 앞의 날. 그 달에 같은 날이 없으면 말일이다."""
-    if unit in (PeriodUnit.DAY, PeriodUnit.WEEK):
-        return day - timedelta(days=count * (7 if unit is PeriodUnit.WEEK else 1))
-    months = count * {PeriodUnit.MONTH: 1, PeriodUnit.QUARTER: 3, PeriodUnit.YEAR: 12}[unit]
-    year, month = divmod(day.year * 12 + day.month - 1 - months, 12)
-    return date(year, month + 1, min(day.day, monthrange(year, month + 1)[1]))
 
 
 def _time_range(condition: TimeRangeFilter, scope: _Scope, ontology: Ontology) -> exp.Expr:
