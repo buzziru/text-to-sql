@@ -25,7 +25,7 @@
    - 1번(LLM 연결)은 https://github.com/buzziru/text-to-sql/pull/60 으로 병합됐다. 모델은 Gemma 4 31B(OpenRouter의 PrimeIntellect)로 정했다(사용자 결정). Claude는 재지 않는다.
    - Gemma 4 31B는 이 클라우드 환경에서 부를 수 있다. Doppler의 `OPENROUTER_API`를 `api.doppler.com`에서 받아 그 명령에만 넘긴다(Doppler 토큰은 환경의 Network secrets, `openrouter.ai`는 허용 도메인). 키 값은 출력하지 않는다.
    - 2번(평가 실행기)은 https://github.com/buzziru/text-to-sql/pull/61 로 병합됐다. 최종 측정 때 함께 잴 첫 측정의 코드는 커밋 `86b4fb8`이다.
-   - 3번(개선): 첫 개선은 #62로 병합됐다. 그 뒤 작업은 브랜치 `claude/optimistic-faraday-mmlhfk`에 있고 PR은 아직 열지 않았다. 마지막 커밋은 `0ddb4d9`이고 전체 검사는 `9235b7d`에서 통과했다(그 뒤에는 셸 스크립트와 스킬 문서만 바꿈). **재측정만 남았다.** 아래 "다음 세션이 할 일"을 따른다.
+   - 3번(개선): 첫 개선은 #62로 병합됐다. 그 뒤 작업은 브랜치 `claude/optimistic-faraday-mmlhfk`에 있고 PR은 아직 열지 않았다. 마지막 커밋은 `eafa479`이고 전체 검사는 `9235b7d`에서 통과했다(그 뒤에는 스크립트, 스킬 문서, 측정 요약만 바꿈). **재측정만 남았다.** 아래 "다음 세션이 할 일"을 따른다.
    - 사용자 결정: 최종 측정 전에 역량 질문으로 빈틈을 찾아 개선한다. 순서는 질문 모으기, 판정, 두 평가셋에 나눠 고정, 넓힐 것 정하기, 개발용만 보고 개선이다. 개발용과 테스트용에 `hidden`이 필요한 질문과 미뤄 둔 질문도 더한다. 재측정은 모두 마친 뒤 사용자가 직접 지시할 때만 하고 임의로 시작하지 않는다.
    - 온톨로지의 사용 목적은 `docs/plan.md`의 목표 절에, 질문을 넣는 기준은 `extend-ontology-ir` 스킬에 적었다. 판정(`docs/question_checks/business-goals/`)은 26개다: 적힘 15, IR 부족 11.
    - 사용자 결정: 추천할 카테고리 질문(B11)은 알고리즘이나 기준이 필요해 뺀다. 두 번째 구매는 다른 날짜에 산 것으로 답하고, 결과 안내에 같은 날 다시 산 것은 세지 않았다고 적는다(`src/text_to_sql/notes.py`에 구현할 것).
@@ -57,6 +57,7 @@
    - IR 방식, 개발용 53문항 세 번: `scripts/with_openrouter_key.sh uv run python scripts/evaluate.py --model google/gemma-4-31b-it --baseline eval/runs/dev-gemma-4-31b-it-86b4fb8.jsonl <새로 나온 파일>`. 기존 40문항과 새 13문항의 점수가 따로 나온다.
    - 오역 문항, IR 방식: 같은 명령에 `--set misread`를 붙이고 `--baseline`은 뺀다.
    - 견줄 값(기존 40문항, `f70bbed`): 평균 37.0, 첫 응답 33.0, 오역 10/10. 고정값은 기준선 6.3, 정의까지 준 SQL 33.3이다.
+   - 오류 없이 틀린 답(기존 40문항, 120번 가운데): IR 방식 `86b4fb8` 8, `f70bbed` 6, 정의까지 준 SQL 18, 기준선 100. 새 측정의 보고에도 방식마다 적는다(사용자 지시). 요약에 함께 나온다.
    - 테스트용은 재지 않는다.
 3. 측정 결과를 보고한 뒤 평가 r18과 PR 전 검토 2라운드를 병렬로 받는다. `record.mjs checks`, `review_diffs.py make`(기준은 `8b8d702`) 순서다. 지적을 반영했으면 스킬의 표로 다시 잴지 정하고 PR을 연다.
 
