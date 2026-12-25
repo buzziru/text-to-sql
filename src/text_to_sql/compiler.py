@@ -417,7 +417,8 @@ class _Table:
         ])
         if isinstance(calc, Step):
             shifted = (exp.Lead if calc.to == "next" else exp.Lag)(this=value)
-            neighbor = exp.Window(this=shifted, partition_by=others, order=order)
+            no_place = _output(calc.along, _KEYS).is_(exp.null())
+            neighbor = exp.Window(this=shifted, partition_by=[*others, no_place], order=order)
             return ratio(neighbor, value.copy()) if calc.to == "next" else ratio(value.copy(), neighbor)
         kind, start = "ROWS", exp.var("UNBOUNDED")
         if isinstance(calc, MovingAverage):

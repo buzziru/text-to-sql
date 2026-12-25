@@ -86,6 +86,18 @@ ENTITY_CASES = [
         "PARTITION BY s", "",
     ),
     Case(
+        "step_leaves_out_rows_without_a_place",
+        {"metrics": [{"id": "order_count", "calc": [{"type": "step", "along": "first_purchase_review_score",
+                                                     "to": "next"}]}],
+         "dimensions": [{"id": "first_purchase_review_score"}]},
+        """, n AS (SELECT s, COUNT(*) AS c FROM (
+            SELECT first_purchase_review_score AS s FROM gold.fact_orders JOIN gold.dim_customers
+            USING (customer_unique_id) WHERE order_status = 'delivered') GROUP BY 1)
+        SELECT a.s, (SELECT b.c FROM n AS b WHERE b.s > a.s {} ORDER BY b.s NULLS LAST LIMIT 1) / a.c
+        FROM n AS a""",
+        "", "OR (b.s IS NULL AND a.s IS NOT NULL)",
+    ),
+    Case(
         "rank_is_given_within_the_group_and_ties_share_it",
         {"metrics": [{"id": "order_count", "calc": [{"type": "rank", "within": ["purchase_date"]}]}],
          "dimensions": [{"id": "purchase_date", "grain": "quarter"}, {"id": "customer_state"}]},
@@ -101,7 +113,7 @@ ENTITY_CASES = [
         r AS (SELECT n.*, ROW_NUMBER() OVER (PARTITION BY q ORDER BY {} DESC, seller_id) AS k FROM n
         JOIN (SELECT seller_id, SUM(price) AS total FROM i GROUP BY 1) USING (seller_id))
         SELECT q, SUM(v) FROM r WHERE k <= 3 GROUP BY 1""",
-        "v", "v / total",
+        "v", "total",
     ),
     Case(
         "grade_adds_up_the_share_with_its_own_value",

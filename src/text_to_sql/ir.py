@@ -487,7 +487,8 @@ class EntityDimension(Counted):
     같으면 식별자 순서로 나눈다. 셋은 함께 쓰지 않고, 셋 다 없으면 값
     그대로 나눈다.
     `cumulative_share`는 값이 큰 개체부터 더한 비중(%)으로 등급을 나누고 A, B, C로 적는다. ABC 분석은 [80, 95]이고, 자기
-    값까지 더한 비중이 80% 이하면 A, 95% 이하면 B, 나머지는 C다. 다른 셋과 함께 쓰지 않는다.
+    값까지 더한 비중이 80% 이하면 A, 95% 이하면 B, 나머지는 C다. 조건의 값에도 "A"처럼 적는다. 다른 셋과 함께 쓰지
+    않고, 비율이나 `minus`, `divide`를 붙인 값에는 쓰지 않는다.
     개체를 고르기만 할 때는 `MetricFilter`를 쓴다. `filters`에는 `MetricFilter`를 쓰지 않는다. 지표로 고른 개체
     안에서 다시 순위를 매기는 두 단계의 집계는 아직 다루지 않는다.
 
@@ -526,6 +527,11 @@ class EntityDimension(Counted):
         _check_one_step(self.filters, self.minus, self.divide)
         _check_conflict(self.filters)
         return self
+
+    @property
+    def grades(self) -> list[str]:
+        """`cumulative_share`로 나눈 등급의 이름. 값이 큰 쪽부터 놓는다."""
+        return [chr(ord("A") + i) for i in range(len(self.cumulative_share) + 1)] if self.cumulative_share else []
 
     @property
     def is_ranked(self) -> bool:
@@ -589,8 +595,9 @@ class Each(_Model):
 class Top(_Model):
     """결과 행마다 지표 값이 큰 `per` 개체 `n`개의 값만 더한다. 값이 같으면 식별자 순서로 고른다.
 
-    카테고리마다 상위 판매자 3곳이 차지하는 비중은 per seller, n 3을 적은 product_amount를 `top` 없는
-    product_amount로 `divide`한다. 개체를 결과 행에 하나씩 놓으려면 `Limit.per`를 쓴다.
+    판매자 주마다 매출 상위 5개 상품의 매출 합은 product_amount에 per product, n 5를 적는다. 전체에서 차지하는 비중은
+    `top` 없는 같은 지표로 `divide`한다. 여러 개체에 겹쳐 세는 개수(고객 수, 주문 수)와 비율에는 쓰지 않는다.
+    개체를 결과 행에 하나씩 놓으려면 `Limit.per`를 쓴다.
     """
 
     per: str
@@ -675,8 +682,8 @@ class Step(_Model):
 class Rank(_Model):
     """값이 큰 행부터 1로 매긴 순위. 값이 같으면 순위도 같고, 값이 없으면 비운다.
 
-    `within`에 적은 차원마다 따로 매긴다. 비어 있으면 결과 전체다. `having`과 `limit`으로 빠지는 행도 넣어 매긴다. 2분기
-    상위 10개 카테고리의 1분기 순위는 1분기로 거른 지표에 `rank`를 적고 2분기로 거른 지표로 정렬해 10개를 고른다.
+    `within`에 적은 차원마다 따로 매긴다. 비어 있으면 결과 전체다. `having`과 `limit`으로 빠지는 행도 넣어 매긴다.
+    고객 주별 매출 옆에 순위를 놓으려면 product_amount를 하나 더 적고 `rank`를 붙인다.
     """
 
     type: Literal["rank"]
@@ -799,7 +806,8 @@ class EntityMetric(Counted):
     """개체마다 집계한 값. 그 값을 다시 집계하려고 `ValueAggregate.of`에 적는다. 개체는 `ValueAggregate.per`다.
 
     `filters`, `minus`, `divide`는 `MetricFilter`와 같고, 바깥 IR의 `filters`는 여기에 걸리지 않는다. 개체에 든 차원값을
-    먼저 하나로 모아야 하면 `metric`에 그 집계를 적는다.
+    먼저 하나로 모아야 하면 `metric`에 그 집계를 적는다. 집계할 행이 없는 개체는 개수 지표도 0으로 세지 않고 뺀다.
+    `per`가 주문이나 상품 항목이면 `orders`를 바깥과 같게 적는다.
     """
 
     metric: str | ValueDivisor
@@ -829,8 +837,9 @@ def _entity_filters(entity: PerEntity) -> Iterator[Filter]:
 class Divide(Measure):
     """같은 결과 행에서 다른 지표로 나눈다. 나눌 값이 0이거나 한쪽 값이 비면 결과도 비운다.
 
-    차원값의 가짓수, 평균, 중앙값, 최솟값, 최댓값으로 나누려면 `metric`에 `ValueDivisor`를 적는다. 도시 한 곳당
-    고객 수는 지표가 customer_count이고 `metric`이 aggregate count_distinct, of customer_city, per order다.
+    차원값의 가짓수, 평균, 중앙값, 최솟값, 최댓값으로 나누려면 `metric`에 `ValueDivisor`를 적는다. 판매자 도시
+    한 곳당 판매 개수는 지표가 order_item_count이고 `metric`이 aggregate count_distinct, of seller_city, per
+    order_item이다.
 
     `filters`, `split_by`, `each`는 `Minus`처럼 나눌 지표에만 걸린다(그날 판매 수를 앞 기간의
     하루 평균으로 나눔). 두 지표의 `filters`와 `split_by`가
@@ -927,9 +936,10 @@ class MetricRef(Measure):
 class ValueAggregate(Measure, _ValueSummary):
     """개체마다 하나인 차원값을 집계한 결과의 지표 열.
 
-    승인부터 인계까지 걸린 일수의 평균은 per order, of는 approved_date부터 carrier_date까지의 `elapsed`다.
-    `count_distinct`는 서로 다른 값의 가짓수다. 주문한 고객이 사는 도시의 수는 of customer_city, per
-    order다. 늘 함께 나누는 차원(`group_with`)까지 한 값으로 보아, 이름이 같아도 주가 다른 도시는 따로 센다. 고객,
+    인계부터 도착까지 걸린 일수의 평균은 per order, of는 carrier_date부터 delivered_date까지의 `elapsed`다.
+    `count_distinct`는 서로 다른 값의 가짓수다. 상품을 보낸 판매자가 있는 도시의 수는 of seller_city, per
+    order_item이다. 늘 함께 나누는 차원(`group_with`)까지 한 값으로 보아, 이름이 같아도 주가 다른 도시는 따로 센다.
+    고객,
     상품처럼 개체를 세는 것은 온톨로지의 개수 지표를 쓴다. `of`에는 `bins`와 `grain` 없이, `count_distinct`면
     범주 차원을, 나머지는 수치 차원이나 `elapsed`를 적는다. `per`는 값을 한 번씩 셀 개체이고, 그 개체 하나에 값이 하나로
     정해져야 한다. 같은 값도 `per`에 따라 평균이 다르다. 고객의 마지막 구매 후 경과일은 per customer면 고객 평균이고 per
@@ -1108,7 +1118,7 @@ class IR(_Model):
     지표를 다시 집계한다. 지표의 `filters`와 `each`는 그대로 걸고, `split_by`는 나눌 차원이 없어 쓰지 않는다.
     이때 `share`는 1이다. `shown`은 `having`과 `limit`을 거쳐 결과에 남은 행의
     값을 더한다(상위 10곳의 합계). 여러 행에서 센 고객은 그만큼 더해지므로 합이 실제 고객 수보다 클 수
-    있다. 두 방식 모두 `running_total`, `moving_average`, `change`를 붙인 지표는 비운다. 비우지 않는
+    있다. 두 방식 모두 `running_total`, `moving_average`, `change`, `step`, `rank`를 붙인 지표는 비운다. 비우지 않는
     평균, 중앙값, 비율 지표, 차원값의 집계나 `each`, `divide`, 값이 `null`인 `split_by`가 있으면 `shown`을 쓰지 않는다.
     `hidden`인 지표는 합계 행에 나오지 않으므로 이 제한을 받지 않는다.
     """
@@ -1144,7 +1154,7 @@ class IR(_Model):
             if len(metric.calc) > 1 and tuple(map(type, metric.calc)) not in _CALC_CHAINS:
                 raise ValueError(
                     "calc는 하나만 쓰거나, share 뒤에 running_total, change, minus 가운데 하나를 잇거나, "
-                    "divide 뒤에 change나 minus를 잇거나, running_total 뒤에 minus를 잇는다"
+                    "divide 뒤에 change나 minus를 잇거나, running_total 뒤에 minus나 divide를 잇는다"
                 )
             self._check_split(metric, dimensions)
             self._check_ratio(metric)

@@ -29,6 +29,7 @@ from text_to_sql.ir import (
     ResultMetric,
     RunningTotal,
     SegmentFilter,
+    Step,
     TimeRangeFilter,
     ValueAggregate,
     compared_time,
@@ -295,8 +296,13 @@ def _condition_problems(
     if isinstance(ref, EntityDimension) or ref.id is None:
         is_flag = isinstance(ref, EntityDimension) and ref.top_percent is not None
         name = ref.name if isinstance(ref, EntityDimension) else "elapsed"
-        if is_flag and not op.is_matching:
+        grades = ref.grades if isinstance(ref, EntityDimension) else []
+        if (is_flag or grades) and not op.is_matching:
             yield f"{name}: 순서가 없는 값이라 {op}로 견주지 못한다"
+        if grades:
+            if wrong := [item for item in values if item not in grades]:
+                yield f"{name}: 조건에 쓸 수 없는 값이다: {wrong}. 있는 값은 {', '.join(grades)}이다"
+            return
         if wrong := [item for item in values if not (isinstance(item, bool) if is_flag else is_number(item))]:
             yield f"{name}: 조건에 쓸 수 없는 값이다: {wrong}. 값의 꼴: {'true나 false' if is_flag else '수'}"
         return
@@ -331,17 +337,28 @@ def ir_order_problems(ir: IR, ontology: Ontology) -> Iterator[str]:
             looks_beyond_delivered(item, ontology) for item in use.filters
         ):
             yield f"{use.name}: 배송 완료 주문만 세므로 다른 주문 상태를 보려면 orders를 all로 둔다"
+    for metric in ir.metrics:
+        if not isinstance(metric, ValueAggregate) or not isinstance(metric.of, EntityMetric):
+            continue
+        if metric.orders != metric.of.orders and in_one_order(row_concept(metric.per, ontology), ontology):
+            yield f"{metric.ref}: 주문마다 구한 값이라 of의 orders를 바깥 orders와 같게 적는다"
 
 
 def _top_problems(ir: IR, ontology: Ontology) -> Iterator[str]:
-    """상위 개체의 값을 더할 수 있는 지표인지 본다. 비율이나 겹쳐 셀 수 있는 개수는 개체별 값을 더하지 못한다."""
+    """상위 개체의 몫이나 누적 비중을 구할 때 개체별 값을 더할 수 있는 지표인지 본다."""
     for measure in (*ir.metrics, *ir.operands()):
         if measure.top is None:
             continue
         metric = measure.id if isinstance(measure, MetricRef) else getattr(measure, "metric", None)
         item = ontology.metrics[metric] if isinstance(metric, str) else None
-        if not isinstance(item, BaseMetric) or not item.aggregation.adds_up:
-            yield f"{metric}: 개체마다 구한 값을 더할 수 없어 top을 쓰지 못한다"
+        if not isinstance(item, BaseMetric) or not item.aggregation.counts_every_row:
+            yield f"{metric}: 개체마다 구한 값을 더하면 겹쳐 세거나 뜻이 없어 top을 쓰지 못한다"
+    for ref in ir.dimensions:
+        if isinstance(ref, EntityDimension) and ref.cumulative_share is not None:
+            item = ontology.metrics[ref.metric] if isinstance(ref.metric, str) else None
+            adds_up = isinstance(item, BaseMetric) and item.aggregation.adds_up
+            if not adds_up or ref.minus is not None or ref.divide is not None:
+                yield f"{ref.name}: 비중을 쌓을 수 있는 합이나 개수가 아니라 cumulative_share를 쓰지 못한다"
 
 
 def _join_problems(ir: IR, ontology: Ontology) -> Iterator[str]:
@@ -423,14 +440,14 @@ def ir_calc_problems(ir: IR, ontology: Ontology) -> Iterator[str]:
     dimensions = {dimension.ref: dimension for dimension in ir.dimensions}
     for metric in ir.metrics:
         for calc in metric.calc:
-            if isinstance(calc, RunningTotal):
+            if isinstance(calc, (RunningTotal, Step)):
                 along = dimensions[calc.along]
                 if (
                     isinstance(along, DimensionRef)
                     and along.id is not None
                     and not ontology.dimensions[along.id].is_ordered
                 ):
-                    yield f"{metric.ref}: {calc.along}은 순서가 있는 차원이 아니라 누적하지 못한다"
+                    yield f"{metric.ref}: {calc.along}은 순서가 있는 차원이 아니라 {calc.type}을 쓰지 못한다"
             if isinstance(calc, Change):
                 yield from _change_problems(metric, calc, ir, ontology)
         blank = metric.hidden or any(isinstance(calc, BLANK_IN_TOTALS) for calc in metric.calc)

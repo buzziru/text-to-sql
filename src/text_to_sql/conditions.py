@@ -70,6 +70,7 @@ def _column_conditions(ir: IR, ontology: Ontology) -> Iterator[str]:
         if isinstance(metric, ValueAggregate) and isinstance(metric.of, EntityMetric):
             value, inside = _per_entity(metric.of, ontology)
             entity = _entity(metric.per, ontology)
+            inside.append("집계할 행이 없으면 뺌")
             found.append(f"{metric.ref}: {entity}마다 구한 {value}의 {metric.summary}{_in_brackets(inside)}")
         yield from dict.fromkeys(found)
 

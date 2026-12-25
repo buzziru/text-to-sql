@@ -91,9 +91,9 @@ IR 스키마 초안(`src/text_to_sql/ir.py`)을 만들며 정리한 질문 목�
 | Q81 | 주문의 배송비가 상품값의 30%를 넘는 주문의 비율은? | 질문 점검 | 합성 질의 | X | 개체별 지표 조건, 개체별 값 나누기, 지표별 조건, 지표 나누기 |
 | Q82 | 팔린 상품 가격의 하위 25%와 상위 25%가 갈리는 값은? | 질문 점검 | 합성 질의 | X | 개체별 값의 집계 |
 | Q83 | n번째 구매를 한 고객 가운데 다음 구매로 넘어간 비율은? 네 번째 구매까지 | 질문 점검 | 합성 질의 | X | 이웃한 행의 비율, 결과 행의 차원 조건 |
-| Q84 | 2018년 2분기 상품 매출 상위 10개 카테고리는 1분기에 몇 위였나? | 질문 점검 | 합성 질의 | X | 순위 값, 지표별 조건 |
+| Q84 | 고객 주(state)별 상품 매출과 매출 순위는? | 질문 점검 | 합성 질의 | X | 순위 값 |
 | Q85 | 상품을 매출순으로 쌓아 80%, 95%에서 나눈 등급별 상품 수와 매출은? | 질문 점검 | 합성 질의 | X | 개체별 집계 차원, 누적 비중 등급 |
-| Q86 | 카테고리마다 상위 판매자 3곳이 차지하는 매출 비중은? | 질문 점검 | 합성 질의 | X | 상위 개체의 몫, 지표 나누기 |
+| Q86 | 판매자 주(state)마다 매출 상위 5개 상품의 매출 합은? | 질문 점검 | 합성 질의 | X | 상위 개체의 몫 |
 
 기존 형태로 적을 수 있는 질문도 온톨로지 항목이 더 필요할 수 있다. 필요한 항목은 4절 예시의 `needs`에 있다.
 
@@ -118,9 +118,9 @@ IR 스키마 초안(`src/text_to_sql/ir.py`)을 만들며 정리한 질문 목�
 | 지표 빼기 | Q60, Q61, Q66, Q70, Q71 | 결과 열이나 개체마다 두 지표의 차이를 구해야 한다 | `Minus`, `MetricFilter.minus` |
 | 결과 행의 차원 조건 | Q62, Q68, Q83 | 조건을 집계 앞에 걸면 비중의 분모도 줄어든다 | `DimensionHaving` |
 | 보이는 행의 합계 | Q63 | 전체를 다시 집계한 합계는 상위 N의 합계가 아니다 | `IR.totals`의 `shown` |
-| 지표별 조건 | Q65, Q72, Q76, Q78, Q81, Q84 | IR의 `filters`는 모든 지표에 걸려, 전체 건수 옆에 조건에 맞는 건수를 놓지 못한다 | `Measure.filters` |
+| 지표별 조건 | Q65, Q72, Q76, Q78, Q81 | IR의 `filters`는 모든 지표에 걸려, 전체 건수 옆에 조건에 맞는 건수를 놓지 못한다 | `Measure.filters` |
 | 지표별 차원 | Q66, Q70 | 고객의 주와 판매자의 주처럼 서로 다른 차원으로 나눈 값을 한 행에 놓지 못한다 | `Measure.split_by` |
-| 지표 나누기 | Q03, Q07, Q08, Q22, Q24, Q25, Q31, Q33, Q34, Q45, Q65, Q70, Q72, Q76, Q78, Q81, Q86 | 온톨로지에 없는 비율을 질문이 정한다 | `Divide` |
+| 지표 나누기 | Q03, Q07, Q08, Q22, Q24, Q25, Q31, Q33, Q34, Q45, Q65, Q70, Q72, Q76, Q78, Q81 | 온톨로지에 없는 비율을 질문이 정한다 | `Divide` |
 | 기간별 재집계 | Q67 | 기간마다 집계한 값을 다시 평균해야 한다 | `Each` |
 | 개체별 집계 차원 | Q56, Q59, Q68, Q69, Q71, Q73, Q74, Q85 | 개체마다 집계한 값의 크기나 순위로 결과를 나눈다 | `EntityDimension` |
 | 개체 조합 | Q78 | 개체 하나로는 한 주문 안의 같은 상품이나 한 판매자에게 다시 온 고객을 가리키지 못한다 | `MetricFilter.per`, `EntityDimension.per` |
@@ -1170,10 +1170,10 @@ Q29는 관측 기간과 관계없이 재구매한 고객 수를 세므로 Q29의
 {"id": "Q83", "needs": [], "ir": {"metrics": [{"id": "customer_count", "name": "next_rate", "calc": [{"type": "step", "along": "purchase_number", "to": "next"}]}], "dimensions": ["purchase_number"], "having": [{"dimension": "purchase_number", "op": "<=", "value": 4}], "order_by": [{"by": "purchase_number"}]}}
 ```
 
-### Q84 2018년 2분기 상품 매출 상위 10개 카테고리는 1분기에 몇 위였나?
+### Q84 고객 주(state)별 상품 매출과 매출 순위는?
 
 ```json
-{"id": "Q84", "needs": [], "ir": {"metrics": [{"id": "product_amount", "name": "q2_amount", "filters": [{"kind": "time_range", "dimension": "purchase_date", "start": "2018-04-01", "end": "2018-07-01"}], "hidden": true}, {"id": "product_amount", "name": "q1_rank", "filters": [{"kind": "time_range", "dimension": "purchase_date", "start": "2018-01-01", "end": "2018-04-01"}], "calc": [{"type": "rank"}]}], "dimensions": ["product_category"], "order_by": [{"by": "q2_amount", "direction": "desc"}], "limit": {"n": 10}}}
+{"id": "Q84", "needs": [], "ir": {"metrics": [{"id": "product_amount"}, {"id": "product_amount", "name": "amount_rank", "calc": [{"type": "rank"}]}], "dimensions": ["customer_state"]}}
 ```
 
 ### Q85 상품을 매출순으로 쌓아 80%, 95%에서 나눈 등급별 상품 수와 매출은?
@@ -1182,8 +1182,8 @@ Q29는 관측 기간과 관계없이 재구매한 고객 수를 세므로 Q29의
 {"id": "Q85", "needs": [], "ir": {"metrics": [{"id": "sold_product_count"}, {"id": "product_amount"}], "dimensions": [{"name": "grade", "metric": "product_amount", "per": "product", "cumulative_share": [80, 95]}], "order_by": [{"by": "grade"}]}}
 ```
 
-### Q86 카테고리마다 상위 판매자 3곳이 차지하는 매출 비중은?
+### Q86 판매자 주(state)마다 매출 상위 5개 상품의 매출 합은?
 
 ```json
-{"id": "Q86", "needs": [], "ir": {"metrics": [{"id": "product_amount", "name": "top3_share", "top": {"per": "seller", "n": 3}, "calc": [{"type": "divide", "metric": "product_amount"}]}], "dimensions": ["product_category"]}}
+{"id": "Q86", "needs": [], "ir": {"metrics": [{"id": "product_amount", "name": "top5_amount", "top": {"per": "product", "n": 5}}], "dimensions": ["seller_state"]}}
 ```

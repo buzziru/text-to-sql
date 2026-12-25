@@ -515,7 +515,7 @@ def ordered_names(ref: Dimension) -> Sequence[str]:
     if ref.bins:
         return bin_labels(ref.bins)
     if isinstance(ref, EntityDimension) and ref.cumulative_share:
-        return [chr(ord("A") + i) for i in range(len(ref.cumulative_share) + 1)]
+        return ref.grades
     return ref.grain.number_names if isinstance(ref, DimensionRef) and ref.grain is not None else ()
 
 
