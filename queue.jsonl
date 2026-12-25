@@ -707,3 +707,5 @@
 {"kind":"observation","date":"2026-12-25","at":"2026-12-25T07:00:51.743Z","id":"chore/cloud-env:r2:F3","task":"chore/cloud-env","source":"findings","type":"quality","target":".claude/rubrics/code.md#R2","summary":"records.main을 stop으로만 불러, start와 create에서 안내를 표준 출력에 쓰고 비밀 값과 충돌은 0, 원격 오류는 1로 끝나는 분기(records.py 218~220줄)를 실행하는 사례가 없다.","ref":"_workspace/findings/chore/cloud-env/r2.json"}
 {"kind":"pr","date":"2026-12-25","at":"2026-12-25T07:00:51.974Z","task":"chore/cloud-env","start":"2026-12-25T06:24:22.000Z","harness":true}
 {"kind":"eval-start","date":"2026-12-25","at":"2026-12-25T07:26:11.549Z","task":"claude/optimistic-faraday-mmlhfk","agent":"sql-writer","commit":"c497c666a11891768b4afa8d5b8c468d82909018"}
+{"kind":"eval-start","date":"2026-12-25","at":"2026-12-25T07:36:31.064Z","task":"claude/optimistic-faraday-mmlhfk","agent":"code-evaluator","commit":"3d4814aaa6b77e20ec9b20963d59b7c981587cda"}
+{"kind":"eval-start","date":"2026-12-25","at":"2026-12-25T07:36:40.740Z","task":"claude/optimistic-faraday-mmlhfk","agent":"pr-reviewer","commit":"3d4814aaa6b77e20ec9b20963d59b7c981587cda"}
