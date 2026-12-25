@@ -20,6 +20,7 @@ FILES = {
     "tests/test_shell_guard.py": "import guard\n",
     "tests/eval_set.py": "",
     "tests/ir_checks.py": "",
+    "src/text_to_sql/__init__.py": "",
     "src/text_to_sql/config.py": "",
     "ontology/metrics/a.yaml": "id: a",
     "eval/dev.jsonl": "{}",
@@ -70,6 +71,7 @@ class Change(NamedTuple):
     Change("docs/ir_questions.md", {"test_answers"}),
     Change("docs/plan.md", set()),
     Change("src/text_to_sql/config.py", DATABASE_TESTS),
+    Change("src/text_to_sql/__init__.py", {"test_sql", *DATABASE_TESTS}),
     Change("src/text_to_sql/build.py", {"test_sql"}),
     Change("src/text_to_sql/database.py", {"test_sql"}),
     Change("src/text_to_sql/ir.py", set()),
@@ -82,10 +84,10 @@ class Change(NamedTuple):
     Change("tests/conftest.py", SKIPPABLE),
 ])
 def test_only_tests_that_use_the_changed_file_run_again(project: Path, change: Change) -> None:
-    before = unchanged.fingerprints(project)
+    before = unchanged.fingerprints(project, unchanged.all_inputs(project))
     assert before.keys() == SKIPPABLE
     write(project / change.path, FILES[change.path] + "\n# changed\n")
-    after = unchanged.fingerprints(project)
+    after = unchanged.fingerprints(project, unchanged.all_inputs(project))
     assert {test for test in before if before[test] != after[test]} == change.run_again
 
 
@@ -116,7 +118,9 @@ def test_skipped_tests_and_collected_files_leave_the_failure_record() -> None:
         "tests/test_sql.py::test_a": True,
         "tests/test_sql.py::test_b": True,
         "tests/test_hook.py": True,
+        "gw1": True,
     }
     ran, skipped = {"tests/test_sql.py::test_a"}, {"tests/test_sql.py::test_b"}
     kept = {"tests/test_sql.py::test_a": True, "tests/test_hook.py": True}
     assert unchanged.still_failed(failed, ran, skipped) == kept
+    assert unchanged.still_failed({"gw1": True}, set(), set()) == {"gw1": True}
