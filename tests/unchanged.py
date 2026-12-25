@@ -1,10 +1,12 @@
 import ast
 import hashlib
+import subprocess
 from collections.abc import Collection, Container
 from pathlib import Path
 
 MODULE_ROOTS = ("src", ".claude/hooks", ".claude/harness", "scripts", "tests")
-COMMON = ("tests/conftest.py", "tests/unchanged.py", "uv.lock")
+CONFTEST = "tests/conftest.py"
+COMMON = (CONFTEST, "tests/startup/*.py", "uv.lock")
 SQL = "sql/**/*.sql"
 READ_BY = {
     "src/text_to_sql/ontology.py": ("ontology/**/*.yaml",),
@@ -25,7 +27,11 @@ def direct_imports(root: Path, path: Path) -> set[Path]:
             names |= {alias.name for alias in node.names}
         elif isinstance(node, ast.ImportFrom) and node.module:
             names |= {node.module, *(f"{node.module}.{alias.name}" for alias in node.names)}
-    files = {(root / base / name.replace(".", "/")).with_suffix(".py") for name in names for base in MODULE_ROOTS}
+    paths = {Path(name.replace(".", "/")) for name in names}
+    paths = {path.with_suffix(".py") for path in paths} | {
+        package / "__init__.py" for path in paths for package in (path, *path.parents)
+    }
+    files = {root / base / path for path in paths for base in MODULE_ROOTS}
     return {file for file in files if file.is_file()}
 
 
@@ -50,18 +56,40 @@ def inputs(root: Path, test: Path, known: dict[Path, set[Path]]) -> set[Path] | 
         patterns = [*COMMON]
     else:
         return None
-    files = {test, *modules}
+    files = {test, *modules, *imported(root, root / CONFTEST, known)}
     patterns += [pattern for reader, read in READ_BY.items() if root / reader in files for pattern in read]
     return files | {path for pattern in patterns for path in root.glob(pattern)}
 
 
-def fingerprints(root: Path) -> dict[str, str]:
-    found: dict[str, str] = {}
+def all_inputs(root: Path) -> dict[str, set[Path]]:
+    """건너뛸 수 있는 테스트 파일마다, 바뀌면 다시 돌릴 파일."""
     known: dict[Path, set[Path]] = {}
+    found = {test.stem: inputs(root, test, known) for test in root.glob("tests/test_*.py")}
+    return {name: paths for name, paths in found.items() if paths is not None}
+
+
+def repository_files(root: Path) -> set[str]:
+    """git이 추적하거나 새로 더할 파일. git 저장소가 아니면 비어 있다."""
+    command = ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"]
+    listed = subprocess.run(command, cwd=root, capture_output=True, check=False)
+    return set(listed.stdout.decode("utf-8").split("\0")) - {""}
+
+
+def unlisted(test: str, opened: dict[str, str], known: Container[str], repository: Container[str]) -> list[str]:
+    """`test`가 열었지만 바뀌어도 다시 돌지 않는 파일을 `READ_BY`에 더할 줄로 낸다.
+
+    연 코드가 `test`의 import로 닿지 않으면 `READ_BY`의 키로 쓸 수 없어 `test`를 키로 낸다.
+    """
+    return [
+        f'"{opener if opener in known else test}": ("{file}",),'
+        for file, opener in sorted(opened.items()) if file in repository and file not in known
+    ]
+
+
+def fingerprints(root: Path, tests: dict[str, set[Path]]) -> dict[str, str]:
+    found: dict[str, str] = {}
     contents: dict[Path, bytes] = {}
-    for test in root.glob("tests/test_*.py"):
-        if (paths := inputs(root, test, known)) is None:
-            continue
+    for test, paths in tests.items():
         digest = hashlib.sha256()
         for path in sorted(paths):
             if path not in contents:
@@ -71,7 +99,7 @@ def fingerprints(root: Path) -> dict[str, str]:
         if paths & {root / module for module in DATABASE_MODULES} and database.is_file():
             stat = database.stat()
             digest.update(f"{stat.st_size} {stat.st_mtime_ns}".encode())
-        found[test.stem] = digest.hexdigest()
+        found[test] = digest.hexdigest()
     return found
 
 
@@ -98,7 +126,11 @@ def updated(passed_with: dict[str, str], outcomes: dict[str, bool], current: dic
 def still_failed(failed: dict[str, bool], ran: Collection[str], skipped: Collection[str]) -> dict[str, bool]:
     """실패 기록에서 이번에 건너뛴 테스트와, 이번에 테스트가 돈 파일의 모으기 실패를 뺀다.
 
-    모으다 실패한 파일은 파일 이름으로 기록에 오르고, 여러 프로세스로 돌리면 다시 모아도 지워지지 않는다.
+    모으다 실패한 파일은 파일 이름으로 기록에 오르고, 여러 프로세스로 돌리면 다시 모아도 지워지지 않는다. 프로세스마다
+    모은 것이 다르면 `gw1` 같은 프로세스 이름이 오르고, 이것도 테스트가 돌았으면 뺀다.
     """
     collected = {nodeid.split("::")[0] for nodeid in (*ran, *skipped)}
-    return {nodeid: value for nodeid, value in failed.items() if nodeid not in skipped and nodeid not in collected}
+    return {
+        nodeid: value for nodeid, value in failed.items()
+        if nodeid not in skipped and nodeid not in collected and not (collected and ".py" not in nodeid)
+    }

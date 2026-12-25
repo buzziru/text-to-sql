@@ -1,6 +1,8 @@
-from collections.abc import Iterable, Mapping
+from collections.abc import Generator, Iterable, Mapping
+from pathlib import Path
 from typing import Any, TypeAliasType, get_args, get_origin, get_type_hints
 
+import opened
 import pytest
 import unchanged
 
@@ -9,12 +11,47 @@ pytest_plugins = ["pytester"]
 PASSED_WITH = "text_to_sql/passed_with"
 LAST_FAILED = "cache/lastfailed"
 fingerprints = pytest.StashKey[dict[str, str]]()
+inputs = pytest.StashKey[dict[str, set[Path]]]()
+repository = pytest.StashKey[set[str]]()
+opened_on_import: dict[str, dict[str, str]] = {}
 outcomes: dict[str, bool] = {}
 skipped: set[str] = set()
 
 
 def pytest_sessionstart(session: pytest.Session) -> None:
-    session.config.stash[fingerprints] = unchanged.fingerprints(session.config.rootpath)
+    root, stash = session.config.rootpath, session.config.stash
+    stash[inputs] = unchanged.all_inputs(root)
+    stash[fingerprints] = unchanged.fingerprints(root, stash[inputs])
+    stash[repository] = unchanged.repository_files(root)
+
+
+@pytest.hookimpl(wrapper=True)
+def pytest_make_collect_report(
+    collector: pytest.Collector,
+) -> Generator[None, pytest.CollectReport, pytest.CollectReport]:
+    opened.take()
+    report = yield
+    if isinstance(collector, pytest.Module):
+        opened_on_import[collector.path.stem] = opened.take()
+    return report
+
+
+@pytest.hookimpl(tryfirst=True)
+def pytest_runtest_setup() -> None:
+    opened.follow_children()
+
+
+@pytest.hookimpl(wrapper=True)
+def pytest_runtest_teardown(item: pytest.Item) -> Generator[None]:
+    yield
+    found = opened_on_import.pop(item.path.stem, {}) | opened.take()
+    if (paths := item.config.stash[inputs].get(item.path.stem)) is not None:
+        root = item.config.rootpath
+        known = {path.relative_to(root).as_posix() for path in paths}
+        test = item.path.relative_to(root).as_posix()
+        if lines := unchanged.unlisted(test, found, known, item.config.stash[repository]):
+            reason = "바뀌어도 다시 돌지 않는 파일을 열었다. tests/unchanged.py의 READ_BY에 더한다:"
+            pytest.fail("\n".join([reason, *lines]), pytrace=False)
 
 
 def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
