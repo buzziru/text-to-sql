@@ -5,6 +5,7 @@ import pytest
 import unchanged
 
 FILES = {
+    "pyproject.toml": "",
     "tests/conftest.py": "import opened\n",
     "tests/opened.py": "",
     "tests/startup/sitecustomize.py": "",
@@ -65,6 +66,11 @@ class Change(NamedTuple):
     run_again: set[str]
 
 
+def fingerprints(project: Path) -> dict[str, str]:
+    repository = {path.relative_to(project).as_posix() for path in project.rglob("*") if path.is_file()}
+    return unchanged.fingerprints(project, unchanged.all_inputs(project), repository)
+
+
 @pytest.mark.parametrize("change", [
     Change("sql/gold/a.sql", {"test_sql", *DATABASE_TESTS}),
     Change("data/database.duckdb", {"test_sql", *DATABASE_TESTS}),
@@ -72,6 +78,8 @@ class Change(NamedTuple):
     Change("eval/dev.jsonl", {"test_answers"}),
     Change("docs/ir_questions.md", {"test_answers"}),
     Change("docs/plan.md", set()),
+    Change("docs/new.md", {"test_answers"}),
+    Change("src/text_to_sql/new.py", set()),
     Change("src/text_to_sql/config.py", DATABASE_TESTS),
     Change("src/text_to_sql/__init__.py", {"test_sql", *DATABASE_TESTS}),
     Change("src/text_to_sql/build.py", {"test_sql"}),
@@ -83,15 +91,16 @@ class Change(NamedTuple):
     Change(".claude/rules/a.md", set()),
     Change("tests/test_hook.py", {"test_hook"}),
     Change("tests/helper.py", {"test_hook", "test_db"}),
+    Change("pyproject.toml", SKIPPABLE),
     Change("tests/conftest.py", SKIPPABLE),
     Change("tests/opened.py", SKIPPABLE),
     Change("tests/startup/sitecustomize.py", SKIPPABLE),
 ])
 def test_only_tests_that_use_the_changed_file_run_again(project: Path, change: Change) -> None:
-    before = unchanged.fingerprints(project, unchanged.all_inputs(project))
+    before = fingerprints(project)
     assert before.keys() == SKIPPABLE
-    write(project / change.path, FILES[change.path] + "\n# changed\n")
-    after = unchanged.fingerprints(project, unchanged.all_inputs(project))
+    write(project / change.path, FILES.get(change.path, "") + "\n# changed\n")
+    after = fingerprints(project)
     assert {test for test in before if before[test] != after[test]} == change.run_again
 
 
@@ -123,15 +132,13 @@ def test_only_passed_tests_are_skipped_until_their_files_change() -> None:
     assert skipped(current, frozenset({"tests/test_hook.py"})) == {passed}
 
 
-def test_skipped_tests_and_collected_files_leave_the_failure_record() -> None:
+def test_collected_files_leave_the_failure_record() -> None:
     failed = {
         "tests/test_sql.py": True,
         "tests/test_sql.py::test_a": True,
-        "tests/test_sql.py::test_b": True,
         "tests/test_hook.py": True,
         "gw1": True,
     }
-    ran, skipped = {"tests/test_sql.py::test_a"}, {"tests/test_sql.py::test_b"}
     kept = {"tests/test_sql.py::test_a": True, "tests/test_hook.py": True}
-    assert unchanged.still_failed(failed, ran, skipped) == kept
-    assert unchanged.still_failed({"gw1": True}, set(), set()) == {"gw1": True}
+    assert unchanged.still_failed(failed, {"tests/test_sql.py::test_b"}) == kept
+    assert unchanged.still_failed({"gw1": True}, set()) == {"gw1": True}

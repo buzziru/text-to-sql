@@ -14,6 +14,7 @@ fingerprints = pytest.StashKey[dict[str, str]]()
 inputs = pytest.StashKey[dict[str, set[Path]]]()
 repository = pytest.StashKey[set[str]]()
 opened_on_import: dict[str, dict[str, str]] = {}
+opened_on_any_import: dict[str, str] = {}
 outcomes: dict[str, bool] = {}
 skipped: set[str] = set()
 
@@ -21,8 +22,8 @@ skipped: set[str] = set()
 def pytest_sessionstart(session: pytest.Session) -> None:
     root, stash = session.config.rootpath, session.config.stash
     stash[inputs] = unchanged.all_inputs(root)
-    stash[fingerprints] = unchanged.fingerprints(root, stash[inputs])
     stash[repository] = unchanged.repository_files(root)
+    stash[fingerprints] = unchanged.fingerprints(root, stash[inputs], stash[repository])
 
 
 @pytest.hookimpl(wrapper=True)
@@ -33,6 +34,7 @@ def pytest_make_collect_report(
     report = yield
     if isinstance(collector, pytest.Module):
         opened_on_import[collector.path.stem] = opened.take()
+        opened_on_any_import.update(opened_on_import[collector.path.stem])
     return report
 
 
@@ -49,6 +51,7 @@ def pytest_runtest_teardown(item: pytest.Item) -> Generator[None]:
         root = item.config.rootpath
         known = {path.relative_to(root).as_posix() for path in paths}
         test = item.path.relative_to(root).as_posix()
+        found |= {file: opener for file, opener in opened_on_any_import.items() if opener in known}
         if lines := unchanged.unlisted(test, found, known, item.config.stash[repository]):
             reason = "바뀌어도 다시 돌지 않는 파일을 열었다. tests/unchanged.py의 READ_BY에 더한다:"
             pytest.fail("\n".join([reason, *lines]), pytrace=False)
@@ -78,7 +81,7 @@ def pytest_sessionfinish(session: pytest.Session) -> None:
         return
     cache.set(PASSED_WITH, unchanged.updated(cache.get(PASSED_WITH, {}), outcomes, config.stash[fingerprints]))
     failed = cache.get(LAST_FAILED, {})
-    if (still_failed := unchanged.still_failed(failed, outcomes, skipped)) != failed:
+    if (still_failed := unchanged.still_failed(failed, {*outcomes, *skipped})) != failed:
         cache.set(LAST_FAILED, still_failed)
 
 

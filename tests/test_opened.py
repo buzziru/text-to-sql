@@ -1,9 +1,6 @@
 import subprocess
 import sys
-from pathlib import Path
-from typing import NamedTuple
 
-import conftest
 import opened
 import pytest
 
@@ -22,28 +19,31 @@ def test_files_opened_here_and_in_started_processes_are_found() -> None:
     assert opened.take() == {}
 
 
-class Opening(NamedTuple):
-    file: str
-    listed: bool
+TESTS = {
+    "tests/test_a.py": "import shared\ndef test_x(): pass",
+    "tests/test_listed.py": "import opened_guard\ndef test_x(): open('tests/conftest.py').close()",
+    "tests/test_shares.py": "import opened_guard\nimport shared\ndef test_x(): pass",
+    "tests/test_unlisted.py": "import opened_guard\ndef test_x(): open('.claude/githooks/pre-commit').close()",
+}
+LINES = ['"tests/shared.py": ("docs/a.md",),', '"tests/test_unlisted.py": (".claude/githooks/pre-commit",),']
 
 
-@pytest.mark.parametrize("case", [Opening("tests/conftest.py", True), Opening(".claude/githooks/pre-commit", False)])
-def test_opening_a_file_that_is_not_listed_fails(pytester: pytest.Pytester, case: Opening) -> None:
-    files = {
+def test_opening_a_file_that_is_not_listed_fails(pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch) -> None:
+    files = TESTS | {
         "pytest.ini": "[pytest]\npythonpath = .claude/hooks",
         ".claude/hooks/opened_guard.py": "",
         ".claude/githooks/pre-commit": "",
-        "tests/conftest.py": Path(conftest.__file__).read_text(encoding="utf-8"),
-        "tests/test_opens_a_file.py": (
-            f"import opened_guard\ndef test_x(): open({str(opened.ROOT / case.file)!r}).close()"
-        ),
+        "docs/a.md": "",
+        "tests/shared.py": "open('docs/a.md').close()",
     }
+    for name in ("conftest.py", "opened.py", "unchanged.py"):
+        files[f"tests/{name}"] = (opened.ROOT / "tests" / name).read_text(encoding="utf-8")
     for path, text in files.items():
         target = pytester.path / path
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(text, encoding="utf-8")
     subprocess.run(["git", "init"], cwd=pytester.path, check=True, capture_output=True)
-    result = pytester.runpytest()
-    result.assert_outcomes(passed=1, errors=0 if case.listed else 1)
-    if not case.listed:
-        result.stdout.fnmatch_lines([f'*"*": ("{case.file}",),*'])
+    monkeypatch.delenv("PYTHONPATH")
+    result = pytester.runpytest_subprocess()
+    result.assert_outcomes(passed=4, errors=2)
+    assert [line for line in result.outlines if line in LINES] == LINES

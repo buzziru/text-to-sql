@@ -6,7 +6,7 @@ from pathlib import Path
 
 MODULE_ROOTS = ("src", ".claude/hooks", ".claude/harness", "scripts", "tests")
 CONFTEST = "tests/conftest.py"
-COMMON = (CONFTEST, "tests/startup/*.py", "uv.lock")
+COMMON = (CONFTEST, "tests/startup/*.py", "pyproject.toml", "uv.lock")
 SQL = "sql/**/*.sql"
 READ_BY = {
     "src/text_to_sql/ontology.py": ("ontology/**/*.yaml",),
@@ -86,8 +86,18 @@ def unlisted(test: str, opened: dict[str, str], known: Container[str], repositor
     ]
 
 
-def fingerprints(root: Path, tests: dict[str, set[Path]]) -> dict[str, str]:
+def fingerprints(root: Path, tests: dict[str, set[Path]], repository: Collection[str]) -> dict[str, str]:
+    """테스트 파일마다, 입력의 내용과 파이썬이 아닌 입력이 든 폴더의 이름 목록으로 만든 값.
+
+    이름 목록이 있어야 폴더를 훑어 읽는 테스트가 새로 생긴 파일을 보고 다시 돈다.
+    """
     found: dict[str, str] = {}
+    names: dict[Path, set[str]] = {}
+    for file in repository:
+        path = root / file
+        while path != root:
+            names.setdefault(path.parent, set()).add(path.name)
+            path = path.parent
     contents: dict[Path, bytes] = {}
     for test, paths in tests.items():
         digest = hashlib.sha256()
@@ -95,6 +105,8 @@ def fingerprints(root: Path, tests: dict[str, set[Path]]) -> dict[str, str]:
             if path not in contents:
                 contents[path] = hashlib.sha256(path.read_bytes()).digest()
             digest.update(path.relative_to(root).as_posix().encode() + b"\0" + contents[path])
+        for folder in sorted({path.parent for path in paths if path.suffix != ".py"}):
+            digest.update("\0".join(sorted(names.get(folder, ()))).encode())
         database = root / DATABASE
         if paths & {root / module for module in DATABASE_MODULES} and database.is_file():
             stat = database.stat()
@@ -123,14 +135,14 @@ def updated(passed_with: dict[str, str], outcomes: dict[str, bool], current: dic
     return {nodeid: known for nodeid, known in passed_with.items() if nodeid not in outcomes} | passed
 
 
-def still_failed(failed: dict[str, bool], ran: Collection[str], skipped: Collection[str]) -> dict[str, bool]:
-    """실패 기록에서 이번에 건너뛴 테스트와, 이번에 테스트가 돈 파일의 모으기 실패를 뺀다.
+def still_failed(failed: dict[str, bool], seen: Collection[str]) -> dict[str, bool]:
+    """실패 기록에서, 이번에 돌거나 건너뛴 테스트(`seen`)가 든 파일의 모으기 실패를 뺀다.
 
     모으다 실패한 파일은 파일 이름으로 기록에 오르고, 여러 프로세스로 돌리면 다시 모아도 지워지지 않는다. 프로세스마다
     모은 것이 다르면 `gw1` 같은 프로세스 이름이 오르고, 이것도 테스트가 돌았으면 뺀다.
     """
-    collected = {nodeid.split("::")[0] for nodeid in (*ran, *skipped)}
+    collected = {nodeid.split("::")[0] for nodeid in seen}
     return {
         nodeid: value for nodeid, value in failed.items()
-        if nodeid not in skipped and nodeid not in collected and not (collected and ".py" not in nodeid)
+        if nodeid not in collected and not (collected and ".py" not in nodeid)
     }
