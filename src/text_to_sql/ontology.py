@@ -780,6 +780,15 @@ def _missing_in_terms(ontology: Ontology) -> Iterator[str]:
         for item in [*ontology.metrics.values(), *ontology.dimensions.values()]
         for alias in item.aliases
     ]
+    dimension_of = {
+        (item.source.concept, item.source.attribute): id_
+        for id_, item in ontology.dimensions.items() if isinstance(item.source, AttributeRef)
+    }
+    for concept in ontology.concepts.values():
+        for attribute in concept.attributes:
+            aliases.extend(attribute.aliases)
+            if attribute.aliases and (dimension := dimension_of.get((concept.id, attribute.id))):
+                yield f"{concept.id}.{attribute.id}의 별칭은 차원 {dimension}에 적는다"
     for name, count in Counter([*aliases, *ontology.ambiguous_terms, *ontology.defined_terms]).items():
         if count > 1:
             yield f"별칭 {name}이 {count}곳에 있다"

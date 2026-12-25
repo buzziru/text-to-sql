@@ -5,6 +5,7 @@ name: Payment Installments
 aliases:
   - 할부 횟수
   - 할부 개월 수
+  - 결제 할부 횟수
 
 source:
   concept: payment

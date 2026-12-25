@@ -20,8 +20,6 @@ identity:
 attributes:
   - id: order_id
     name: Order ID
-    aliases:
-      - 주문 ID
     description: 개별 주문 식별자
     source:
       table: gold.fact_payments
@@ -40,10 +38,6 @@ attributes:
 
   - id: payment_type
     name: Payment Type
-    aliases: 
-      - 결제 방식
-      - 결제 수단
-      - 결제 유형
     description: 
       주문 결제에 사용된 결제 방식의 유형
     source:
@@ -64,10 +58,6 @@ attributes:
       
   - id: payment_installments
     name: Payment Installments
-    aliases:
-      - 할부 횟수
-      - 할부 개월 수
-      - 결제 할부 횟수
     description: >
       개별 결제 금액을 나누어 납부하는 할부 횟수.
       1은 일시불 결제를 나타낸다.
@@ -78,9 +68,6 @@ attributes:
 
   - id: payment_value
     name: Payment Value
-    aliases:
-      - 결제 금액
-      - 결제액
     description: >
       개별 결제 레코드에서 처리된 결제 금액.
       금액 단위는 브라질 헤알(BRL)이다.

@@ -26,10 +26,6 @@ attributes:
 
   - id: product_category_name
     name: Product Category name
-    aliases:
-      - 상품 카테고리명
-      - 품목명
-      - 상품 분류
     description: 상품을 분류하는 카테고리의 포르투갈어 원문 명칭
     source:
       table: silver.products
@@ -38,8 +34,6 @@ attributes:
 
   - id: product_category_name_english
     name: Product Category Name English
-    aliases:
-      - 카테고리 영문명
     description: 상품을 분류하는 카테고리의 영문 명칭
     source:
       table: gold.dim_products
@@ -78,9 +72,6 @@ attributes:
 
   - id: product_weight_g
     name: Product Weight
-    aliases:
-      - 상품 무게
-      - 상품 중량
     description: 상품의 무게를 그램(g) 단위로 측정한 값
     source:
       table: gold.dim_products

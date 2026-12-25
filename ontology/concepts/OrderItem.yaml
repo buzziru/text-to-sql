@@ -68,10 +68,6 @@ attributes:
   - id: price
     name: Price
     description: 개별 주문 항목의 판매 가격
-    aliases:
-    - 판매 가격
-    - 상품 가격
-    - 상품 단가
     source:
       table: gold.fact_order_items
       column: price
@@ -79,10 +75,6 @@ attributes:
 
   - id: freight_value
     name: Freight Value
-    aliases: 
-      - 운송비
-      - 물류비
-      - 배송비
     description: 개별 주문 항목에 부과된 배송비 금액
     source:
       table: gold.fact_order_items

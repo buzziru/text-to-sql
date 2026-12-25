@@ -33,8 +33,6 @@ attributes:
 
   - id: order_id
     name: Order ID
-    aliases:
-      - 주문 ID
     description: 리뷰가 연결된 주문 고유 식별자
     source:
       table: gold.fact_reviews
@@ -43,8 +41,6 @@ attributes:
 
   - id: review_score
     name: Review Score
-    aliases: 
-      - 리뷰 점수
     description: 고객이 주문에 대한 평가로 남긴 점수(1 ~ 5점)
     source:
       table: gold.fact_reviews
@@ -77,9 +73,6 @@ attributes:
 
   - id: review_created_date
     name: Review Created Date
-    aliases:
-      - 후기 생성일
-      - 리뷰 작성일
     description: >
       고객이 남긴 리뷰가 생성된 일자
     source:
@@ -89,8 +82,6 @@ attributes:
 
   - id: review_answered_at
     name: Review Answered At
-    aliases:
-      - 답변 생성 일시
     description: >
       리뷰에 대한 판매자 또는 플랫폼의 답변 일시
     source:

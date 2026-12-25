@@ -6,6 +6,9 @@ aliases:
   - 상품 카테고리
   - 품목
   - 상품 분류
+  - 상품 카테고리명
+  - 품목명
+  - 카테고리 영문명
 
 source:
   concept: product
