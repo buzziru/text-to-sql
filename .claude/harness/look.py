@@ -19,10 +19,20 @@ def numbered(lines: list[str], start: int, end: int) -> str:
     return "\n".join(f"{n}\t{lines[n - 1]}" for n in range(start, end + 1))
 
 
+def definitions(tree: ast.Module) -> Iterator[tuple[ast.stmt, str]]:
+    """맨 바깥의 문장과 클래스의 메서드. 메서드는 앞에 붙일 클래스 이름과 함께 낸다."""
+    for node in tree.body:
+        yield node, ""
+        if isinstance(node, ast.ClassDef):
+            for inner in node.body:
+                if isinstance(inner, ast.FunctionDef | ast.AsyncFunctionDef):
+                    yield inner, f"{node.name}."
+
+
 def python_entries(path: Path) -> Iterator[Entry]:
     source = path.read_text(encoding="utf-8")
     lines = source.splitlines()
-    for node in ast.parse(source).body:
+    for node, owner in definitions(ast.parse(source)):
         start, name = node.lineno, ""
         if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
             start, name = min([node.lineno, *(d.lineno for d in node.decorator_list)]), node.name
@@ -34,7 +44,8 @@ def python_entries(path: Path) -> Iterator[Entry]:
             name = ast.unparse(node.name)
         if name:
             end = node.end_lineno or start
-            yield Entry(f"{path.as_posix()}:{start}-{end}", name, lines[node.lineno - 1], numbered(lines, start, end))
+            place, summary = f"{path.as_posix()}:{start}-{end}", lines[node.lineno - 1].strip()
+            yield Entry(place, f"{owner}{name}", summary, numbered(lines, start, end))
 
 
 def yaml_entries(path: Path) -> Iterator[Entry]:
@@ -85,7 +96,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="파이썬 정의, 온톨로지 항목, 노트북 셀의 자리를 찾는다")
     parser.add_argument("paths", nargs="+", type=Path, help="파일이나 폴더(.py, .yaml, .ipynb)")
     parser.add_argument("--find", help="이름이나 본문에서 찾을 정규식")
-    parser.add_argument("--show", nargs="+", default=[], help="본문을 볼 이름, id, 셀 번호")
+    parser.add_argument("--show", nargs="+", default=[], help="본문을 볼 이름(메서드는 클래스.메서드), id, 셀 번호")
     args = parser.parse_args()
     text = "\n".join(look(args.paths, args.find, args.show)) or "찾은 것 없음"
     sys.stdout.buffer.write(f"{text}\n".encode())
