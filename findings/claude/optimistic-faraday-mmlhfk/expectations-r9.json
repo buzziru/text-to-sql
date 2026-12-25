@@ -1,0 +1,14 @@
+[
+  {
+    "test": "test_period_without_any_row_keeps_the_values_not_split_by_other_dimensions",
+    "expected": "2017년 8월 행은 (2017-08-01, '(데이터 없음)', 0, 2017년 8월 전국 배송 완료 주문 수, 2017년 7~9월 전국 배송 완료 주문 수, NULL). 행을 내는 지표는 로라이마주로 좁힌 주문 수뿐이고(null로 나누지 않은 지표는 행을 더하지 않는다) 7월과 9월에만 행이 있어 8월이 빈 기간이 된다. 좁힌 주문 수는 개수라 0이다. 주를 뺀 지표는 그 달의 값, 월과 주를 모두 뺀 지표는 IR 필터 범위 전체의 값으로 정해진다. 월만 뺀 지표는 주가 남아 정해지지 않으므로 NULL이다. 두 값은 gold.fact_orders에서 배송 완료이고 구매 시각이 2017-07-01 이상 2017-10-01 미만인 행을 세어 구한다.",
+    "canon": "ontology/CLAUDE.md:42-44, ontology/CLAUDE.md:51, src/text_to_sql/ir.py:536-542",
+    "wrong_reading": "데이터가 없는 기간의 행에서는 split_by로 차원을 뺀 개수 지표도 모두 0으로 채운다. 또는 남은 차원이 있어 값이 정해지지 않는 지표도 0으로 채운다."
+  },
+  {
+    "test": "test_period_without_any_row_does_not_change_the_moving_average",
+    "expected": "2016년 12월 행은 (2016-12-01, NULL, NULL), 리뷰 점수가 빈 2017년 1월 행은 (2017-01-01, NULL, NULL). 2016년 12월에는 상파울루주의 배송 완료 주문이 없어 한 행으로 내고, 수치 차원은 NULL, calc로 계산한 열은 비운다. 2017년 1월의 빈 점수 행은 바로 앞 달인 2016년 12월에 같은 차원값의 행이 없어 2개 기간의 값이 다 있지 않으므로 비운다. 데이터가 없는 기간의 행은 다른 행의 이동 평균에 넣지 않는다.",
+    "canon": "ontology/CLAUDE.md:43-44, src/text_to_sql/ir.py:590-593",
+    "wrong_reading": "데이터가 없는 기간 행의 리뷰 점수 NULL을 리뷰 점수가 빈 주문과 같은 차원값으로 보아, 2016년 12월의 0과 2017년 1월의 3을 평균한 1.5를 2017년 1월 행에 낸다."
+  }
+]
