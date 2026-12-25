@@ -3,7 +3,7 @@
 from collections.abc import Iterator
 from dataclasses import dataclass
 
-from text_to_sql.grouped import split_mismatches
+from text_to_sql.grouped import with_grouped
 from text_to_sql.ir import (
     IR,
     Change,
@@ -215,9 +215,32 @@ def _dimension_problems(ir: IR, ontology: Ontology) -> Iterator[str]:
     for ref, op, value in conditions:
         yield from _condition_problems(ref, op, value, ontology)
     for measure in (*ir.metrics, *ir.operands()):
-        for name in split_mismatches(measure, ir.dimensions, ontology):
-            target = measure.split_by[name]
-            yield f"split_by의 '{name}'과 {target}은 늘 함께 나누는 차원(group_with)의 짝이 맞지 않아 바꾸지 못한다"
+        yield from _split_problems(measure, ir.dimensions, ontology)
+    names = [*(metric.ref for metric in ir.metrics), *(ref.ref for ref in with_grouped(ir.dimensions, ontology))]
+    if repeated := sorted({name for name in names if names.count(name) > 1}):
+        yield f"늘 함께 나누는 차원(group_with)과 결과 열 이름이 겹친다: {repeated}. 지표나 차원의 name을 바꾼다"
+
+
+def _split_problems(measure: Measure, dimensions: list[Dimension], ontology: Ontology) -> Iterator[str]:
+    """대신 쓸 차원의 값이 원래 차원과 같은 종류인지, 늘 함께 나누는 차원이 바꾼 뒤에도 짝인지 본다."""
+    refs = {ref.id: ref for ref in dimensions if isinstance(ref, DimensionRef)}
+    for ref in dimensions:
+        if not isinstance(ref, DimensionRef) or ref.id is None:
+            continue
+        target = measure.split_by.get(ref.ref, ref.id)
+        if target is None:
+            continue
+        before, after = ontology.dimensions[ref.id], ontology.dimensions[target]
+        if type(before) is not type(after):
+            yield f"split_by의 '{ref.ref}'와 {target}은 값의 종류가 달라 바꾸지 못한다"
+        elif len(before.group_with) != len(after.group_with):
+            yield (
+                f"split_by의 '{ref.ref}'과 {target}은 늘 함께 나누는 차원(group_with)의 짝이 맞지 않아 바꾸지 못한다"
+            )
+        else:
+            for given, wanted in zip(before.group_with, after.group_with, strict=True):
+                if given in refs and measure.split_by.get(refs[given].ref, given) != wanted:
+                    yield f"split_by: '{ref.ref}'와 늘 함께 나누는 '{refs[given].ref}'를 {wanted}로 나눠야 한다"
 
 
 def _pair_problems(ir: IR, ontology: Ontology) -> Iterator[str]:
