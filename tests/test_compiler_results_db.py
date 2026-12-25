@@ -425,7 +425,10 @@ CALC_CASES = [
     Case(
         "minus_after_running_total_subtracts_running_totals",
         {"metrics": [{"id": "product_amount", "calc": [RUNNING, FREIGHT]}], "dimensions": [MONTH]},
-        BY_MONTH + " SELECT k, SUM(p) OVER (ORDER BY k) - {} FROM m", "SUM(f) OVER (ORDER BY k)", "f",
+        BY_MONTH + """ SELECT s.k, SUM(p) OVER (ORDER BY s.k) - {} FROM (
+            SELECT CAST(UNNEST(GENERATE_SERIES(MIN(k), MAX(k), INTERVAL 1 MONTH)) AS DATE) AS k FROM m
+        ) AS s LEFT JOIN m ON s.k = m.k""",
+        "SUM(f) OVER (ORDER BY s.k)", "f",
     ),
     Case(
         "minus_after_divide_divides_both_the_same_way",

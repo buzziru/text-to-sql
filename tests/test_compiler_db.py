@@ -3,7 +3,7 @@ import os
 import subprocess
 import sys
 from collections.abc import Iterator
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 from typing import Any, NamedTuple
 
@@ -277,6 +277,34 @@ def test_product_with_an_unjudged_order_is_not_free_of_late_ones(con: duckdb.Duc
     expected = count(con, products.format(LATE, "NOT FALSE"))
     assert expected != count(con, products.format(LATE, "TRUE"))
     assert counted == expected
+
+
+def test_empty_periods_between_the_first_and_last_are_shown(con: duckdb.DuckDBPyConnection) -> None:
+    month = {"id": "purchase_date", "grain": "month"}
+    raw = {"metrics": [{"id": "order_count"}, {"id": "average_order_value"}], "dimensions": [month]}
+    rows = {row[0]: row[1:] for row in run(raw, con)[1]}
+    assert rows[date(2016, 11, 1)] == (0, None)
+    assert (min(rows), max(rows), len(rows)) == (date(2016, 9, 1), date(2018, 8, 1), 24)
+
+    one_metric = {"metrics": [{"id": "order_count"}], "dimensions": [month]}
+    assert {row[0]: row[1] for row in run(one_metric, con)[1]} == {day: values[0] for day, values in rows.items()}
+
+    by_state = {**one_metric, "dimensions": [month, {"id": "customer_state"}]}
+    assert all(orders > 0 for *_, orders in run(by_state, con)[1])
+
+
+def test_empty_periods_meet_the_filters_on_their_dimension(con: duckdb.DuckDBPyConnection) -> None:
+    raw = {
+        "metrics": [{"id": "order_count"}], "dimensions": [{"id": "purchase_date", "grain": "day"}],
+        "filters": [
+            {"kind": "time_range", "dimension": "purchase_date", "start": "2016-10-01", "end": "2017-02-01"},
+            {"kind": "dimension", "dimension": {"id": "purchase_date", "grain": "day_of_week"}, "op": "=", "value": 1},
+        ],
+    }
+    days = sorted(day for day, _ in run(raw, con)[1])
+    assert days == [days[0] + timedelta(weeks=n) for n in range(len(days))]
+    assert days[0].weekday() == 0
+    assert (days[0], days[-1]) == (date(2016, 10, 3), date(2017, 1, 30))
 
 
 def test_full_months_are_counted_from_the_first_day(con: duckdb.DuckDBPyConnection) -> None:

@@ -511,21 +511,31 @@ def _time_range(condition: TimeRangeFilter, scope: _Scope, ontology: Ontology) -
 
 def days_meeting(filters: list[Filter], dimension: str, ontology: Ontology) -> tuple[exp.Select, exp.Expr]:
     """시간 차원에 걸린 조건을 모두 만족하는 날을 내는 질의와 그 날짜 열. 시작과 끝이 있는 범위가 있어야 한다."""
+    bounds = [
+        time_bounds(item, ontology) for item in filters
+        if isinstance(item, TimeRangeFilter) and item.dimension == dimension
+    ]
+    first = max(start for start, _ in bounds if start is not None)
+    last = min(end for _, end in bounds if end is not None) - timedelta(days=1)
+    return days_between(exp.select(_date(first).as_("first"), _date(last).as_("last")), filters, dimension, ontology)
+
+
+def days_between(
+    bounds: exp.Select, filters: list[Filter], dimension: str, ontology: Ontology
+) -> tuple[exp.Select, exp.Expr]:
+    """`bounds`의 `first`부터 `last`까지 가운데 시간 차원에 걸린 조건을 모두 만족하는 날을 내는 질의와 그 날짜 열."""
     conditions = [
         item for item in filters
         if (isinstance(item, TimeRangeFilter) and item.dimension == dimension)
         or (isinstance(item, DimensionFilter) and item.dimension.id == dimension)
     ]
-    bounds = [time_bounds(item, ontology) for item in conditions if isinstance(item, TimeRangeFilter)]
-    first = max(start for start, _ in bounds if start is not None)
-    last = min(end for _, end in bounds if end is not None) - timedelta(days=1)
     scope = _Scope(dimension_node(dimension, ontology), [])
     day = _raw(dimension, scope, ontology)
     assert isinstance(day, exp.Column)
     step = exp.Interval(this=exp.Literal.string("1"), unit=exp.var("DAY"))
     every = exp.select(
-        exp.Explode(this=exp.GenerateSeries(start=_date(first), end=_date(last), step=step)).as_(day.name)
-    )
+        exp.Explode(this=exp.GenerateSeries(start=exp.column("first"), end=exp.column("last"), step=step)).as_(day.name)
+    ).from_(bounds.subquery("bounds"))
     query = exp.select().from_(every.subquery(day.table))
     for condition in conditions:
         if (met := _met_within_a_day(condition)) is not None:
