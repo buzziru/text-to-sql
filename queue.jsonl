@@ -721,3 +721,5 @@
 {"kind":"eval-start","date":"2026-12-25","at":"2026-12-25T07:46:55.233Z","task":"claude/optimistic-faraday-mmlhfk","agent":"sql-writer","commit":"c3c2d7d191efccd8ce5a9246c22fa254c6eeaa05"}
 {"kind":"eval-start","date":"2026-12-25","at":"2026-12-25T07:47:09.001Z","task":"claude/optimistic-faraday-mmlhfk","agent":"sql-writer","commit":"c3c2d7d191efccd8ce5a9246c22fa254c6eeaa05"}
 {"kind":"eval-start","date":"2026-12-25","at":"2026-12-25T07:47:24.327Z","task":"claude/optimistic-faraday-mmlhfk","agent":"sql-writer","commit":"c3c2d7d191efccd8ce5a9246c22fa254c6eeaa05"}
+{"kind":"eval-start","date":"2026-12-25","at":"2026-12-25T07:53:45.796Z","task":"claude/optimistic-faraday-mmlhfk","agent":"code-evaluator","commit":"61c929c8b26debd5ed244dbb20367b950e88949a"}
+{"kind":"eval-start","date":"2026-12-25","at":"2026-12-25T07:53:53.548Z","task":"claude/optimistic-faraday-mmlhfk","agent":"pr-reviewer","commit":"61c929c8b26debd5ed244dbb20367b950e88949a"}
