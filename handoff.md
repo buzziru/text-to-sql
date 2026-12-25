@@ -31,6 +31,11 @@
 
 ## 다음 작업 PR에 함께 넣을 것
 
+- 준비 PR(`chore/cloud-env`)의 남은 should 넷. 자세한 것은 그 PR 본문의 "남은 지적"에 있다.
+  - `.claude/settings.json`의 `pr_path.py` 조건에 `createPullRequest`를 더하고 `tests/test_hook_settings.py`의 `LAUNCHES`에 사례를 더한다. `pr_path.py`의 GraphQL 정규식은 앞에 인자가 와도 맞게 한다.
+  - `.claude/rules/docs.md`에 기록의 삭제는 옮기지 않으며 원격에서 없애려면 `records` 브랜치에서 지운다는 것을 적는다.
+  - 이미 막힌 답에서 난 양쪽 수정을 세션을 시작할 때 알릴지 정한다.
+  - `records.main`의 `start`, `create` 분기 테스트를 더한다.
 - `_cut_week_notes`(#50 2라운드 should 둘). `split_by`로 시각을 바꾼 지표가 있으면 결과 행 조건으로 빠진 주를 알린다(차원을 `ref.ref`로 찾고 사례를 더한다). 하루를 뺀 조건(`day`의 `!=`)이면 그 주에 틀린 안내 둘이 붙는다.
 - 안내를 조건으로 짐작하지 않고 결과에 나온 주마다 판정하는 방안을 4단계에서 함께 할지 사용자에게 묻는다(#50 첫 댓글).
 - `month_of_year`를 `time_grains`에 더할 때, 1년 단위 `change`에서 다른 시각의 `month_of_year`를 받을지 정한다. 지금은 거절한다.
