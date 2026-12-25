@@ -622,6 +622,10 @@ def _connection_problems(ontology: Ontology) -> Iterator[str]:
     first = next(iter(ontology.concepts))
     if apart := sorted(ontology.concepts.keys() - ontology.graph.paths_from(first).keys()):
         yield f"{first}에서 직접 관계로 닿지 않는 개념: {apart}"
+    for id_, dimension in ontology.dimensions.items():
+        concept = ontology.dimension_concept(id_)
+        if others := [other for other in dimension.group_with if ontology.dimension_concept(other) != concept]:
+            yield f"{id_}: group_with에 다른 개념의 차원이 있다: {others}"
     direct = [id_ for id_, item in ontology.relationships.items() if isinstance(item.mapping, DirectMapping)]
     if not apart and len(direct) >= len(ontology.concepts):
         yield f"직접 관계에 고리가 있어 두 개념을 잇는 경로가 여럿이다: {sorted(direct)}"

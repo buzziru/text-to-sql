@@ -733,6 +733,9 @@ UNFIT = [
         **matching(REVIEW_TO_SHIPPING, ">", 3), "metrics": [{"id": "product_amount"}]}, "판정할 행이 정해지지 않는다"),
     Unfit("조건 한쪽의 fan-out을 결과 차원이 이미 지남", {
         **matching(REVIEW_TO_SHIPPING, ">", 3), "dimensions": SELLER_STATES}, "판정할 행이 정해지지 않는다"),
+    Unfit("조건 양쪽의 fan-out을 결과 차원이 모두 지남", {
+        **matching(REVIEW_TO_SHIPPING, ">", 3), "dimensions": [{"id": "review_record_score"}, *SELLER_STATES]},
+        "판정할 행이 정해지지 않는다"),
 ]
 
 

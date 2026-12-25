@@ -216,6 +216,7 @@ PRODUCT_TO_SELLER = {
     Violation("rules", "observable", {"applies_when": {"rule": "observable"}}, "자기 자신으로 돌아온다"),
     Violation("concepts", "coupon", {**SELLER, "id": "coupon"}, "닿지 않는 개념: ['coupon']"),
     Violation("relationships", "product_to_seller", PRODUCT_TO_SELLER, "고리가 있어"),
+    Violation("dimensions", "customer_city", {"group_with": ["seller_state"]}, "다른 개념의 차원이 있다"),
 ])
 def test_inconsistent_definition_is_reported(case: Violation) -> None:
     problems = list(reference_problems(with_definition(case.section, case.id, with_item(case)), CHECKS))

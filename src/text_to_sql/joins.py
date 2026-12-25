@@ -219,6 +219,8 @@ def plan_joins(
     `params`는 지표가 받는 파라미터의 값이고, 그 파라미터를 받는 `default_filters`에 넘긴다.
     `orders`가 `all`이면 `default_filters`에서 배송 완료 조건을 뺀다. `releases_orders`인 지표에만 쓴다.
     차원값의 집계에 적힌 `filters`와 `orders`는 읽지 않으므로 지표처럼 인자로 넘긴다.
+
+    조건을 걸 수 있는지는 `dimensions`와 `per` 없이 판정한다. 그래서 받은 계획은 차원을 줄여도 받는다.
     """
     item = _aggregate(metric, ontology)
     grouped = [(ref.ref, dimension_nodes(ref, ontology)) for ref in dimensions]
@@ -252,8 +254,10 @@ def plan_joins(
         if orders == "delivered" or rule != VALID_ORDER.rule
     ]
     to_orders = frozenset(ontology.graph.fan_outs(item.base.concept, _order_concept(ontology)))
+    conditions = [*defaults, *filters]
     try:
-        row_filters, exists_filters = _place_filters([*defaults, *filters], outer, to_orders, ontology)
+        _place_filters(conditions, _Joins(item.base, ontology), to_orders, ontology)
+        row_filters, exists_filters = _place_filters(conditions, outer, to_orders, ontology)
     except _SplitConditionError as split:
         return SplitCondition(item.name, split.condition, split.relationships)
 
