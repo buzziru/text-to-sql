@@ -440,7 +440,7 @@ def ir_calc_problems(ir: IR, ontology: Ontology) -> Iterator[str]:
     dimensions = {dimension.ref: dimension for dimension in ir.dimensions}
     for metric in ir.metrics:
         for calc in metric.calc:
-            if isinstance(calc, (RunningTotal, Step)):
+            if isinstance(calc, (RunningTotal, Step)) and calc.along is not None:
                 along = dimensions[calc.along]
                 if (
                     isinstance(along, DimensionRef)

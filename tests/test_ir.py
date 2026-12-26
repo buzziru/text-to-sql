@@ -188,6 +188,16 @@ class Invalid(NamedTuple):
 
 PAIR = {"pair": "product_category", "name": "category"}
 INVALID = {
+    "누적의 차원과 큰 순서를 함께 적음": Invalid(
+        "running_total에는 along과 largest_first 가운데 하나만 적는다",
+        {"metrics": [{"id": "order_count", "calc": [
+            {"type": "running_total", "along": "customer_state", "largest_first": True}]}], "dimensions": [STATE]}),
+    "누적의 순서를 적지 않음": Invalid(
+        "running_total에는 along과 largest_first 가운데 하나만 적는다",
+        {"metrics": [{"id": "order_count", "calc": [{"type": "running_total"}]}], "dimensions": [STATE]}),
+    "차원 없이 큰 순서로 누적": Invalid(
+        "running_total은 결과를 차원으로 나눌 때만 쓴다",
+        {"metrics": [{"id": "order_count", "calc": [{"type": "running_total", "largest_first": True}]}]}),
     "판매자 주의 짝": Invalid("'product_category', 'product' or 'seller'", {
         "metrics": [{"id": "order_count"}], "dimensions": [{"pair": "seller_state", "name": "state"}]}),
     "짝이 둘": Invalid("짝으로 나누는 차원은 하나만", {

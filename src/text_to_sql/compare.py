@@ -144,7 +144,7 @@ def ir_key(model: IR) -> str:
             resolve_measure(calc)
         if "within" in calc:
             calc["within"] = _unordered(dimensions[ref] for ref in calc["within"])
-        if "along" in calc:
+        if calc.get("along") is not None:
             calc["along"] = dimensions[calc["along"]]
         return calc
 

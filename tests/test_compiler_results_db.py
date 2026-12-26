@@ -182,6 +182,25 @@ ENTITY_CASES = [
         "LEFT", "INNER",
     ),
     Case(
+        "unsold_products_make_no_row",
+        {"metrics": [{"aggregate": "avg", "per": "product", "of": {"metric": "order_item_count"}, "name": "sold"}],
+         "dimensions": [{"metric": "product_amount", "per": "product", "bins": [100], "name": "amount"}]},
+        """, p AS (SELECT product_id, SUM(price) AS amount, COUNT(*) AS sold FROM i GROUP BY 1)
+        SELECT CASE WHEN amount < 100 THEN '100 미만' WHEN amount >= 100 THEN '100 이상' ELSE '값 없음' END, AVG(sold)
+        FROM gold.dim_products {} JOIN p USING (product_id) GROUP BY 1""",
+        "INNER", "LEFT",
+    ),
+    Case(
+        "running_total_from_the_largest",
+        {"metrics": [{"id": "order_count"}, {"id": "order_count", "name": "place", "calc": [
+            {"type": "rank", "is_unique": True}]}, {"id": "order_count", "name": "stacked", "calc": [
+            {"type": "running_total", "largest_first": True}]}], "dimensions": [{"id": "seller"}]},
+        """, n AS (SELECT seller_id, COUNT(DISTINCT order_id) AS c FROM i GROUP BY 1)
+        SELECT a.seller_id, a.c, COUNT(*), SUM(b.c)::BIGINT FROM n a JOIN n b
+        ON b.c > a.c OR (b.c = a.c AND {}) GROUP BY ALL""",
+        "b.seller_id <= a.seller_id", "TRUE",
+    ),
+    Case(
         "count_without_rows_is_zero",
         {"metrics": [{"id": "order_count"}], "dimensions": [per_seller("order_count", {"bins": [1, 10]})]},
         f""", n AS (SELECT seller_id, COUNT(DISTINCT order_id) AS c FROM i WHERE {IN_HALF} GROUP BY 1)

@@ -478,7 +478,8 @@ class EntityDimension(Counted):
     주문의 판매자 수별 배송 일수는 per order, metric seller_count다. `filters`는 `MetricFilter`처럼
     이 개체별 집계에만 걸리고, 바깥 IR의 `filters`는 여기에 걸리지 않는다. 집계할 행이 없는 개체의
     값은 `MetricFilter`와 같다. 다만 `top_percent`와 `ntile`에서는 개수 지표도 그 개체를 순위에서 빼고 "값
-    없음"으로 남긴다. 개체 속성이 온톨로지 차원으로 있으면 `DimensionRef`를 쓴다.
+    없음"으로 남긴다. "값 없음" 행은 지표가 모두 비었거나 0이면 결과에서 뺀다(팔리지 않은 상품의
+    평균 판매 개수). 개체 속성이 온톨로지 차원으로 있으면 `DimensionRef`를 쓴다.
 
     `bins`는 `DimensionRef`처럼 값을 구간으로 묶는다. `top_percent`는 값이 큰 개체부터 그 비율까지면
     참, 나머지면 거짓이다. 집계할 행이 있는 개체 수에 비율을 곱해 올림한 수만큼 고르고, 값이 같으면
@@ -659,10 +660,20 @@ class RunningTotal(_Model):
 
     `along`은 시간 차원(시간대, 요일 같은 단위도 된다), `elapsed`, 수치 차원(마지막 구매 후 경과일),
     `top_percent`가 아닌 `EntityDimension` 가운데 하나고, 값이 작은 행부터 더한다. 값이 없는 행은 마지막에 더한다.
+
+    `largest_first`면 `along` 대신 지표 값이 큰 행부터 결과 전체에서 더한다. 값이 같으면 차원값 순서로 더한다. 매출이 큰
+    카테고리부터 쌓은 누적 비중은 `share` 뒤에 이것을 둔다. 순번을 함께 물으면 `rank`의 `is_unique`를 쓴다.
     """
 
     type: Literal["running_total"]
-    along: DimensionId
+    along: DimensionId | None = None
+    largest_first: bool = False
+
+    @model_validator(mode="after")
+    def _check(self) -> Self:
+        if (self.along is None) != self.largest_first:
+            raise ValueError("running_total에는 along과 largest_first 가운데 하나만 적는다")
+        return self
 
 
 class Step(_Model):
@@ -684,10 +695,12 @@ class Rank(_Model):
 
     `within`에 적은 차원마다 따로 매긴다. 비어 있으면 결과 전체다. `having`과 `limit`으로 빠지는 행도 넣어 매긴다.
     고객 주별 매출 옆에 순위를 놓으려면 product_amount를 하나 더 적고 `rank`를 붙인다.
+    `is_unique`면 값이 같은 행에도 차원값 순서로 서로 다른 번호를 매긴다(순번).
     """
 
     type: Literal["rank"]
     within: list[str] = []
+    is_unique: bool = False
 
 
 class MovingAverage(_Model):
@@ -1474,6 +1487,11 @@ class IR(_Model):
                 and not isinstance(metric.calc[0], RunningTotal)
             ):
                 raise ValueError(f"같은 지표를 같은 조건으로 {calc.type}하면 늘 같은 값이다")
+        elif calc.along is None:
+            if not dimensions:
+                raise ValueError("running_total은 결과를 차원으로 나눌 때만 쓴다")
+            if undivided:
+                raise ValueError("split_by로 나누지 않은 차원이 있는 지표에는 running_total을 쓰지 않는다")
         else:
             along = dimensions.get(calc.along)
             if along is None or isinstance(along, PairDimension):

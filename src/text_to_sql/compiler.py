@@ -36,9 +36,11 @@ from text_to_sql.ir import (
     DimensionRef,
     Divide,
     Each,
+    EntityDimension,
     Filter,
     Having,
     Measure,
+    MetricRef,
     MetricUse,
     Minus,
     MovingAverage,
@@ -124,6 +126,13 @@ def compile_ir(ir: IR, ontology: Ontology) -> Compiled:
             tests.append(compare_value(metrics[having.column], having.op, listed(having.value)))
         else:
             tests.append(table.dimension_test(having))
+    asked = {having.dimension for having in ir.having if isinstance(having, DimensionHaving)}
+    has_value = exp.or_(*(_is_filled(metric, metrics[metric.ref]) for metric in ir.shown_metrics))
+    tests += [
+        exp.or_(table.dimension_test(DimensionHaving(dimension=ref.ref, op=Op.IS_NOT_NULL)), has_value.copy())
+        for ref in table.dimensions
+        if isinstance(ref, EntityDimension) and ref.ref not in asked
+    ]
     query = table.query(metrics, tests)
 
     ordered = [
@@ -404,12 +413,24 @@ class _Table:
             return ratio(value, self.value(metric, measure, before, within))
         if isinstance(calc, Rank):
             within = [_output(name, _KEYS) for name in grouped_names(calc.within, self._ir.dimensions, self._ontology)]
-            order = exp.Order(expressions=[exp.Ordered(this=value, desc=True, nulls_first=False)])
-            rank = exp.Window(this=exp.Anonymous(this="RANK"), partition_by=within, order=order)
+            if calc.is_unique:
+                rank = exp.Window(this=exp.RowNumber(), partition_by=within, order=self._largest_first(value))
+            else:
+                order = exp.Order(expressions=[exp.Ordered(this=value, desc=True, nulls_first=False)])
+                rank = exp.Window(this=exp.Anonymous(this="RANK"), partition_by=within, order=order)
             return exp.Case(ifs=[exp.If(this=exp.not_(exp.paren(value.copy()).is_(exp.null())), true=rank)])
         return self._window(value, calc)
 
+    def _largest_first(self, value: exp.Expr) -> exp.Order:
+        """값이 큰 행부터, 값이 같으면 차원값 순서로 놓는 정렬."""
+        ties = [exp.Ordered(this=_sort_key(name, self.dimensions, _KEYS), nulls_first=False) for name in self.names]
+        return exp.Order(expressions=[exp.Ordered(this=value.copy(), desc=True, nulls_first=False), *ties])
+
     def _window(self, value: exp.Expr, calc: RunningTotal | MovingAverage | Step) -> exp.Expr:
+        if calc.along is None:
+            frame = exp.WindowSpec(
+                kind="ROWS", start=exp.var("UNBOUNDED"), start_side="PRECEDING", end="CURRENT ROW")
+            return exp.Window(this=exp.Sum(this=value), order=self._largest_first(value), spec=frame)
         ref = next(ref for ref in self.dimensions if ref.ref == calc.along)
         others = [_output(name, _KEYS) for name in self.names if name != calc.along]
         order = exp.Order(expressions=[
@@ -549,6 +570,13 @@ def _filled(value: exp.Expr) -> exp.Expr:
 
 def _interval(count: int, unit: str) -> exp.Interval:
     return exp.Interval(this=exp.Literal.string(str(count)), unit=exp.var(unit.upper()))
+
+
+def _is_filled(metric: ResultMetric, value: exp.Expr) -> exp.Expr:
+    """지표 값이 비지 않았는지. 온톨로지의 지표는 0도 빈 것으로 본다."""
+    if isinstance(metric, MetricRef):
+        return exp.func("COALESCE", value.copy(), exp.Literal.number(0)).neq(exp.Literal.number(0))
+    return exp.not_(exp.paren(value.copy()).is_(exp.null()))
 
 
 def _sort_key(name: str, dimensions: list[Dimension], table: str | None = None) -> exp.Expr:
