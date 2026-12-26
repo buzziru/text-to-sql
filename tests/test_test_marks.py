@@ -129,3 +129,15 @@ def test_mark_of_a_pushed_commit_is_read_from_its_note(repo: Repo, case: Note) -
 def test_stop_does_not_block_twice(repo: Repo) -> None:
     repo("src/a.py", "feat: a" + CLAUDE)
     assert not hook.check({"hook_event_name": "Stop", "stop_hook_active": True, "cwd": repo.cwd})
+
+
+def test_marked_test_can_be_removed_by_a_later_commit(repo: Repo) -> None:
+    file = repo.cwd / "tests/test_a.py"
+    file.parent.mkdir()
+    file.write_text("def test_kept() -> None: ...\ndef test_gone() -> None: ...\n", encoding="utf-8")
+    hook.git("add", "tests/test_a.py", cwd=repo.cwd)
+    commit = repo("src/a.py", "feat: a\n\n테스트: test_kept, test_gone" + CLAUDE)
+    file.write_text("def test_kept() -> None: ...\n", encoding="utf-8")
+    assert not send(repo, "PreToolUse", "Bash", command="git commit -m b")
+    assert hook.removed_later(commit, ["test_kept", "test_gone", "test_absent"], repo.cwd) == ["test_gone"]
+    assert hook.unfilled([], repo.cwd) == ["test_kept"]
