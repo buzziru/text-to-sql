@@ -1056,6 +1056,12 @@ HOURS = {"aggregate": "avg", "per": "order", "of": {
 ROW_CATEGORY = """, c AS (
     SELECT i.*, COALESCE(p.product_category_name_english, '-') AS category
     FROM i JOIN gold.dim_products p USING (product_id))"""
+EVERY_ORDER_CATEGORY = """, m AS (
+    SELECT IF(i.order_id IS NULL, '상품 없는 주문', COALESCE(p.product_category_name_english, '카테고리 없음')) AS c,
+        COUNT(DISTINCT order_id) AS n
+    FROM silver.orders LEFT JOIN silver.order_items i USING (order_id)
+    LEFT JOIN gold.dim_products p ON p.product_id = i.product_id GROUP BY 1)
+"""
 BY_VALUE_CASES = [
     Case(
         "customers_of_states_chosen_by_amount",
@@ -1109,6 +1115,28 @@ BY_VALUE_CASES = [
             FROM k WHERE category IS NOT NULL GROUP BY 1)
         SELECT grade, COUNT(DISTINCT order_id) FROM k LEFT JOIN g USING (category) GROUP BY 1""",
         "NULL", "'-'",
+    ),
+    Case(
+        "orders_without_products_get_no_rank",
+        {"metrics": [{"id": "order_count", "orders": "all"}, {"id": "order_count", "orders": "all", "name": "place",
+                     "calc": [{"type": "rank"}]}], "dimensions": [{"id": "product_category"}]},
+        EVERY_ORDER_CATEGORY + """
+        SELECT c, n, IF(c = '상품 없는 주문', NULL, RANK() OVER (PARTITION BY {} ORDER BY n DESC)) FROM m""",
+        "c = '상품 없는 주문'", "TRUE",
+    ),
+    Case(
+        "largest_categories_leave_out_orders_without_products",
+        {"metrics": [{"id": "order_count", "orders": "all"}], "dimensions": [{"id": "product_category"}],
+         "order_by": [{"by": "order_count", "direction": "desc"}], "limit": {"n": 25}},
+        EVERY_ORDER_CATEGORY + "SELECT c, n FROM m WHERE {} ORDER BY n DESC LIMIT 25",
+        "c <> '상품 없는 주문'", "TRUE",
+    ),
+    Case(
+        "rows_kept_by_having_leave_out_orders_without_products",
+        {"metrics": [{"id": "order_count", "orders": "all"}], "dimensions": [{"id": "product_category"}],
+         "having": [{"metric": "order_count", "orders": "all", "op": ">", "value": 500}]},
+        EVERY_ORDER_CATEGORY + "SELECT c, n FROM m WHERE n > 500 AND {}",
+        "c <> '상품 없는 주문'", "TRUE",
     ),
     Case(
         "categories_chosen_by_count_leave_out_orders_without_products",

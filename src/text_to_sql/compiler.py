@@ -181,6 +181,8 @@ def compile_ir(ir: IR, ontology: Ontology) -> Compiled:
             tests.append(compare_value(metrics[having.column], having.op, listed(having.value)))
         else:
             tests.append(table.dimension_test(having))
+    if ir.limit or any(not isinstance(having, DimensionHaving) for having in ir.having):
+        tests += table.linked_tests()
     is_empty = len(table.dimensions) > 1 and table.time_to_fill() is not None
     tests += [
         exp.or_(
@@ -423,6 +425,20 @@ class _Table:
                 test = exp.or_(empty, test)
         return exp.not_(exp.paren(test)) if op.is_negative else test
 
+    def linked_tests(self) -> list[exp.Expr]:
+        """차원값의 대상이 없는 행(상품 없는 주문의 카테고리)을 빼는 조건. `having`으로 고르거나 펼친 차원에는 없다."""
+        chosen = {having.dimension for having in self._ir.having if isinstance(having, DimensionHaving)}
+        if self._ir.spread is not None:
+            chosen.add(self._ir.spread.dimension)
+        unlinked = {item.null_label for item in self._ontology.relationships.values()}
+        tests: list[exp.Expr] = []
+        for ref in self.dimensions:
+            names = self._empty_names[ref.ref]
+            missing: list[Scalar] = [name for name in names if name in unlinked]
+            if missing and ref.ref not in chosen and (is_text(ref, self._ontology) or len(missing) == len(names)):
+                tests.append(self.dimension_test(DimensionHaving(dimension=ref.ref, op=Op.NOT_IN, value=missing)))
+        return tests
+
     def null_labels(self) -> dict[str, str]:
         """결과에서 NULL로 남는 차원 열과, 그 빈 값을 보일 때 쓸 이름."""
         return {
@@ -555,12 +571,15 @@ class _Table:
             return ratio(value, self.value(metric, measure, before, within))
         if isinstance(calc, Rank):
             within = [_output(name, _KEYS) for name in grouped_names(calc.within, self._ir.dimensions, self._ontology)]
+            linked = self.linked_tests()
+            within = [*within, *linked]
             if calc.is_unique:
                 rank = exp.Window(this=exp.RowNumber(), partition_by=within, order=self._largest_first(value))
             else:
                 order = exp.Order(expressions=[exp.Ordered(this=value, desc=True, nulls_first=False)])
                 rank = exp.Window(this=exp.Anonymous(this="RANK"), partition_by=within, order=order)
-            return exp.Case(ifs=[exp.If(this=exp.not_(exp.paren(value.copy()).is_(exp.null())), true=rank)])
+            ranked = exp.and_(exp.not_(exp.paren(value.copy()).is_(exp.null())), *(test.copy() for test in linked))
+            return exp.Case(ifs=[exp.If(this=ranked, true=rank)])
         return self._window(value, calc)
 
     def _largest_first(self, value: exp.Expr) -> exp.Order:
