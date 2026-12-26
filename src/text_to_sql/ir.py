@@ -576,8 +576,8 @@ class PairDimension(_Model):
     same ["seller"]다.
 
     지표에는 `calc`로 `share` 하나만 쓴다. 분모는 결과에 나올 수 있는 짝이 하나라도 있는 주문이고, 한 주문이 여러 짝에
-    들어 비중의 합은 100%를 넘을 수 있다. `each`, `split_by`, `totals`, 개체마다 집계하는 차원, 짝에 거는 `having`과
-    함께 쓰지 않는다.
+    들어 비중의 합은 100%를 넘을 수 있다. `each`, `split_by`, `totals`, 개체마다 집계하는 차원과 함께 쓰지
+    않는다. `having`은 지표에 걸 수 있고 짝의 값에는 걸지 않는다.
     """
 
     pair: Literal["product_category", "product", "seller"]
@@ -722,6 +722,7 @@ class Rank(_Model):
     `within`에 적은 차원마다 따로 매긴다. 비어 있으면 결과 전체다. `having`과 `limit`으로 빠지는 행도 넣어 매긴다.
     고객 주별 매출 옆에 순위를 놓으려면 product_amount를 하나 더 적고 `rank`를 붙인다. 다른 지표로 나눈 값의 순위는
     `divide` 뒤에 `rank`를 잇는다.
+    1위부터 놓으려면 이 열을 오름차순으로 정렬한다.
     `is_unique`면 값이 같은 행에도 차원값 순서로 서로 다른 번호를 매긴다(순번).
     `after_having`이면 `having`을 만족하는 행끼리 매긴다(주문이 300건 이상인 주끼리의 순위).
     """
