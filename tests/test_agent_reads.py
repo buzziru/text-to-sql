@@ -67,6 +67,16 @@ def test_code_reviewer_writes_only_its_document(case: ToolCall, tmp_path: Path) 
     assert (agent_reads.refusal(event, tmp_path) is not None) is case.refused
 
 
+@pytest.mark.parametrize("case", [
+    ToolCall("Write", {"file_path": "_workspace/questions/feat/a/test.jsonl"}, False),
+    ToolCall("Write", {"file_path": "_workspace/questions/../findings/a.json"}, True),
+    ToolCall("Write", {"file_path": "eval/test.jsonl"}, True),
+])
+def test_question_writer_writes_only_questions(case: ToolCall, tmp_path: Path) -> None:
+    event = {"agent_type": "question-writer", "tool_name": case.tool, "tool_input": case.tool_input}
+    assert (agent_reads.refusal(event, tmp_path) is not None) is case.refused
+
+
 def test_other_sessions_are_not_checked(tmp_path: Path) -> None:
     event = {"tool_name": "Read", "tool_input": {"file_path": "docs/plan.md"}}
     assert agent_reads.refusal(event, tmp_path) is None

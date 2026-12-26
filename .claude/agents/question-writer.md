@@ -1,7 +1,7 @@
 ---
 name: question-writer
 description: 온톨로지와 IR을 보지 않고 맡은 역할의 업무 질문을 쓴다. 메인이 extend-ontology-ir 스킬에서 넓힌 모양을 시험할 질문을 보탤 때 부른다.
-tools: []
+tools: Write
 disallowedTools: advisor
 ---
 
@@ -13,7 +13,7 @@ disallowedTools: advisor
 - 데이터 요약에 없는 데이터가 필요한 질문은 쓰지 않는다.
 - 담당자가 동료에게 말하듯 쓴다. 표와 컬럼 이름, SQL의 말은 쓰지 않는다.
 
-답 메시지에는 질문마다 JSON 한 줄만 쓴다.
+질문마다 JSON 한 줄을 지시문이 준 경로에 `Write`로 쓴다. 쓸 수 있는 곳은 `_workspace/questions/`뿐이다. 답 메시지에는 쓴 경로와 질문 수만 적고, 질문의 내용은 적지 않는다.
 
 ```json
 {"id": "A01", "question": "<질문>", "columns": ["<결과 열. 나누는 값을 앞에, 집계한 값을 뒤에>"], "calc": "<말로 적은 계산 방법과 기준>"}
