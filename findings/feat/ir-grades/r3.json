@@ -1,0 +1,8 @@
+{"task": "feat/ir-grades", "round": 3, "commit": "f198596ba30a050ffb10ed304604d63f35f12da2", "date": "2026-12-26",
+ "evaluator": "code-evaluator", "rubric": ".claude/rubrics/code.md",
+ "inputs": ["eval/costs.csv", "eval/dev.jsonl", "ontology/glossary.yaml", "scripts/evaluate.py", "src/text_to_sql/aggregate.py", "src/text_to_sql/conditions.py", "src/text_to_sql/confirm.py", "src/text_to_sql/evaluate.py", "src/text_to_sql/ir.py", "src/text_to_sql/ir_forms.py", "src/text_to_sql/joins.py", "src/text_to_sql/response.py", "src/text_to_sql/validate.py", "tests/test_ask.py", "tests/test_compiler_results_db.py", "tests/test_conditions.py", "tests/test_confirm.py", "tests/test_eval_set.py", "tests/test_evaluate.py", "tests/test_ir.py", "tests/test_measurements.py", "tests/test_response.py", "tests/test_validate.py"],
+ "findings": [
+  {"id": "F1", "item": "R4", "severity": "should", "file": "ontology/glossary.yaml", "line": 48, "summary": "용어는 묶음에 순위를 매기거나 조건으로 고를 때 대상이 없는 묶음(상품이 없는 주문)을 뺀다고 하지만, 결과 행에 매기는 rank(src/text_to_sql/compiler.py:556-563)는 값이 빈 행만 비워 orders all로 카테고리별 주문 수의 순위를 내면 '상품 없는 주문' 행도 순위를 받으므로, 용어의 범위를 EntityDimension과 MetricFilter로 좁히거나 계산을 맞춰야 한다."},
+  {"id": "F2", "item": "R4", "severity": "should", "file": "ontology/glossary.yaml", "line": 48, "summary": "용어는 속성이 빈 묶음(카테고리가 적히지 않은 상품)을 고를 때 값 하나로 센다고 하지만, 값이 큰 것부터 열을 고르는 spread.n은 빈 값을 고르지 않는다고 적고 그렇게 계산해(src/text_to_sql/ir.py:1155, src/text_to_sql/compiler.py:371-381, 평가셋 D59) 두 글이 어긋나며, 용어에 이 예외가 없다."},
+  {"id": "F3", "item": "R4", "severity": "should", "file": "eval/dev.jsonl", "line": 50, "summary": "eval/CLAUDE.md는 문장을 바꾸면 --only-new로 그 문항을 재어 기준선을 고정하라고 하는데, D56과 T82의 바뀐 문장으로 잰 기준선 결과가 eval/runs/에 없어 다음 측정에서 두 문항을 기준선과 견줄 수 없다."}
+ ]}
