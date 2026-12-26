@@ -308,7 +308,7 @@ def count(rows: list[Record], key: str) -> int:
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--set", dest="name", choices=("dev", "test", "misread"), default="dev")
+    parser.add_argument("--set", dest="name", choices=("dev", "test"), default="dev")
     parser.add_argument("--model", choices=PRICES, required=True)
     parser.add_argument("--effort", choices=("low", "medium", "high"), default="medium")
     parser.add_argument("--ids", nargs="*", default=[])

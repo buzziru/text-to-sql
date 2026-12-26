@@ -14,13 +14,11 @@ from rule_sql import LOADED as ONTOLOGY
 from text_to_sql.compare import ir_key
 from text_to_sql.compiler import compile_ir
 from text_to_sql.config import DB_PATH
-from text_to_sql.evaluate import Question, grade
 from text_to_sql.grouped import with_grouped
 from text_to_sql.ir import IR, Dimension, DimensionRef, MetricRef, PairDimension, Share
 from text_to_sql.ir_forms import ir_forms
 from text_to_sql.ontology import BaseMetric
-from text_to_sql.response import Answer
-from text_to_sql.validate import Problems, validate
+from text_to_sql.validate import validate
 from text_to_sql.values import Aggregation
 
 
@@ -64,7 +62,7 @@ def body(ir: IR, rows: Rows) -> Rows:
 
 
 def test_ids_are_unique_and_prefixed() -> None:
-    for name, prefix in (("test", "T"), ("dev", "D"), ("misread", "M")):
+    for name, prefix in (("test", "T"), ("dev", "D")):
         ids = [row["id"] for row in SETS[name]]
         assert len(ids) == len(set(ids))
         assert all(i.startswith(prefix) for i in ids)
@@ -169,8 +167,7 @@ def test_shares_add_up_to_one(pair: Pair, con: duckdb.DuckDBPyConnection) -> Non
 
 def test_dev_shares_no_gold_ir_with_test() -> None:
     test_irs = {match_key(ir) for row in SETS["test"] for ir in row["ir"]}
-    ours = [*SETS["dev"], *SETS["misread"]]
-    shared = [row["id"] for row in ours for ir in row["ir"] if match_key(ir) in test_irs]
+    shared = [row["id"] for row in SETS["dev"] for ir in row["ir"] if match_key(ir) in test_irs]
     assert not shared
 
 
@@ -358,14 +355,3 @@ def test_gold_ir_fits_ontology(pair: Pair) -> None:
     if problems.missing:
         pytest.skip("온톨로지에 없는 id를 쓴다")
     assert problems.rejected == []
-
-
-@pytest.mark.parametrize("row", SETS["misread"], ids=lambda row: row["id"])
-def test_misread_answers_are_accepted_as_ir_but_graded_wrong(row: Item, con: duckdb.DuckDBPyConnection) -> None:
-    question = Question.model_validate(row)
-    assert row["misread"]
-    for misread in row["misread"]:
-        ir = IR.model_validate(misread)
-        assert validate(ir, ONTOLOGY) == Problems([], [])
-        response = Answer(kind="answer", ir=ir)
-        assert not grade(question, response, lambda sql: con.execute(sql).fetchall(), ONTOLOGY).result

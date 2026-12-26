@@ -11,7 +11,7 @@ from text_to_sql.config import DB_PATH
 from text_to_sql.evaluate import Grade, Question, confidence, grade, load_questions
 from text_to_sql.response import Answer, Clarification, Rejection
 
-QUESTIONS = [question for name in ("dev", "test", "misread") for question in load_questions(EVAL / f"{name}.jsonl")]
+QUESTIONS = [question for name in ("dev", "test") for question in load_questions(EVAL / f"{name}.jsonl")]
 BY_ID = {question.id: question for question in QUESTIONS}
 
 

@@ -1,6 +1,6 @@
 # 평가셋 규약
 
-`test.jsonl`은 테스트용, `dev.jsonl`은 개발용 단일 턴 평가셋이다. `misread.jsonl`은 개발용에 더한 오역 문항이고 점수를 따로 낸다. 형식 검사를 통과하지만 뜻이 다른 IR이 나오기 쉬운 질문을 담는다. 한 줄에 뜻 하나를 적는다. 평가셋의 크기와 보고 방식은 `docs/plan.md` 평가 절을 따른다. 형식, 정답 SQL 실행, 검산은 `tests/test_eval_set.py`가 검사한다.
+`test.jsonl`은 테스트용, `dev.jsonl`은 개발용 단일 턴 평가셋이다. 한 줄에 뜻 하나를 적는다. 평가셋의 크기와 보고 방식은 `docs/plan.md` 평가 절을 따른다. 형식, 정답 SQL 실행, 검산은 `tests/test_eval_set.py`가 검사한다.
 
 ## 질문
 
@@ -12,7 +12,7 @@
 
 | 칸 | 내용 |
 | --- | --- |
-| `id` | 테스트용은 `T`, 개발용은 `D`, 오역 문항은 `M`으로 시작한다 |
+| `id` | 테스트용은 `T`, 개발용은 `D`로 시작한다 |
 | `sentences` | 첫 문장은 작성자가 쓴 원문, 나머지는 같은 뜻을 바꿔 쓴 문장. 테스트용은 모두 2\~3개, 개발용은 1\~2개 둔다 |
 | `difficulty`, `topic` | 난이도, 주제 |
 | `kind` | `normal`(답한다), `ambiguous`(되묻는다), `reject`(거절한다) |
@@ -23,7 +23,6 @@
 | `ir` | 정답 IR 목록 |
 | `ir_pending` | `ir`이 빈 까닭. 지금 IR 스키마로 적지 못하는 뜻(합성 질의 등)에 둔다 |
 | `needs` | 정답 IR이 가리키는데 온톨로지에 없는 id. `종류:id`로 적는다(`docs/ir_questions.md` 4절과 같은 꼴) |
-| `misread` | 오역 문항에만 둔다. 잘못 읽은 IR의 목록. 검증을 통과하고 정답과 결과가 달라야 한다 |
 | `sql` | 정답 SQL 목록. `ir`이 있으면 같은 순서로 하나씩 짝을 짓는다. 결과 열은 컴파일러가 내는 차원 열(`ontology/CLAUDE.md`), 지표 순서로 둔다 |
 
 ## 비교
@@ -49,7 +48,7 @@
 
 ## 결과
 
-`scripts/evaluate.py`가 세 방식을 같은 문항으로 돌려 `runs/<평가셋>-<모델>-<커밋>-<effort>-<방식>-x<횟수>.jsonl`(모든 문장을 재면 끝에 `-every`)에 문항마다 한 줄로 쓴다. 이 파일은 그때의 기록이므로 고치지 않는다. `--ids`로 문항을 골라 재면 `_workspace/tmp/<브랜치>/runs/`에 쓴다. 이름과 `commit`에서 커밋 뒤에 `+`가 있으면 커밋하지 않은 변경이 있는 채로 쟀다는 뜻이다. 같은 질문에도 답이 달라지므로 세 번씩 재고 평균으로 견준다. 개발용의 기준선은 `runs/dev-claude-haiku-5-5-b9c281e-medium-schema-sql-x3.jsonl`과 `runs/dev-claude-haiku-5-5-6fc015f-medium-schema-sql-x3.jsonl`(문장을 바꾼 D48), 정의까지 준 SQL은 `runs/dev-claude-haiku-5-5-126c2bb-medium-sql-x3.jsonl`의 결과로 고정한다. 다시 재는 조건은 `run-evaluation` 스킬을 따른다. 문항을 더하거나 문장을 바꾸면 `--only-new`로 그 문항만 한 번 재어 고정한다. IR 방식을 견줄 때는 `--baseline`에 정의까지 준 SQL의 파일만 준다. 기준선의 파일에는 옛 글로 잰 정의까지 준 SQL도 들어 있어, 함께 주면 두 결과가 섞인다. 한 방식을 두 파일로 나눠 쟀으면 둘을 모두 주고, 점수는 파일마다의 문항으로도 따로 나온다. 문항을 골라 시험할 때는 `--ids`를 쓰고, 이때는 결과 파일을 쓰지 않는다.
+`scripts/evaluate.py`가 세 방식을 같은 문항으로 돌려 `runs/<평가셋>-<모델>-<커밋>-<effort>-<방식>-x<횟수>.jsonl`(모든 문장을 재면 끝에 `-every`)에 문항마다 한 줄로 쓴다. 이 파일은 그때의 기록이므로 고치지 않는다. `--ids`로 문항을 골라 재면 `_workspace/tmp/<브랜치>/runs/`에 쓴다. 이름과 `commit`에서 커밋 뒤에 `+`가 있으면 커밋하지 않은 변경이 있는 채로 쟀다는 뜻이다. 같은 질문에도 답이 달라지므로 세 번씩 재고 평균으로 견준다. 개발용의 기준선은 `runs/dev-claude-haiku-5-5-b9c281e-medium-schema-sql-x3.jsonl`과 `runs/dev-claude-haiku-5-5-6fc015f-medium-schema-sql-x3.jsonl`(문장을 바꾼 D48), 정의까지 준 SQL은 `runs/dev-claude-haiku-5-5-126c2bb-medium-sql-x3.jsonl`의 결과로 고정한다. 다시 재는 조건은 `run-evaluation` 스킬을 따른다. 문항을 더하거나 문장을 바꾸면 `--only-new`로 그 문항만 한 번 재어 고정한다. IR 방식을 견줄 때는 `--baseline`에 정의까지 준 SQL의 파일만 준다. 기준선의 파일에는 옛 글로 잰 정의까지 준 SQL도 들어 있어, 함께 주면 두 결과가 섞인다. 한 방식을 두 파일로 나눠 쟀으면 둘을 모두 주고, 점수는 파일마다의 문항으로도 따로 나온다.
 
 측정마다 쓴 비용은 `costs.csv`에 한 줄로 남는다. 중간에 멈춘 측정과 `--ids`로 시험한 것도 적는다. 비용은 받은 토큰 수에 `src/text_to_sql/llm.py`의 가격을 곱한 값이다. 비용을 알 수 없는 측정은 `cost`를 비우고 `note`에 까닭을 적는다. 결과를 보고할 때 그 측정의 비용과 지금까지의 합을 함께 적는다.
 
