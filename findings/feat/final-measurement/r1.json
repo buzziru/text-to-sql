@@ -1,0 +1,10 @@
+{"task": "feat/final-measurement", "round": 1, "commit": "ad8e1c7578bc316358231db4cf3744ce027c6ea9", "date": "2026-12-26",
+ "evaluator": "code-evaluator", "rubric": ".claude/rubrics/code.md",
+ "inputs": ["ontology/glossary.yaml", "src/text_to_sql/aggregate.py", "src/text_to_sql/catalog.py", "src/text_to_sql/compiler.py", "src/text_to_sql/ir.py", "tests/test_compiler_results_db.py", "tests/test_ir.py", "tests/test_shell_guard.py", "tests/unchanged.py", "eval/costs.csv", "eval/runs/dev-claude-haiku-5-5-126c2bb-medium-ir-x3.jsonl", "eval/runs/dev-claude-haiku-5-5-126c2bb-medium-sql-x3.jsonl", "eval/runs/misread-claude-haiku-5-5-126c2bb-medium-ir-x3.jsonl"],
+ "findings": [
+  {"id": "F1", "item": "R5", "severity": "should", "file": "src/text_to_sql/ir.py", "line": 1342, "summary": "이름이 id와 같은 지표에 조건이 없어도 divide에 filters나 split_by를 적으면 거절해, 뜻이 분명한 IR(order_count에 name order_count를 붙이고 다른 열의 divide에 metric order_count와 split_by {customer_state: null}을 적은 '주별 주문 수와 전국 대비 비율')이 '조건을 건 지표의 이름'이라는 사실과 다른 안내로 거절된다."},
+  {"id": "F2", "item": "R5", "severity": "should", "file": "src/text_to_sql/compiler.py", "line": 475, "summary": "along 값이 빈 행은 이웃으로 보지 않고 값도 비운다고 새로 적었지만(ir.py 686줄), bins로 나눈 상품별 금액처럼 '상품 없는 주문'과 '값 없음'이 두 행으로 나오면 둘이 같은 no_place 묶음에 들어 서로를 이웃으로 읽으므로 한 행에 뜻 없는 비율이 나온다."},
+  {"id": "F3", "item": "R5", "severity": "should", "file": "src/text_to_sql/compiler.py", "line": 235, "summary": "차원이 둘 이상이고 보이는 지표가 다른 차원 하나를 split_by null로 뺀 것뿐이면(모든 차원으로 나눈 지표는 hidden), 그 지표에 개체 차원의 '값 없음' 묶음의 원본 행이 있어도 이름 수가 달라 보지 않으므로 '값 없음' 행이 안내 없이 모두 빠진다."},
+  {"id": "F4", "item": "new", "severity": "should", "file": "src/text_to_sql/compiler.py", "line": 283, "summary": "EntityMetric을 집계하는 ValueAggregate에 each를 붙이면 원본 행 표시가 늘 참이라, each가 없을 때는 빠지는 '값 없음' 행이 빈 값으로 남는다."},
+  {"id": "F5", "item": "new", "severity": "should", "file": "src/text_to_sql/aggregate.py", "line": 218, "summary": "EntityMetric에 divide가 있으면 FULL JOIN한 결과의 식별자로 원본 행을 세어, 나누는 지표의 행만 있는 개체도 원본 행으로 보고 '값 없음' 행을 남기므로 나누는 지표의 원본 행은 보지 않는다는 규칙과 다르다."}
+ ]}

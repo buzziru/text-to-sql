@@ -1,0 +1,14 @@
+[
+  {
+    "test": "test_divisor_name_equal_to_an_id_is_refused_when_conditions_differ",
+    "expected": "두 사례 모두 IR 형식 검사에서 거절(ValueError). divide.metric에는 지표 id도, name을 붙인 지표의 이름도 적을 수 있고, 이름으로 읽으면 그 지표의 조건까지 나눌 지표가 된다. order_count는 id이면서 orders=all과 2017년 조건을 건 지표의 이름이다. 조건을 적지 않은 사례와 orders만 적은 사례는 둘 다 2017년 조건이 빠져, id로 읽은 값과 이름으로 읽은 값이 다르다. 뜻이 하나로 정해지지 않으므로 조건이 다르면 거절한다는 설명대로 거절이다.",
+    "canon": "src/text_to_sql/ir.py:860, src/text_to_sql/ir.py의 IR._check_divisor_names 설명",
+    "wrong_reading": "이름이 id와 같으면 조건 없는 지표(또는 적힌 일부 조건만 건 지표)로 조용히 읽어 답을 낸다"
+  },
+  {
+    "test": "test_result_follows_the_rule",
+    "expected": "orders_without_a_value_keep_an_empty_row: 결과는 '3 미만', '3 이상', '값 없음' 세 행이다. average_review_score의 원천은 gold.fact_orders의 배송 완료 주문이다. 고객마다 그 주문들의 review_score를 평균하고, 리뷰가 하나도 없는 고객은 값이 없어 '값 없음'으로 묶인다. 이 고객에게도 집계할 주문 행이 있으므로 행을 남기고, 평균은 비운다. 나머지 두 행은 그 구간 고객의 배송 완료 주문 점수의 평균이다. divisor_does_not_keep_the_row_of_unsold_products: 결과는 '100 미만', '100 이상' 두 행이고 값은 그 구간 상품의 배송 완료 상품 항목 수를 상품 수로 나눈 것이다. 팔리지 않은 상품은 '값 없음'으로 묶이는데, 나누어질 order_item_count에는 원본 행이 없고 product_count(gold.dim_products)에만 있다. 나누는 지표의 원본 행은 보지 않으므로 이 행을 뺀다.",
+    "canon": "ontology/CLAUDE.md:66, src/text_to_sql/ir.py:481, ontology/metrics/review.yaml:12, ontology/metrics/product_count.yaml:18, ontology/metrics/order_item_count.yaml:20",
+    "wrong_reading": "첫 사례: 지표 값이 비면 원본 행이 있어도 '값 없음' 행을 뺀다. 둘째 사례: 나누는 지표에 원본 행이 있으면 '값 없음' 행을 0으로 남긴다"
+  }
+]
