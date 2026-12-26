@@ -74,7 +74,7 @@
 
 - 평가 r20의 should 하나: `minus` 뒤의 `running_total`을 받을지. 다른 하나("값 없음" 행)는 사용자 결정대로 집계할 원본 행이 있을 때만 남기게 고쳤다(`compiler.py`의 `has_rows`). 저장된 응답(개발용 146, 오역 29)의 채점은 모두 같았다.
 - D13에서 찾은 것: 나눈 값만 있다는 되짚기를 받고 LLM이 평균을 합계로 바꿔 맞던 답을 잃었다(한 번).
-- PR 65의 2라운드 should 둘: `docs/plan.md`에 테스트용 보완이 "구현 전에 만든다"의 예외이고 온톨로지와 IR을 받지 않은 작성자가 쓴다고 적기(문장을 사용자에게 보이고 확인), 다시 재는 조건을 `run-evaluation` 스킬에만 두고 `docs/plan.md`와 `eval/CLAUDE.md`는 가리키기.
+- PR 65의 2라운드 should 둘: `docs/plan.md` 평가 절의 "구현 전에 만든다"를 예외로 두지 않고 원칙 자체를 고치기(사용자 결정 2026-12-26. 고친 문장은 사용자 확인 뒤 적는다), 다시 재는 조건을 `run-evaluation` 스킬에만 두고 `docs/plan.md`와 `eval/CLAUDE.md`는 가리키기.
 - 묶음마다 큰 순서로 누적하는 표기(카테고리마다 따로 하는 ABC 분석). 사용자 결정으로 미룬다. 이 꼴의 질문이 나오면 넣는다.
 - `divide`의 `metric`에 `ValueAggregate`의 이름을 받을지(r18 F7). 지금은 받지 않는다고 설명에 적었다.
 - Databricks 방언을 확인할 때 경과 기간의 `month`를 본다. DuckDB의 `DATE_DIFF`는 달의 경계를 세는데, Databricks의 `DATEDIFF(MONTH, ...)`는 꽉 찬 달을 세는 것으로 안다(문서로 확인하지 않음).
