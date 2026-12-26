@@ -50,6 +50,12 @@ CASES = {
     "빠지는 행까지 넣은 순위": Asked({**RANKED, "metrics": [{**PLACE, "calc": [{"type": "rank"}]}]}, 1),
     "빠지는 행까지 넣는다고 적은 순위": Asked(
         {**RANKED, "metrics": [{**PLACE, "calc": [{"type": "rank", "after_having": False}]}]}, 0),
+    "꼴찌부터 놓은 순위": Asked({"metrics": [{**PLACE, "calc": [{"type": "rank"}]}], "dimensions": STATE,
+        "order_by": [{"by": "place", "direction": "desc"}]}, 1),
+    "1위부터 놓은 순위": Asked({"metrics": [{**PLACE, "calc": [{"type": "rank"}]}], "dimensions": STATE,
+        "order_by": [{"by": "place"}]}, 0),
+    "순위 옆의 값으로 정렬함": Asked({"metrics": [{"id": "order_count"}, {**PLACE, "calc": [{"type": "rank"}]}],
+        "dimensions": STATE, "order_by": [{"by": "order_count", "direction": "desc"}]}, 0),
     "판매자의 주로 나눔": Asked(
         {"metrics": [{"id": "seller_count", "split_by": {"customer_state": "seller_state"}}], "dimensions": STATE}, 0),
     "고객의 주가 맞다고 적음": Asked({"metrics": [{"id": "seller_count", "split_by": {}}], "dimensions": STATE}, 0),

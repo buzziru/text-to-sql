@@ -150,6 +150,11 @@ class DimensionRef(_Model):
 
     @model_validator(mode="after")
     def _check(self) -> Self:
+        if self.id is None and self.elapsed is None and self.name is not None:
+            raise ValueError(
+                "결과의 차원을 이름으로 고르는 조건은 having에 적는다. "
+                "filters의 차원에는 온톨로지의 id나 elapsed를 적는다"
+            )
         if (self.id is None) == (self.elapsed is None):
             raise ValueError("id와 elapsed 가운데 하나만 쓴다")
         if self.elapsed is not None:
@@ -481,20 +486,18 @@ class EntityDimension(Counted):
     없음"으로 남긴다. "값 없음" 행은 지표로 집계할 원본 행이 있으면 지표가 비어도 남기고, 없으면
     뺀다(팔리지 않은 상품의 평균 판매 개수). 개체 속성이 온톨로지 차원으로 있으면 `DimensionRef`를 쓴다.
 
-    `bins`는 `DimensionRef`처럼 값을 구간으로 묶는다. `top_percent`는 값이 큰 개체부터 그 비율까지면
-    참, 나머지면 거짓이다. 비율을 곱하는 전체 수는 집계할 행이 있는 개체의 수다. 경계를 목록으로 적으면 크기가
-    다른 구간으로 나눈다. [5, 20]의 값은 "상위 5%",
-    "상위 5~20%", "나머지"이고, 조건의 값에도 그 이름을 적는다. `ntile`은 값이 큰 개체부터 개체 수가 같은 n개
-    등급으로 나눈 번호이고 1이 가장
-    크다. 개체 수가 나누어떨어지지 않으면 앞 등급부터 하나씩 더 넣고, 값이 같으면 식별자 순서로 나눈다.
-    셋은 함께 쓰지 않고, 셋 다 없으면 값
+    `bins`는 `DimensionRef`처럼 값을 구간으로 묶는다. `top_percent`는 값이 큰 개체부터 그 비율까지면 참,
+    나머지면 거짓이다. 비율을 곱하는 전체 수는 집계할 행이 있는 개체의 수다. 경계를 목록으로 적으면 크기가 다른
+    구간으로 나눈다. [15, 40]의 값은 "상위 15%", "상위 15~40%", "나머지"이고, 조건의 값에도 그 이름을 적는다.
+    `ntile`은 값이 큰 개체부터 개체 수가 같은 n개 등급으로 나눈 번호이고 1이 가장 크다. 개체 수가 나누어떨어지지
+    않으면 앞 등급부터 하나씩 더 넣고, 값이 같으면 식별자 순서로 나눈다. 셋은 함께 쓰지 않고, 셋 다 없으면 값
     그대로 나눈다.
     `cumulative_share`는 값이 큰 개체부터 더한 비중(%)으로 등급을 나누고 A, B, C로 적는다. ABC 분석은 [80, 95]이고, 자기
     값까지 더한 비중이 80% 이하면 A, 95% 이하면 B, 나머지는 C다. 조건의 값에도 "A"처럼 적는다. 다른 셋과 함께 쓰지
     않고, 비율이나 `minus`, `divide`를 붙인 값에는 쓰지 않는다.
-    개체를 고르기만 할 때는 IR의 `filters`에 `MetricFilter`를 쓴다. 지표로 고른 개체끼리 등급을 매기려면(주문이
-    50건 이상인 판매자끼리 매출 4등급) `per`가 같은 `MetricFilter`를 이 `filters`에 적는다. 고르지 않은 개체는
-    결과에서도 빠지므로 IR의 `filters`에 되풀이하지 않는다. IR의 `filters`에만 적으면 등급은 모든 개체에서 매긴다.
+    개체를 고르기만 할 때는 IR의 `filters`에 `MetricFilter`를 쓴다. 지표로 고른 개체끼리 등급을 매기려면 `per`가
+    같은 `MetricFilter`를 이 `filters`에 적는다. 고르지 않은 개체는 결과에서도 빠지므로 IR의 `filters`에
+    되풀이하지 않는다. IR의 `filters`에만 적으면 등급은 모든 개체에서 매긴다.
 
     `per`에 개체를 둘 이상 적는 방법과 `minus`, `divide`는 `MetricFilter`와 같다. 상품의 평균 판매 가격 구간은
     metric product_amount, divide order_item_count, per product다. 한 주문에서 같은 상품을 산 개수별 매출은 per
@@ -571,9 +574,8 @@ class PairDimension(_Model):
     결과 열은 `name`과 `<name>_2`이고, 글자순으로 앞선 값이 `name`에 온다. 순서만 다른 짝은 하나로 보고, 값이 없는
     상품은 짝에서 뺀다. 한 주문이 여러 짝에 들 수 있고, 짝이 없는 주문은 결과에 들지 않는다.
 
-    상품 항목의 값에 건 조건은 짝의 양쪽에 모두 걸린다(둘 다 100헤알 이상인 짝은 item_price >= 100). 한쪽만 고르는
-    조건은 적지 못한다. `same`은 양쪽의 값이 같아야 하는 차원이다. 한 판매자가 두 상품을 모두 보낸 짝은 pair product,
-    same ["seller"]다.
+    상품 항목의 값에 건 조건은 짝의 양쪽에 모두 걸린다. 한쪽만 고르는 조건은 적지 못한다. `same`은 양쪽의 값이
+    같아야 하는 차원이다. 한 판매자가 두 상품을 모두 보낸 짝은 pair product, same ["seller"]다.
 
     지표에는 `calc`로 `share` 하나만 쓴다. 분모는 결과에 나올 수 있는 짝이 하나라도 있는 주문이고, 한 주문이 여러 짝에
     들어 비중의 합은 100%를 넘을 수 있다. `each`, `split_by`, `totals`, 개체마다 집계하는 차원과 함께 쓰지
@@ -724,7 +726,7 @@ class Rank(_Model):
     `divide` 뒤에 `rank`를 잇는다.
     1위부터 놓으려면 이 열을 오름차순으로 정렬한다.
     `is_unique`면 값이 같은 행에도 차원값 순서로 서로 다른 번호를 매긴다(순번).
-    `after_having`이면 `having`을 만족하는 행끼리 매긴다(주문이 300건 이상인 주끼리의 순위).
+    `after_having`이면 `having`을 만족하는 행끼리 매긴다.
     """
 
     type: Literal["rank"]
@@ -1113,12 +1115,11 @@ class DimensionHaving(_Model):
 class Spread(_Model):
     """차원 하나의 값을 열로 놓은 교차표. 나머지 차원은 행에 남고, 칸에는 지표 하나의 값이 들어간다.
 
-    `dimension`은 `dimensions`의 참조 이름이다. `n`은 열로 놓을 값의 수이고, `calc`를 하기 전의 지표를 그 차원으로만
-    나눠 구한 값이 큰 것부터 고른다. 이때 빈 값은 고르지 않는다. 월을 행으로, 판매 개수가 많은 카테고리 5개를 열로
-    보려면 `dimensions`에 월과 product_category를 두고 `spread`에 product_category와 5를 적는다. `n`이 없으면 모든
-    값이 열이 된다. 질문이 열이나 교차표를 말했을 때만 쓴다. "표로 보여 줘"만으로는 쓰지 않는다. 그때는 두
-    차원을 모두 행으로 둔다. 열마다 조건을 적을 수 있으면
-    지표별 `filters`로도 된다.
+    `dimension`은 `dimensions`의 참조 이름이다. `n`은 열로 놓을 값의 수이고, `calc`를 하기 전의 지표를 그
+    차원으로만 나눠 구한 값이 큰 것부터 고른다. 이때 빈 값은 고르지 않는다. 주문 요일을 행으로, 주문이 많은 고객
+    주 3개를 열로 보려면 `dimensions`에 주문 요일과 customer_state를 두고 `spread`에 customer_state와 3을
+    적는다. `n`이 없으면 모든 값이 열이 된다. 질문이 열이나 교차표를 말했을 때만 쓴다. "표로 보여 줘"만으로는
+    쓰지 않는다. 그때는 두 차원을 모두 행으로 둔다. 열마다 조건을 적을 수 있으면 지표별 `filters`로도 된다.
     """
 
     dimension: str

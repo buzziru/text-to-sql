@@ -33,7 +33,7 @@ def points_to_confirm(response: Response, ontology: Ontology) -> list[str]:
     ir = response.ir
     return [*_ranges_left_out(ir), *_places_left_out(ir, ontology), *_wholes_left_out(ir), *_values_left_out(ir),
             *_percents_written_whole(ir), *_top_not_chosen(ir), *_graded_before_choosing(ir),
-            *_ranked_before_having(ir)]
+            *_ranked_before_having(ir), *_last_place_first(ir)]
 
 
 def _ranges_left_out(ir: IR) -> Iterator[str]:
@@ -163,3 +163,13 @@ def _places_left_out(ir: IR, ontology: Ontology) -> Iterator[str]:
                         f'split_by에 {{"{dimension.ref}": "{own}"}}를 적고, {dimension.id}로 나누는 것이 맞으면 '
                         "split_by를 {}로 적는다"
                     )
+
+
+def _last_place_first(ir: IR) -> Iterator[str]:
+    """순위가 낮은 행부터 놓는 정렬."""
+    ranks = {metric.ref for metric in ir.metrics if metric.calc and isinstance(metric.calc[-1], Rank)}
+    for order in ir.order_by:
+        if order.by in ranks and order.direction == "desc":
+            yield (
+                f"{order.by}: 값이 순위라 desc로 정렬하면 순위가 낮은 행부터 놓인다. 1위부터 놓으려면 asc로 적는다"
+            )

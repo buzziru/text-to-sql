@@ -293,6 +293,9 @@ INVALID = {
     "id도 elapsed도 없다": Invalid(
         "id와 elapsed 가운데 하나만 쓴다",
         {"metrics": METRIC, "filters": [dimension_filter({"grain": "month"}, "=", 1)]}),
+    "결과 차원의 이름을 filters에 적는다": Invalid(
+        "고르는 조건은 having에 적는다",
+        {"metrics": METRIC, "filters": [dimension_filter({"name": "top"}, "=", True)]}),
     "elapsed에 grain을 쓴다": Invalid(
         "elapsed에는 grain을 쓰지 않는다",
         {

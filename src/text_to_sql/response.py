@@ -91,7 +91,16 @@ def validate_response(response: Response, ontology: Ontology) -> Problems:
 def response_problems(response: Response, ontology: Ontology) -> list[str]:
     """`validate_response`가 찾은 문제를 LLM에 알려 줄 문장으로 적는다."""
     found = validate_response(response, ontology)
-    return [f"온톨로지에 없는 id: {reference}" for reference in found.missing] + found.rejected
+    return [_missing_problem(*reference, ontology) for reference in found.missing] + found.rejected
+
+
+def _missing_problem(kind: str, id_: str, ontology: Ontology) -> str:
+    if kind == "concept" and id_ in ontology.dimensions:
+        return (
+            f"{id_}: per에는 개체만 적는다. 결과의 행을 지표로 고르는 조건은 having에 적고, "
+            "남은 행끼리 순위를 매기려면 after_having을 true로 둔다"
+        )
+    return f"온톨로지에 없는 id: {(kind, id_)}"
 
 
 def _term_problems(clarification: Clarification, ontology: Ontology) -> Iterator[str]:
