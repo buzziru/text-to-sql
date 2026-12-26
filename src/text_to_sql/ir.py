@@ -17,7 +17,7 @@ from dataclasses import dataclass, replace
 from datetime import date
 from enum import StrEnum
 from itertools import pairwise
-from typing import Annotated, Literal, Self
+from typing import Annotated, Any, Literal, Self
 
 from pydantic import (
     AfterValidator,
@@ -893,7 +893,7 @@ class Divide(Measure):
     `ValueAggregate`에 붙인 이름은 적지 못한다.
 
     `filters`, `split_by`, `each`는 `Minus`처럼 나눌 지표에만 걸린다(그날 판매 수를 앞 기간의
-    하루 평균으로 나눔). 두 지표의 `filters`와 `split_by`가
+    하루 평균으로 나눔). `split_by`를 적지 않으면 열에 있는 같은 지표의 것을 따른다. 두 지표의 `filters`와 `split_by`가
     같고 온톨로지에 그 비율 지표가 있으면 그 지표를 쓴다.
     같은 지표를 더 넓은 묶음의 값으로 나눌 때는 `share`를 쓴다. 행마다의 비율 옆에 전체 비율을 놓으려면
     나누어질 지표와 `divide`의 `split_by`에 모두 `null`을 적는다.
@@ -1181,19 +1181,61 @@ def _adds_nothing(divide: Divide, named: MetricRef) -> bool:
     )
 
 
-def _with_split_turned(measure: object, refs: dict[str, str]) -> object:
-    """뒤집힌 `split_by`를 `calc`까지 바로잡는다. `refs`는 결과 차원의 id나 이름을 참조 이름에 잇는다."""
+def _dimension_refs(dimensions: list[object]) -> dict[str, str]:
+    """결과 차원의 참조 이름과, 한 번만 쓴 id를 참조 이름에 잇는다."""
+    pairs = [
+        (item, item) if isinstance(item, str) else (item.get("id"), item.get("name") or item.get("id"))
+        for item in dimensions if isinstance(item, str | dict)
+    ]
+    ids = [id_ for id_, _ in pairs]
+    by_id = {id_: ref for id_, ref in pairs if id_ and ref and ids.count(id_) == 1}
+    return by_id | {ref: ref for _, ref in pairs if ref}
+
+
+def _with_split_aligned(measure: object, refs: dict[str, str]) -> object:
+    """`calc`까지 `split_by`를 고친다. 뒤집은 짝은 되돌리고, id로 적은 키는 참조 이름으로 바꾼다.
+
+    같은 차원끼리의 짝은 뺀다. `minus`에서는 나눌 지표의 `null`을 되돌리는 표기라 남긴다.
+    """
     if not isinstance(measure, dict):
         return measure
-    turned = dict(measure)
+    aligned = dict(measure)
     if isinstance(split := measure.get("split_by"), dict):
-        turned["split_by"] = dict(
-            (refs[target], ref) if ref not in refs and isinstance(target, str) and target in refs else (ref, target)
+        turned = [
+            (target, ref) if ref not in refs and isinstance(target, str) and target in refs else (ref, target)
             for ref, target in split.items()
-        )
+        ]
+        aligned["split_by"] = {
+            refs.get(ref, ref): target for ref, target in turned
+            if measure.get("type") == "minus" or not isinstance(target, str) or ref not in refs
+            or refs.get(target) != refs[ref]
+        }
     if isinstance(calcs := measure.get("calc"), list):
-        turned["calc"] = [_with_split_turned(calc, refs) for calc in calcs]
-    return turned
+        aligned["calc"] = [_with_split_aligned(calc, refs) for calc in calcs]
+    return aligned
+
+
+def _with_divisors_split(metrics: list[Any]) -> list[Any]:
+    """`split_by`를 적지 않은 나눌 지표에, 열에 하나뿐인 같은 지표의 `split_by`를 적는다."""
+    columns = [metric for metric in metrics if isinstance(metric, dict) and not metric.get("calc")]
+    ids = [metric.get("id") for metric in columns]
+    splits = {
+        metric["id"]: split for metric in columns
+        if isinstance(metric.get("id"), str) and ids.count(metric["id"]) == 1
+        and isinstance(split := metric.get("split_by"), dict) and split and None not in split.values()
+    }
+
+    def follow(calc: object) -> object:
+        if not isinstance(calc, dict) or calc.get("type") != "divide" or "split_by" in calc:
+            return calc
+        target = calc.get("metric")
+        return {**calc, "split_by": splits[target]} if isinstance(target, str) and target in splits else calc
+
+    return [
+        {**metric, "calc": [follow(calc) for calc in metric["calc"]]}
+        if isinstance(metric, dict) and isinstance(metric.get("calc"), list) else metric
+        for metric in metrics
+    ]
 
 
 def _named_dimension(item: object) -> str | None:
@@ -1232,20 +1274,13 @@ class IR(_Model):
 
     @model_validator(mode="before")
     @classmethod
-    def _turn_reversed_splits(cls, data: object) -> object:
-        """키와 값을 뒤집어 적은 `split_by`를 바로잡는다.
-
-        키가 결과의 차원이 아니고 값이 결과의 차원일 때만 뒤집는다.
-        """
+    def _align_splits(cls, data: object) -> object:
+        """뜻이 하나로 정해지는 `split_by` 표기를 바로잡고, 나눌 지표가 열에 있는 같은 지표의 것을 따르게 한다."""
         if not isinstance(data, dict) or not isinstance(data.get("metrics"), list):
             return data
-        refs: dict[str, str] = {}
-        for item in data.get("dimensions") or []:
-            if isinstance(item, str):
-                refs[item] = item
-            elif isinstance(item, dict) and (ref := item.get("name") or item.get("id")):
-                refs |= {key: ref for key in (item.get("id"), ref) if key}
-        return {**data, "metrics": [_with_split_turned(metric, refs) for metric in data["metrics"]]}
+        refs = _dimension_refs(data.get("dimensions") or [])
+        metrics = [_with_split_aligned(metric, refs) for metric in data["metrics"]]
+        return {**data, "metrics": _with_divisors_split(metrics)}
 
     @model_validator(mode="before")
     @classmethod

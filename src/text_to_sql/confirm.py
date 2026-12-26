@@ -21,19 +21,30 @@ from text_to_sql.ir import (
     per_concepts,
 )
 from text_to_sql.ontology import Ontology
-from text_to_sql.response import Answer, Response
+from text_to_sql.response import Answer, Clarification, NewTerm, Response
 
 _LEAST_PERCENT = 5
 
 
 def points_to_confirm(response: Response, ontology: Ontology) -> list[str]:
-    """답의 IR에서 적지 않고 넘어간 선택. 적어도 되고 비워도 되는 칸이라 검증에는 걸리지 않는다."""
+    """답의 IR에서 적지 않고 넘어간 선택과, 묻지 않아도 될 수 있는 되묻기. 형식에는 맞아 검증에는 걸리지 않는다."""
+    if isinstance(response, Clarification):
+        return list(_asked_without_need(response))
     if not isinstance(response, Answer):
         return []
     ir = response.ir
     return [*_ranges_left_out(ir), *_places_left_out(ir, ontology), *_wholes_left_out(ir), *_values_left_out(ir),
             *_percents_written_whole(ir), *_top_not_chosen(ir), *_graded_before_choosing(ir),
             *_ranked_before_having(ir), *_last_place_first(ir), *_off_the_default_date(ir, ontology)]
+
+
+def _asked_without_need(response: Clarification) -> Iterator[str]:
+    """온톨로지가 되물으라고 정하지 않은 말만 되묻는 것."""
+    if all(isinstance(term, NewTerm) for term in response.terms):
+        yield (
+            f"{', '.join(term.term for term in response.terms)}의 뜻을 되물었다. 온톨로지의 정의나 질문의 다른 말로 "
+            "뜻이 하나로 정해지면 답하고, 아니면 그대로 되묻는다"
+        )
 
 
 def _ranges_left_out(ir: IR) -> Iterator[str]:
@@ -190,6 +201,6 @@ def _off_the_default_date(ir: IR, ontology: Ontology) -> Iterator[str]:
         if defaults and ranges and not defaults & ranges and not entities:
             yield (
                 f"{metric.ref}: 기간을 {', '.join(sorted(ranges))}에 걸었는데 이 지표의 기준 날짜는 "
-                f"{', '.join(sorted(defaults))}다. 질문이 그 날짜를 직접 말했으면 그대로 답하고, "
-                "말하지 않았으면 기준 날짜에 건다"
+                f"{', '.join(sorted(defaults))}다. 질문이 언제 도착했거나 작성했는지를 "
+                "말했으면 그대로 답한다. 배송 완료나 지연처럼 상태를 이르는 말뿐이면 기준 날짜에 건다"
             )

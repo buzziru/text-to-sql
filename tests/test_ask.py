@@ -6,7 +6,7 @@ from pydantic import TypeAdapter
 from text_to_sql.ask import ask
 from text_to_sql.llm import InvalidResponse, Message, StoppedEarly, parse
 from text_to_sql.ontology import load_ontology
-from text_to_sql.response import Answer
+from text_to_sql.response import Answer, Clarification
 
 ONTOLOGY = load_ontology()
 
@@ -84,6 +84,24 @@ def test_retried_answer_is_looked_at_once_more() -> None:
     assert [bool(attempt.doubts) for attempt in reply.attempts] == [False, True, False]
     assert reply.response == reply.attempts[-1].response
     assert [message.role for message in llm.received[2]] == ["system", "user", "assistant", "user", "assistant", "user"]
+
+
+NEW_TERM = '{"source": "new", "term": "주", "question": "어느 주인가요?", "options": ["고객 주", "판매자 주"]}'
+
+
+def test_needless_question_is_looked_at_before_it_reaches_the_user() -> None:
+    asks = f'{{"kind": "clarify", "terms": [{NEW_TERM}]}}'
+    kept = ask("주별 주문 수는?", "지시", Scripted(asks, asks), ONTOLOGY)
+    assert [bool(attempt.doubts) for attempt in kept.attempts] == [True, False]
+    assert isinstance(kept.response, Clarification)
+    answered = ask("주별 판매자 수는?", "지시", Scripted(asks, DOUBTED, GOOD), ONTOLOGY)
+    assert [bool(attempt.doubts) for attempt in answered.attempts] == [True, True, False]
+    assert isinstance(answered.response, Answer)
+
+
+def test_question_the_ontology_asks_for_goes_straight_to_the_user() -> None:
+    known = '{"kind": "clarify", "terms": [{"source": "glossary", "term": "단골"}]}'
+    assert len(ask("단골은 몇 명이야?", "지시", Scripted(known), ONTOLOGY).attempts) == 1
 
 
 def test_retried_answer_is_kept_when_the_last_look_breaks_it() -> None:

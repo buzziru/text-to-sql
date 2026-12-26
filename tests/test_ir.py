@@ -9,6 +9,7 @@ from rule_sql import LOADED
 
 from text_to_sql.ir import (
     IR,
+    Divide,
     MetricRef,
     Scalar,
 )
@@ -1175,11 +1176,57 @@ def _split(split_by: dict[str, str | None], dimension: dict[str, str]) -> IR:
     return IR.model_validate({"metrics": metrics, "dimensions": [dimension]})
 
 
-def test_reversed_split_is_turned() -> None:
-    by_id, by_name = {"id": "customer_state"}, {"id": "customer_state", "name": "state"}
-    reversed_split: dict[str, str | None] = {"seller_state": "customer_state"}
-    assert _split(reversed_split, by_id) == _split({"customer_state": "seller_state"}, by_id)
-    assert _split(reversed_split, by_name) == _split({"state": "seller_state"}, by_name)
+class Written(NamedTuple):
+    split_by: dict[str, str | None]
+    name: str
+    read: dict[str, str | None]
+
+
+WRITTEN = {
+    "키와 값을 뒤집음": Written({"seller_state": "customer_state"}, "state", {"state": "seller_state"}),
+    "뒤집고 값에 이름을 적음": Written({"seller_state": "state"}, "state", {"state": "seller_state"}),
+    "키에 이름 대신 id를 적음": Written({"customer_state": "seller_state"}, "state", {"state": "seller_state"}),
+}
+
+
+@pytest.mark.parametrize("case", WRITTEN.values(), ids=WRITTEN.keys())
+def test_reversed_split_is_turned(case: Written) -> None:
+    dimension = {"id": "customer_state", "name": case.name}
+    assert _split(case.split_by, dimension) == _split(case.read, dimension)
+
+
+def test_split_by_the_same_dimension_is_dropped() -> None:
+    metric = {"id": "order_count", "split_by": {"customer_state": "state"}}
+    ir = IR.model_validate({"metrics": [metric], "dimensions": [{"id": "customer_state", "name": "state"}]})
+    assert isinstance(ir.metrics[0], MetricRef)
+    assert ir.metrics[0].split_by == {}
+
+
+BY_SELLER = {"id": "seller_count", "split_by": {"customer_state": "seller_state"}}
+
+
+class Divided(NamedTuple):
+    columns: list[dict[str, Any]]
+    divisor: dict[str, Any]
+    split_by: dict[str, str | None]
+
+
+DIVIDED = {
+    "열의 기준을 따름": Divided([BY_SELLER], {}, {"customer_state": "seller_state"}),
+    "나눌 지표에 따로 적음": Divided([BY_SELLER], {"split_by": {}}, {}),
+    "같은 지표의 열이 둘": Divided([BY_SELLER, {"id": "seller_count", "name": "reached"}], {}, {}),
+    "나누지 않은 열": Divided([{"id": "seller_count", "split_by": {"customer_state": None}}], {}, {}),
+}
+
+
+@pytest.mark.parametrize("case", DIVIDED.values(), ids=DIVIDED.keys())
+def test_divisor_is_split_like_its_column(case: Divided) -> None:
+    divide = {"type": "divide", "metric": "seller_count"} | case.divisor
+    ratio = {"id": "order_count", "name": "ratio", "calc": [divide]}
+    ir = IR.model_validate({"metrics": [*case.columns, ratio], "dimensions": [{"id": "customer_state"}]})
+    last = ir.metrics[-1]
+    assert isinstance(last, MetricRef)
+    assert [calc.split_by for calc in last.calc if isinstance(calc, Divide)] == [case.split_by]
 
 
 def test_split_by_an_unknown_dimension_is_still_rejected() -> None:
