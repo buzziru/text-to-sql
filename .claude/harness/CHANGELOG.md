@@ -185,3 +185,4 @@
 | 2026-12-26 | 보완 | domain-fact | `ontology/CLAUDE.md` | `default_time_dimension`에 무엇을 적고 언제 비우는지 적음 | 지표마다 기준 날짜가 없어 같은 질문의 기간을 주문일과 수령일로 오가며 셈 | `tests/test_ontology.py`가 비운 지표를 대조 | 요청: 2026-12-26 |
 | 2026-12-26 | 보완 | mechanical | `.claude/hooks/test_marks.py`, `.claude/skills/run-evaluation/SKILL.md` | 표시한 테스트가 그 커밋에 있었으면 뒤 커밋에서 지워도 막지 않고 목록에 알림 | 한 브랜치에서 넣었다가 빼는 기능의 테스트를 지울 수 없었음 | `tests/test_test_marks.py` | 요청: 2026-12-26 |
 | 2026-12-26 | 보완 | domain-fact | `ontology/CLAUDE.md`, `src/CLAUDE.md` | 정의와 규칙을 더하는 기준을 두고, IR 설명도 따르게 함 | 문항 하나의 답을 정하는 문장을 규칙으로 쓰려 했고, 이미 있는 0과 빈 값의 규칙과 어긋남 | 폴더 규약 | 요청: 2026-12-26 |
+| 2026-12-26 | 보완 | domain-fact | `ontology/CLAUDE.md` | 질문이 정의와 다르게 말할 때의 원칙을 한 곳에만 두고, 규칙의 범위를 원칙과 예외로 적을지 열거할지 고르는 기준을 둠 | 날짜 규칙에만 적혀 있어 합계 행처럼 적지 않은 규칙에서는 질문을 따르는지 알 수 없었음 | 폴더 규약 | 요청: 2026-12-26 |
