@@ -1,37 +1,10 @@
 #!/usr/bin/env node
-// 대기 목록에 관찰·답·철회·회고·검사 통과를 한 줄 더한다(formats 3·8절). 병렬 검토면 검사 통과 뒤 diff를 나눠 쓴다(3-7).
-import { execSync, execFileSync } from 'node:child_process';
-import fs from 'node:fs';
-import path from 'node:path';
-import { TYPES, SOURCES, ANSWERS, projectRoot, queuePath, readQueue, appendQueue, currentTask, parseArgs, relPath, git, readConfig, checkItemErrors, harnessRange, sides, reviewDir } from './lib.mjs';
+// 대기 목록에 관찰·답·철회·회고·검사 통과를 한 줄 더한다(formats 3·8절).
+import { execSync } from 'node:child_process';
+import { TYPES, SOURCES, ANSWERS, projectRoot, queuePath, readQueue, appendQueue, currentTask, parseArgs, relPath, git, readConfig, checkItemErrors } from './lib.mjs';
 
 function fail(msg) { process.stderr.write(msg + '\n'); process.exit(1); }
 
-// 3-7: 평가 쪽과 나머지의 diff를 _workspace/review/<작업>/<head>/에 쓰고 경로를 낸다.
-// base는 이 작업의 마지막 eval-start 가운데 head가 아니고 head의 조상인 커밋, 없으면 origin/main과의 merge-base다.
-function writeDiffs(root, entries, config, head) {
-  const range = harnessRange(root, 'origin/main', 'HEAD');
-  if (!range) { process.stderr.write('origin/main과의 merge-base를 찾지 못해 나눈 diff를 만들지 않았다.\n'); return; }
-  const task = currentTask(root);
-  const ancestor = (c) => { try { git(['merge-base', '--is-ancestor', c, 'HEAD'], root); return true; } catch { return false; } };
-  const prev = entries.filter((e) => e.kind === 'eval-start' && e.task === task && typeof e.commit === 'string' && e.commit !== head && ancestor(e.commit)).at(-1);
-  const base = prev ? prev.commit : range.mb;
-  const files = git(['-c', 'core.quotepath=false', 'diff', '--name-only', '--no-renames', base, 'HEAD'], root).split(/\r?\n/).filter(Boolean);
-  const { evalSide } = sides(root, range, config);
-  const dir = path.join(reviewDir(root), ...task.split('/'), head);
-  fs.mkdirSync(dir, { recursive: true });
-  console.log('base ' + base);
-  for (const [name, list] of [['outputs.diff', files.filter(evalSide)], ['rest.diff', files.filter((f) => !evalSide(f))]]) {
-    const out = path.join(dir, name);
-    fs.rmSync(out, { force: true });
-    if (!list.length) continue;
-    // 파일마다 따로 돌려 이어 쓴다. 한 명령에 모두 넘기면 Windows 명령줄 길이(약 32K자)를 넘을 수 있다.
-    const fd = fs.openSync(out, 'w');
-    try { for (const f of list) execFileSync('git', ['-c', 'core.quotepath=false', 'diff', '--no-renames', base, 'HEAD', '--', ':(literal)' + f], { cwd: root, stdio: ['ignore', fd, 'pipe'] }); }
-    finally { fs.closeSync(fd); }
-    console.log(name + ' ' + out);
-  }
-}
 const given = (v) => v !== undefined && v !== true;
 
 const a = parseArgs(process.argv.slice(2));
@@ -83,8 +56,6 @@ if (cmd === 'observe') {
   const commit = git(['rev-parse', 'HEAD'], root);
   appendQueue(file, { kind: 'check-pass', commit, tree: git(['rev-parse', 'HEAD^{tree}'], root) });
   console.log(commit);
-  const config = readConfig(root);
-  if (config.review === 'parallel') writeDiffs(root, entries, config, commit);
 } else {
   fail('사용법: record.mjs observe|decide|retract|retro|checks [옵션]');
 }

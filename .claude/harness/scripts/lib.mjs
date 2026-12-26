@@ -52,7 +52,6 @@ export const queuePath = (root) => path.join(commonDir(root), 'solo-harness', 'q
 // findings는 기본 작업 트리(공통 디렉터리의 부모)의 _workspace/findings/에 둔다(formats 1절). 어느 worktree에서 쓰고 읽어도 같은 곳이다.
 export const findingsDir = (root) => path.join(path.dirname(commonDir(root)), '_workspace', 'findings');
 // 나눈 diff도 같은 기본 작업 트리의 _workspace/review/에 둔다(formats 1절).
-export const reviewDir = (root) => path.join(path.dirname(commonDir(root)), '_workspace', 'review');
 
 export function currentTask(root) {
   return git(['rev-parse', '--abbrev-ref', 'HEAD'], root);
@@ -160,7 +159,7 @@ export function harnessRange(root, base = 'origin/main', head = 'HEAD') {
 // outputs의 항목은 디렉터리면 그 아래 모든 파일, 파일이면 그 파일 하나다.
 const under = (root, list, p) => list.map((o) => relPath(root, o).replace(/\/+$/, '')).some((o) => p === o || p.startsWith(o + '/'));
 
-// 하네스 쪽 파일, 평가 쪽 파일, 평가 생략 조건(formats 7-3). guard의 평가 생략 판정과 record.mjs checks의 diff 나누기가 함께 쓴다.
+// 하네스 쪽 파일, 평가 쪽 파일, 평가 생략 조건(formats 7-3). guard의 평가 생략 판정이 쓴다.
 export function sides(root, range, config) {
   const listed = new Set(range.newRows.flatMap((r) => [...cellPaths(r[3]), ...cellPaths(r[6])]).map((p) => relPath(root, p)));
   // 첫 구축 PR(근거 build 행)은 .gitignore에 _workspace/ 줄을 더하므로 .gitignore도 하네스 쪽이다.
@@ -170,6 +169,12 @@ export function sides(root, range, config) {
   const evalSide = (p) => !harnessSide(p) && (!outputs || under(root, outputs, p));
   const skip = outputs ? !range.changed.some(evalSide) : range.newRows.length > 0 && range.changed.every(harnessSide);
   return { harnessSide, evalSide, skip };
+}
+
+// 평가한 커밋 뒤에 바뀌어 다시 평가해야 하는 산출물. 무엇이 산출물인지는 review_diffs.py의 is_output과 같다.
+export function staleOutputs(root, changed, config) {
+  return changed.filter((p) => path.posix.basename(p) !== 'CLAUDE.md' && under(root, config.outputs || [], p)
+    && !under(root, config.no_reevaluation || [], p));
 }
 
 // 6-3 findings. 라운드 번호는 파일 이름의 N, 숫자 순으로 정렬한다.

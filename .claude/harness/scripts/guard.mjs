@@ -5,7 +5,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { projectRoot, readConfig, queuePath, findingsDir, readQueue, appendQueue, addTree, removeTree, currentTask, normPath, relPath, reasonOf, git, pending, pendingMarkdown, harnessRange, sides, readRounds, findingObservations } from './lib.mjs';
+import { projectRoot, readConfig, queuePath, findingsDir, readQueue, appendQueue, addTree, removeTree, currentTask, normPath, relPath, reasonOf, git, pending, pendingMarkdown, harnessRange, sides, staleOutputs, readRounds, findingObservations } from './lib.mjs';
 
 const SCRIPTS = path.dirname(fileURLToPath(import.meta.url));
 
@@ -155,10 +155,9 @@ function prChecks(root, cwd, cmd, task, head, tree) {
     // 2. pr-verdict: 마지막 라운드에 must가 없어야 통과
     const musts = (last.data.findings || []).filter((f) => f.severity === 'must');
     if (musts.length) return block('pr-verdict', last.ref + '에 must 지적이 ' + musts.length + '개 있다(' + musts.map((f) => f.id).join(', ') + '). 고치고 다시 평가한다.');
-    // 3. pr-stale: 평가한 commit 뒤에 입력 파일이 바뀌었으면 막는다
-    // inputs가 절대 경로나 ./x 꼴이어도 git diff의 저장소 기준 경로와 맞춘다.
-    const stale = last.data.inputs.map((f) => relPath(root, f)).filter((f) => changedSince.includes(f));
-    if (stale.length) return block('pr-stale', '평가 뒤 입력 파일이 바뀌었다: ' + stale.join(', ') + '. 다시 평가한다.');
+    // 3. pr-stale: 평가한 commit 뒤에 다시 평가할 산출물이 바뀌었으면 막는다. config의 no_reevaluation은 보지 않는다.
+    const stale = staleOutputs(root, changedSince, config);
+    if (stale.length) return block('pr-stale', '평가 뒤 산출물이 바뀌었다: ' + stale.join(', ') + '. 다시 평가한다.');
   }
   // 4. pr-check: check가 있으면 head와 같은 트리의 check-pass 줄(3-7)이 있어야 한다. 평가 생략 조건에 들어도 본다.
   // 검사를 어떻게 돌릴지는 프로젝트가 정하므로 여기서 명령을 돌리지 않는다.
