@@ -27,9 +27,8 @@ _UNCLEAR = """\
 """
 
 _RULES = """\
-- `reject`: 묻는 것이 데이터나 온톨로지에 없거나 IR로 적을 수 없을 때. 묻는 것이 없으면 뜻이 비슷한 다른 값으로
-  바꿔 답하지 않는다. 한 표에 놓을 지표들이 서로 다른 차원으로 나뉘거나 조건이 다른 것은 거절할 까닭이 아니다.
-  지표마다 `split_by`와 `filters`로 적는다.
+- `reject`: 묻는 것이 데이터나 온톨로지에 없거나 IR로 적을 수 없을 때. 한 표에 놓을 지표들이 서로 다른
+  차원으로 나뉘거나 조건이 다른 것은 거절할 까닭이 아니다. 지표마다 `split_by`와 `filters`로 적는다.
 
 지킬 것:
 
@@ -41,6 +40,16 @@ _RULES = """\
 - `labels`가 있는 차원의 값은 이름이 아니라 `true`나 `false`로 적는다.
 - 값이 비어 있는 행은 차원의 `null_labels`에 있는 이름을 값으로 적어 고른다.
 - JSON 말고 다른 글은 쓰지 않는다.
+"""
+
+_USING_DEFINITIONS = """\
+
+정의를 쓰는 방법:
+
+- 정의는 질문이 말하지 않은 것을 채운다. 질문이 기간, 대상, 계산 방법을 직접 말하면 정의보다 질문을 따른다.
+- 질문이 정의된 말을 이름으로만 쓴 것은 다른 기준을 말한 것이 아니므로 정의대로 센다. 질문이 그 말의 뜻을 다르게
+  정하면 질문의 뜻으로 계산하고, 결과에 정의된 이름을 붙이지 않는다.
+- 묻는 것이 데이터에 없으면 뜻이 비슷한 다른 값으로 바꿔 답하지 않고 거절한다.
 """
 
 _SQL_INSTRUCTIONS = """\
@@ -77,10 +86,7 @@ _SQL_RULES = """\
 """
 
 _DEFINED_RULES = """\
-
-아래 정의를 쓰는 방법:
-
-- 지표, 차원, 업무 규칙은 정의를 따른다. 지표의 `default_filters`는 질문이 다른 범위를 말하지 않으면 건다.
+- 지표의 `default_filters`는 기본으로 거는 조건이다.
 - 차원에 `group_with`가 있으면 그 차원도 묶는 기준에 넣는다. 비어 있는 차원값은 차원의 `null_labels`에 있는 이름으로
   적는다.
 - 이동평균은 앞선 기간이 다 차지 않으면 비운다.
@@ -141,7 +147,7 @@ def dimension_values(con: duckdb.DuckDBPyConnection, ontology: Ontology) -> dict
 
 def system_prompt(ontology: Ontology, values: Values) -> str:
     """질문을 응답으로 옮기는 지시와 온톨로지. 같은 온톨로지와 값에서는 늘 같은 글이 나온다."""
-    return _join([_INSTRUCTIONS + _UNCLEAR + _RULES], _definitions(ontology, values))
+    return _join([_INSTRUCTIONS + _UNCLEAR + _RULES + _USING_DEFINITIONS], _definitions(ontology, values))
 
 
 def schema_prompt(tables: Sequence[str]) -> str:
@@ -157,7 +163,8 @@ def sql_prompt(ontology: Ontology, values: Values, tables: Sequence[str]) -> str
         "업무 규칙": [_plain(item) for item in ontology.rules.values()],
         "개체": [_plain(item) for item in ontology.concepts.values()],
     }
-    return _join([_SQL_INSTRUCTIONS + _UNCLEAR + _SQL_RULES + _DEFINED_RULES, _tables(tables)], sections)
+    instructions = _SQL_INSTRUCTIONS + _UNCLEAR + _SQL_RULES + _USING_DEFINITIONS + _DEFINED_RULES
+    return _join([instructions, _tables(tables)], sections)
 
 
 def _tables(tables: Sequence[str]) -> str:
