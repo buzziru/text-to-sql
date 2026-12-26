@@ -6,7 +6,7 @@ aliases:
   - 고객 도시
 
 description: >
-  주문의 배송지다. 고객은 세는 주문의 배송지마다 센다. 첫 구매로 고른 고객은 첫 구매 주문(purchase_number가 1)의 배송지로 센다. 이름이 같은 도시가 여러 주에 있다.
+  customer_state와 같은 배송지의 도시이고, 고객을 세는 방법도 같다. 이름이 같은 도시가 여러 주에 있다.
 
 source:
   concept: order_customer
