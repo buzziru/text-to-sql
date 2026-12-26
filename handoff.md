@@ -4,7 +4,7 @@
 
 ## 지금 상태
 
-- `feat/test-measurement`: 코드 리뷰와 #66의 남은 should를 고쳤고(`e91cd5a`), 평가는 3라운드, PR 전 검토는 2라운드에서 마쳤다(must 0, 마지막 산출물 커밋 `44d2aeb`). 개발용은 IR을 세 번으로 맞춰 마무리했다(A 10.3, B 59.7, IR 62.3). 테스트용 최종 측정을 마쳤다(`1f8e645`, A 14.3, B 64.0, IR 66.3/80. 해석은 `docs/evaluation_notes.md`의 마지막 절). 남은 일: 테스트용을 개발용에 합치기, 합친 뒤 재는 횟수(`docs/plan.md` 62행) 정하기, T71·T68·T70 정답의 `order_by` 빼기, 결과 정리, PR.
+- `feat/test-measurement`: 코드 리뷰와 #66의 남은 should를 고쳤고(`e91cd5a`), 평가는 3라운드, PR 전 검토는 2라운드에서 마쳤다(must 0, 마지막 산출물 커밋 `44d2aeb`). 개발용은 IR을 세 번으로 맞춰 마무리했다(A 10.3, B 59.7, IR 62.3). 테스트용 최종 측정을 마쳤다(`1f8e645`, 정답을 고친 점수로 A 14.3, B 64.0, IR 67.0/80. 해석은 `docs/evaluation_notes.md`의 마지막 절). 평가셋을 합쳐 개발용 하나로 125문항이 됐다. 남은 일: 합친 변경의 평가와 PR 전 검토(검토는 상한 2라운드를 썼으므로 사용자에게 물음), PR, 그 뒤 IR이 틀린 까닭을 다중 턴 전에 고칠지 정하기.
   - 2라운드에 남은 should(다음 작업 PR에서 반영): `ir.py:1391`의 거절 문구대로 고치면 `share`의 `within`에 열 차원이 없던 IR은 분모가 달라짐(남은 차원 가운데 `within`에 없던 것을 divide의 `split_by`에 null로 적으라고 더함), `--resume`이 평가셋과 방식을 대조하지 않음, 답을 하나도 못 받으면 빈 줄만 든 파일이 남음, `--resume`과 `StoppedEarly` 분기의 테스트, 빈 값을 정렬 방향과 관계없이 마지막에 두는 규칙을 `ontology/CLAUDE.md`에 적기.
   - 확인할 것: OpenRouter가 제공사 오류를 `finish_reason: "error"`로 돌려주면 `StoppedEarly`가 되어 오답으로 세는지(Gemma로 잴 때만).
   - git note를 원격에 올리지 못했다(403). `be17739`의 표시 `test_answers_are_graded_by_the_comparison_rules`는 PR 댓글에 적는다.
