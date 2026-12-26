@@ -1,0 +1,6 @@
+{"task": "feat/multi-turn", "round": 6, "commit": "9480c798cf1754deeadf5b35ed24872a0d5457cb", "date": "2026-12-26",
+ "evaluator": "code-evaluator", "rubric": ".claude/rubrics/code.md",
+ "inputs": ["eval/dev.jsonl", "ontology/calculation_rules.yaml", "src/text_to_sql/catalog.py", "src/text_to_sql/compiler.py", "src/text_to_sql/ir.py", "src/text_to_sql/ontology.py", "src/text_to_sql/periods.py", "tests/test_compiler_results_db.py"],
+ "findings": [
+  {"id": "F1", "item": "new", "severity": "should", "file": "src/text_to_sql/compiler.py", "line": 714, "summary": "경과 기간을 bins로 묶고 지표에 같은 경과 기간의 조건을 걸면, 조건이 받는 구간이라도 그 지표의 주문이 없으면 0이 아니라 빈 값으로 보아 이동평균이 비며(calculation_rules.yaml의 '집계할 행이 없을 때'는 개수를 0으로 둔다), 이 값을 물을 업무 질문은 대지 못했다."}
+ ]}
