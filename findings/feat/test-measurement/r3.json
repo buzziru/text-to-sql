@@ -1,0 +1,29 @@
+{"task": "feat/test-measurement", "round": 3, "commit": "44d2aeb2a34baaa1d37f98d388194f183aa2d1ef", "date": "2026-12-26",
+ "evaluator": "code-evaluator", "rubric": ".claude/rubrics/code.md",
+ "inputs": [
+  "scripts/evaluate.py",
+  "src/text_to_sql/ask.py",
+  "src/text_to_sql/compare.py",
+  "src/text_to_sql/compiler.py",
+  "src/text_to_sql/confirm.py",
+  "src/text_to_sql/ir.py",
+  "src/text_to_sql/llm.py",
+  "src/text_to_sql/ontology.py",
+  "tests/test_ask.py",
+  "tests/test_catalog.py",
+  "tests/test_compare.py",
+  "tests/test_compiler_db.py",
+  "tests/test_compiler_results_db.py",
+  "tests/test_conditions.py",
+  "tests/test_confirm.py",
+  "tests/test_eval_set.py",
+  "tests/test_evaluate.py",
+  "tests/test_ir.py",
+  "tests/test_measurements.py",
+  "tests/test_ontology_models.py",
+  "tests/test_response.py"
+ ],
+ "findings": [
+  {"id": "F1", "item": "R5", "severity": "should", "file": "src/text_to_sql/ir.py", "line": 1391,
+   "summary": "거절된 share의 within에 열로 놓은 차원이 없을 때 필요한 divide의 split_by null을 문구가 알려 주지 않아, \"월을 행, 주를 열로 그 달 전체 주문 가운데 그 주의 리뷰 1점 주문이 차지하는 비중\"을 적은 IR(dimensions purchase_date month와 review_score와 customer_state, share within [purchase_date], having review_score = 1, spread customer_state)을 문구대로 고치면 분모가 그 달 전체가 아니라 그 달 그 주의 주문이 되는데 검사를 통과한다."}
+ ]}
