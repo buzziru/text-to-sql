@@ -1139,6 +1139,53 @@ BY_VALUE_CASES = [
         "c <> '상품 없는 주문'", "TRUE",
     ),
     Case(
+        "excluding_one_category_still_leaves_out_orders_without_products",
+        {"metrics": [{"id": "order_count", "orders": "all"}], "dimensions": [{"id": "product_category"}],
+         "having": [{"dimension": "product_category", "op": "!=", "value": "bed_bath_table"}],
+         "order_by": [{"by": "order_count", "direction": "desc"}], "limit": {"n": 25}},
+        EVERY_ORDER_CATEGORY + "SELECT c, n FROM m WHERE c <> 'bed_bath_table' AND {} ORDER BY n DESC LIMIT 25",
+        "c <> '상품 없는 주문'", "TRUE",
+    ),
+    Case(
+        "orders_without_products_asked_by_name_are_kept",
+        {"metrics": [{"id": "order_count", "orders": "all"}], "dimensions": [{"id": "product_category"}],
+         "filters": [{"kind": "dimension", "dimension": {"id": "product_category"}, "op": "in",
+                      "value": ["toys", "상품 없는 주문"]}],
+         "order_by": [{"by": "order_count", "direction": "desc"}], "limit": {"n": 5}},
+        EVERY_ORDER_CATEGORY + "SELECT c, n FROM m WHERE c IN ('toys', {})",
+        "'상품 없는 주문'", "'없음'",
+    ),
+    Case(
+        "orders_without_reviews_are_one_value_of_the_order",
+        {"metrics": [{"id": "order_count", "orders": "all"}], "dimensions": [{"id": "review_score"}],
+         "having": [{"metric": "order_count", "orders": "all", "op": ">", "value": 500}]},
+        """SELECT review_score, COUNT(*) FROM gold.fact_orders GROUP BY 1 HAVING COUNT(*) > 500 AND {}""",
+        "TRUE", "review_score IS NOT NULL",
+    ),
+    Case(
+        "months_without_orders_stay_when_choosing_in_each_month",
+        {"metrics": [{"id": "order_count", "orders": "all"}],
+         "dimensions": [{"id": "purchase_date", "grain": "month"}, {"id": "payment_installments"}],
+         "order_by": [{"by": "order_count", "direction": "desc"}], "limit": {"n": 1, "per": ["purchase_date"]}},
+        """
+        , n AS (SELECT DATE_TRUNC('month', purchased_at)::DATE AS m, payment_installments AS i,
+                    COUNT(DISTINCT order_id) AS n
+                FROM silver.orders JOIN silver.order_payments USING (order_id) GROUP BY ALL),
+        months AS (SELECT UNNEST(GENERATE_SERIES(MIN(m), MAX(m), INTERVAL 1 MONTH))::DATE AS m FROM n)
+        SELECT m, i, COALESCE(n, 0) FROM months LEFT JOIN n USING (m) WHERE {}
+        QUALIFY ROW_NUMBER() OVER (PARTITION BY m ORDER BY n DESC, i) = 1""",
+        "TRUE", "i IS NOT NULL",
+    ),
+    Case(
+        "orders_without_products_asked_by_name_are_ranked",
+        {"metrics": [{"id": "order_count", "orders": "all", "name": "place", "calc": [{"type": "rank"}]}],
+         "dimensions": [{"id": "product_category"}],
+         "having": [{"dimension": "product_category", "op": "in", "value": ["toys", "상품 없는 주문"]}]},
+        EVERY_ORDER_CATEGORY + """
+        SELECT c, RANK() OVER (ORDER BY n DESC) FROM m WHERE {} QUALIFY c IN ('toys', '상품 없는 주문')""",
+        "TRUE", "c <> '상품 없는 주문'",
+    ),
+    Case(
         "categories_chosen_by_count_leave_out_orders_without_products",
         {"metrics": [{"id": "order_count", "orders": "all"}], "dimensions": [{"id": "product_category"}], "filters": [
             {"kind": "metric", "metric": "order_count", "orders": "all", "per": "product_category", "op": "<",
