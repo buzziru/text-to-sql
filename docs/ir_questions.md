@@ -94,6 +94,10 @@ IR 스키마 초안(`src/text_to_sql/ir.py`)을 만들며 정리한 질문 목�
 | Q84 | 고객 주(state)별 상품 매출과 매출 순위는? | 질문 점검 | 합성 질의 | X | 순위 값 |
 | Q85 | 상품을 매출순으로 쌓아 80%, 95%에서 나눈 등급별 상품 수와 매출은? | 질문 점검 | 합성 질의 | X | 개체별 집계 차원, 누적 비중 등급 |
 | Q86 | 판매자 주(state)마다 매출 상위 5개 상품의 매출 합은? | 질문 점검 | 합성 질의 | X | 상위 개체의 몫 |
+| Q87 | 2017년에 산 고객을 많이 쓴 순으로 상위 5%, 다음 15%, 나머지로 나눈 고객 수와 매출 비중은? | 질문 점검 | 지표·그레인 | X | 개체별 집계 차원, 비중, 지표 나누기, 크기가 다른 비율 구간 |
+| Q88 | 2018년 상반기 판매 개수가 많은 카테고리 5개를 열로 놓은 월별 판매 개수는? | 질문 점검 | 합성 질의 | X | 모든 상태의 주문, 행을 열로 펼치기 |
+| Q89 | 2017년 주문이 50건 이상인 판매자끼리 매출로 나눈 네 등급의 평균 리뷰 점수는? | 질문 점검 | 합성 질의 | X | 개체별 지표 조건, 개체별 집계 차원, 고른 개체 안의 등급 |
+| Q90 | 한 주문에 함께 담긴 카테고리 짝 상위 10개가 짝이 있는 주문에서 차지하는 비중은? | 질문 점검 | 합성 질의 | X | 모든 상태의 주문, 비중, 한 주문 안의 짝 |
 
 기존 형태로 적을 수 있는 질문도 온톨로지 항목이 더 필요할 수 있다. 필요한 항목은 4절 예시의 `needs`에 있다.
 
@@ -105,13 +109,13 @@ IR 스키마 초안(`src/text_to_sql/ir.py`)을 만들며 정리한 질문 목�
 | 날짜에서 뽑은 grain | Q12, Q15, Q38 | 요일, 월(1~12), 시간대는 날짜를 자른 값이 아니다 | `Grain`의 `day_of_week`, `month_of_year`, `hour` |
 | 경과 기간 | Q27~Q32, Q62, Q72 | 고객마다 다른 기준 시점(첫 구매)에서 잰 기간은 고정 날짜 범위로 적지 못한다 | `Elapsed` |
 | 최근 기간 | Q14 | 데이터가 2018년에 끝나 "최근"의 기준일을 날짜로 박을 수 없다 | `TimeRangeFilter.last` |
-| 비중, 합계 행 | Q16, Q17, Q21, Q28, Q43, Q47, Q56, Q59, Q60, Q62, Q68, Q71, Q73, Q74 | 구성비와 합계 행은 다른 행이나 전체 집계를 함께 봐야 한다 | `Share`, `IR.totals` |
+| 비중, 합계 행 | Q16, Q17, Q21, Q28, Q43, Q47, Q56, Q59, Q60, Q62, Q68, Q71, Q73, Q74, Q87, Q90 | 구성비와 합계 행은 다른 행이나 전체 집계를 함께 봐야 한다 | `Share`, `IR.totals` |
 | 누적 | Q18, Q59, Q73, Q74 | 앞 행까지의 합은 행 하나의 집계가 아니다 | `RunningTotal` |
 | 이동평균 | Q46 | 앞 기간 여러 개의 값을 함께 봐야 한다 | `MovingAverage` |
 | 집단 조건 | Q19, Q44, Q58, Q80 | 업무 규칙이 `default_filters`로만 들어가면 "재구매 고객의 …"처럼 질문이 고른 집단을 적을 곳이 없다 | `SegmentFilter` |
 | 구간 | Q24, Q57 | 수치 차원을 구간으로 묶어야 한다 | `DimensionRef.bins` |
 | having | Q33, Q34, Q48, Q51, Q65, Q78 | 집계한 결과 행에 거는 조건이다 | `IR.having` |
-| 개체별 지표 조건 | Q25, Q35, Q36, Q61, Q71, Q75, Q78, Q81 | 고객이나 판매자마다 먼저 집계한 값으로 개체를 고른 뒤 다시 집계한다 | `MetricFilter` |
+| 개체별 지표 조건 | Q25, Q35, Q36, Q61, Q71, Q75, Q78, Q81, Q89 | 고객이나 판매자마다 먼저 집계한 값으로 개체를 고른 뒤 다시 집계한다 | `MetricFilter` |
 | 그룹별 상위 N | Q37, Q38, Q47 | `limit`이 결과 전체에만 걸린다 | `Limit.per` |
 | 기간 비교 | Q39~Q42, Q64 | 비교 기간의 값이 IR의 시간 범위 밖에 있다 | `Change` |
 | 계산 잇기 | Q59, Q60, Q70, Q73, Q74 | 비중이나 비율을 구한 결과를 다시 누적하거나 비교해야 한다 | `MetricRef.calc`의 목록 |
@@ -120,20 +124,23 @@ IR 스키마 초안(`src/text_to_sql/ir.py`)을 만들며 정리한 질문 목�
 | 보이는 행의 합계 | Q63 | 전체를 다시 집계한 합계는 상위 N의 합계가 아니다 | `IR.totals`의 `shown` |
 | 지표별 조건 | Q65, Q72, Q76, Q78, Q81 | IR의 `filters`는 모든 지표에 걸려, 전체 건수 옆에 조건에 맞는 건수를 놓지 못한다 | `Measure.filters` |
 | 지표별 차원 | Q66, Q70 | 고객의 주와 판매자의 주처럼 서로 다른 차원으로 나눈 값을 한 행에 놓지 못한다 | `Measure.split_by` |
-| 지표 나누기 | Q03, Q07, Q08, Q22, Q24, Q25, Q31, Q33, Q34, Q45, Q65, Q70, Q72, Q76, Q78, Q81 | 온톨로지에 없는 비율을 질문이 정한다 | `Divide` |
+| 지표 나누기 | Q03, Q07, Q08, Q22, Q24, Q25, Q31, Q33, Q34, Q45, Q65, Q70, Q72, Q76, Q78, Q81, Q87 | 온톨로지에 없는 비율을 질문이 정한다 | `Divide` |
 | 기간별 재집계 | Q67 | 기간마다 집계한 값을 다시 평균해야 한다 | `Each` |
-| 개체별 집계 차원 | Q56, Q59, Q68, Q69, Q71, Q73, Q74, Q85 | 개체마다 집계한 값의 크기나 순위로 결과를 나눈다 | `EntityDimension` |
+| 개체별 집계 차원 | Q56, Q59, Q68, Q69, Q71, Q73, Q74, Q85, Q87, Q89 | 개체마다 집계한 값의 크기나 순위로 결과를 나눈다 | `EntityDimension` |
 | 개체 조합 | Q78 | 개체 하나로는 한 주문 안의 같은 상품이나 한 판매자에게 다시 온 고객을 가리키지 못한다 | `MetricFilter.per`, `EntityDimension.per` |
 | 계산한 값 조건 | Q70 | `Having`은 계산하기 전의 값과 비교한다 | `ColumnHaving` |
-| 모든 상태의 주문 | Q75, Q76 | 지표가 배송 완료 주문만 세어 취소나 배송 중인 주문을 볼 수 없다 | 지표를 집계하는 자리의 `orders` |
+| 모든 상태의 주문 | Q75, Q76, Q88, Q90 | 지표가 배송 완료 주문만 세어 취소나 배송 중인 주문을 볼 수 없다 | 지표를 집계하는 자리의 `orders` |
 | 차원값의 집계 | Q77 | 두 시각 사이의 일수를 평균하려면 기간마다 지표를 새로 만들어야 했다 | `ValueAggregate` |
-| 한 주문 안의 짝 | Q79 | 차원 하나는 상품 항목 하나의 값이라, 같은 주문의 다른 항목 값을 한 행에 함께 놓지 못한다 | `PairDimension` |
+| 한 주문 안의 짝 | Q79, Q90 | 차원 하나는 상품 항목 하나의 값이라, 같은 주문의 다른 항목 값을 한 행에 함께 놓지 못한다 | `PairDimension` |
 | 개체별 값의 집계 | Q80, Q82 | 고객이나 상품 항목마다 구한 금액을 다시 중앙값, 백분위수, 평균으로 모으지 못한다 | `ValueAggregate.of`의 `EntityMetric` |
 | 개체별 값 나누기 | Q81 | 개체마다 구한 두 지표의 비로 개체를 고르거나 묶지 못한다 | `divide`(`MetricFilter`, `EntityDimension`, `EntityMetric`) |
 | 이웃한 행의 비율 | Q83 | 시간이 아닌 차원에서 앞뒤 행의 값을 가리키지 못한다 | `Step` |
 | 순위 값 | Q84 | 순위로 행을 고를 수는 있지만 순위를 값으로 내지 못한다 | `Rank` |
 | 누적 비중 등급 | Q85 | 누적값으로 개체를 다시 묶지 못한다 | `EntityDimension.cumulative_share` |
 | 상위 개체의 몫 | Q86 | `limit`이 고른 행을 다시 묶어 더하지 못한다 | `Measure.top` |
+| 크기가 다른 비율 구간 | Q87 | 개체 수가 같은 등급과 상위 하나로만 나뉘어, 5%, 15%, 80%처럼 크기가 다른 구간을 한 열로 내지 못한다 | `EntityDimension.top_percent`의 목록 |
+| 행을 열로 펼치기 | Q88 | 차원의 값마다 열을 하나씩 만드는 자리가 없다 | `Spread` |
+| 고른 개체 안의 등급 | Q89 | 지표로 고른 개체끼리 등급을 매기지 못하고 전체에서 매긴다 | `EntityDimension.filters`의 `MetricFilter` |
 
 각 요소의 뜻은 `src/text_to_sql/ir.py`와 `src/text_to_sql/values.py`의 docstring에 있다.
 
@@ -1186,4 +1193,28 @@ Q29는 관측 기간과 관계없이 재구매한 고객 수를 세므로 Q29의
 
 ```json
 {"id": "Q86", "needs": [], "ir": {"metrics": [{"id": "product_amount", "name": "top5_amount", "top": {"per": "product", "n": 5}}], "dimensions": ["seller_state"]}}
+```
+
+### Q87 2017년에 산 고객을 많이 쓴 순으로 상위 5%, 다음 15%, 나머지로 나눈 고객 수와 매출 비중은?
+
+```json
+{"id": "Q87", "needs": [], "ir": {"metrics": [{"id": "customer_count"}, {"id": "product_amount", "name": "per_customer", "calc": [{"type": "divide", "metric": "customer_count"}]}, {"id": "product_amount", "name": "amount_share", "calc": [{"type": "share"}]}], "dimensions": [{"per": "customer", "metric": "product_amount", "filters": [{"kind": "time_range", "dimension": "purchase_date", "start": "2017-01-01", "end": "2018-01-01"}], "top_percent": [5, 20], "name": "spending_tier"}], "filters": [{"kind": "time_range", "dimension": "purchase_date", "start": "2017-01-01", "end": "2018-01-01"}], "order_by": [{"by": "spending_tier"}]}}
+```
+
+### Q88 2018년 상반기 판매 개수가 많은 카테고리 5개를 열로 놓은 월별 판매 개수는?
+
+```json
+{"id": "Q88", "needs": [], "ir": {"metrics": [{"id": "order_item_count", "orders": "all"}], "dimensions": [{"id": "purchase_date", "grain": "month"}, {"id": "product_category"}], "filters": [{"kind": "time_range", "dimension": "purchase_date", "start": "2018-01-01", "end": "2018-07-01"}, {"kind": "dimension", "dimension": {"id": "order_status"}, "op": "!=", "value": "canceled"}], "spread": {"dimension": "product_category", "n": 5}, "order_by": [{"by": "purchase_date"}]}}
+```
+
+### Q89 2017년 주문이 50건 이상인 판매자끼리 매출로 나눈 네 등급의 평균 리뷰 점수는?
+
+```json
+{"id": "Q89", "needs": [], "ir": {"metrics": [{"id": "seller_count"}, {"id": "average_review_score"}], "dimensions": [{"per": "seller", "metric": "product_amount", "filters": [{"kind": "time_range", "dimension": "purchase_date", "start": "2017-01-01", "end": "2018-01-01"}, {"kind": "metric", "per": "seller", "metric": "order_count", "filters": [{"kind": "time_range", "dimension": "purchase_date", "start": "2017-01-01", "end": "2018-01-01"}], "op": ">=", "value": 50}], "ntile": 4, "name": "sales_grade"}], "filters": [{"kind": "time_range", "dimension": "purchase_date", "start": "2017-01-01", "end": "2018-01-01"}], "order_by": [{"by": "sales_grade"}]}}
+```
+
+### Q90 한 주문에 함께 담긴 카테고리 짝 상위 10개가 짝이 있는 주문에서 차지하는 비중은?
+
+```json
+{"id": "Q90", "needs": [], "ir": {"metrics": [{"id": "order_count", "orders": "all", "name": "order_share", "calc": [{"type": "share"}]}], "dimensions": [{"pair": "product_category", "name": "category"}], "filters": [{"kind": "time_range", "dimension": "purchase_date", "start": "2017-01-01", "end": "2018-09-01"}, {"kind": "dimension", "dimension": {"id": "order_status"}, "op": "!=", "value": "canceled"}], "order_by": [{"by": "order_share", "direction": "desc"}], "limit": {"n": 10}}}
 ```

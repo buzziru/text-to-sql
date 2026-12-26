@@ -16,7 +16,7 @@ from text_to_sql.compiler import compile_ir
 from text_to_sql.config import DB_PATH
 from text_to_sql.evaluate import Question, grade
 from text_to_sql.grouped import with_grouped
-from text_to_sql.ir import IR, Dimension, DimensionRef, MetricRef, Share
+from text_to_sql.ir import IR, Dimension, DimensionRef, MetricRef, PairDimension, Share
 from text_to_sql.ir_forms import ir_forms
 from text_to_sql.ontology import BaseMetric
 from text_to_sql.response import Answer
@@ -55,7 +55,8 @@ def result(con: duckdb.DuckDBPyConnection, sql: str) -> tuple[list[str], Rows]:
 
 def shown_dimensions(ir: IR) -> list[Dimension]:
     """`group_with`로 붙는 차원까지 넣은 결과의 차원 열. 온톨로지에 없는 id가 있으면 IR에 적힌 것만 준다."""
-    return ir.dimensions if validate(ir, ONTOLOGY).missing else with_grouped(ir.dimensions, ONTOLOGY)
+    found = ir.dimensions if validate(ir, ONTOLOGY).missing else with_grouped(ir.dimensions, ONTOLOGY)
+    return [ref for ref in found if ir.spread is None or ref.ref != ir.spread.dimension]
 
 
 def body(ir: IR, rows: Rows) -> Rows:
@@ -109,7 +110,10 @@ def test_sql_columns_follow_ir(pair: Pair, con: duckdb.DuckDBPyConnection) -> No
     model = IR.model_validate(ir)
     columns, rows = result(con, sql)
     dimensions = shown_dimensions(model)
-    assert len(columns) == len(dimensions) + len(model.shown_metrics)
+    if model.spread is not None:
+        assert len(columns) == len(dimensions) + (model.spread.n or len(columns) - len(dimensions))
+    else:
+        assert len(columns) == len(dimensions) + len(model.shown_metrics)
     if model.dimensions:
         keys = [row[: len(dimensions)] for row in body(model, rows)]
         assert len(keys) == len(set(keys)), "차원 값 조합이 겹친다"
@@ -119,7 +123,7 @@ def test_sql_columns_follow_ir(pair: Pair, con: duckdb.DuckDBPyConnection) -> No
 def test_partitions_add_up_to_total(pair: Pair, con: duckdb.DuckDBPyConnection) -> None:
     _, _, ir, sql = pair
     model = IR.model_validate(ir)
-    if not model.dimensions or model.having or model.limit or model.totals:
+    if not model.dimensions or model.having or model.limit or model.totals or model.spread:
         pytest.skip("전체와 비교할 수 없는 정답")
     if validate(model, ONTOLOGY).missing:
         pytest.skip("온톨로지에 없는 id를 쓴다")
@@ -151,7 +155,8 @@ def test_shares_add_up_to_one(pair: Pair, con: duckdb.DuckDBPyConnection) -> Non
     model = IR.model_validate(ir)
     shares = [(i, m.calc[0]) for i, m in enumerate(model.shown_metrics, start=len(shown_dimensions(model)))
               if len(m.calc) == 1 and isinstance(m.calc[0], Share)]
-    if not shares or model.limit or model.having:
+    is_overlapping = any(isinstance(ref, PairDimension) for ref in model.dimensions)
+    if not shares or model.limit or model.having or model.spread or is_overlapping:
         pytest.skip("비중이 없거나 일부 행만 남는 정답")
     _, rows = result(con, sql)
     refs = [d.ref for d in shown_dimensions(model)]
