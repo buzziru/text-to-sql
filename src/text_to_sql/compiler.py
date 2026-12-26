@@ -702,12 +702,12 @@ class _Table:
     def _in_its_elapsed(self, value: exp.Expr, metric: ResultMetric, ref: DimensionRef) -> exp.Expr:
         """지표의 조건이 받지 않는 경과 기간의 값을 비운다.
 
-        `ref`와 단위가 다른 조건이면 받는 기간이 정해지지 않아, 집계할 행이 없는 기간을 모두 비운다."""
+        `ref`를 구간으로 묶었거나 조건과 단위가 다르면 받는 기간이 정해지지 않아, 집계할 행이 없는 곳을 비운다."""
         assert ref.elapsed is not None
         tests: list[exp.Expr] = []
         for item in metric.filters:
             span = item.dimension.elapsed if isinstance(item, DimensionFilter) else None
-            if span == ref.elapsed:
+            if span == ref.elapsed and not ref.bins:
                 assert isinstance(item, DimensionFilter)
                 tests.append(self.dimension_test(DimensionHaving(dimension=ref.ref, op=item.op, value=item.value)))
             elif span is not None and (span.start, span.end) == (ref.elapsed.start, ref.elapsed.end):
