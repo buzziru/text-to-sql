@@ -148,6 +148,7 @@ OPTIONAL: dict[str, set[str]] = {
     "domain_knowledges": {"applies_to", "related_terms"},
     "ambiguous_terms": {"options.metric", "options.rule"},
     "defined_terms": set(),
+    "calculation_rules": set(),
     "reference_dates": set(),
     "parameters": {"max_days_between"},
     "excluded_columns": set(),

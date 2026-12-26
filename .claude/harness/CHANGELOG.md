@@ -191,3 +191,4 @@
 | 2026-12-26 | 보완 | boundary | `.claude/harness/stale_terms.py`, `.claude/rules/docs.md` | 최종 점수를 잰 두 평가셋(`eval/measured/`)을 기록 층에 넣고 바뀐 표현을 찾는 대상에서 뺌 | 평가셋을 합치며 원본을 지워, 점수를 잰 문항을 보려면 옛 커밋을 찾아야 했음 | 테스트 | 요청: 2026-12-26 |
 | 2026-12-26 | 보완 | quality | `src/CLAUDE.md`, `scripts/evaluate.py` | LLM을 부르는 코드가 캐시를 다시 읽게 짜는 규칙을 더하고, 측정이 끝나면 캐시를 새로 쓴 횟수와 비용을 출력함 | 16개를 한꺼번에 물어 긴 지시문의 캐시를 저마다 새로 써, 저장된 측정 비용의 19%가 낭비였는데 총액만 보고 알지 못했음 | 문서, 스크립트 | 요청: 2026-12-26 |
 | 2026-12-26 | 보완 | domain-fact | `ontology/CLAUDE.md` | 차원값으로 묶을 때도 이어진 개체가 없는 행은 등급과 조건에서 빼고, 차원의 `null_label`은 값 하나로 집계한다고 정함 | 상품 없는 주문이 라벨이나 결과의 차원에 따라 카테고리로 세이기도 하고 빠지기도 했음 | tests/test_compiler_results_db.py | 평가: feat/ir-grades r1 |
+| 2026-12-26 | 보완 | domain-fact | `ontology/CLAUDE.md`, `ontology/calculation_rules.yaml` | 늘 적용하는 계산 규칙을 용어집에서 떼어 새 파일에 두고, 용어, 계산 규칙, 결과 표의 꼴을 어디에 적는지 정함 | 사용자가 쓰는 말의 뜻과 말이 없어도 적용하는 규칙이 용어집에 섞여 있었음 | tests/test_catalog.py | 요청: 2026-12-26 |
