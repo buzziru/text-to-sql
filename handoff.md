@@ -4,9 +4,8 @@
 
 ## 지금 상태
 
-- 다중 턴의 준비 PR [buzziru/text-to-sql#69](https://github.com/buzziru/text-to-sql/pull/69)(`feat/multi-turn`, `9480c79`)를 열었고 사용자의 병합을 기다린다. 평가는 6라운드에서 must 0, 검토는 2라운드에서 `ready`.
-- 병합 전에 사용자가 볼 것: `docs/plan.md` 67행의 문장(미리 보이지 않고 고쳤다), `ontology/calculation_rules.yaml`에 더한 세 문장.
-- 병합되면 `main`을 맞추고 브랜치와 `_workspace/tmp/feat/multi-turn/`, `_workspace/review/feat/multi-turn/`을 지운다.
+- 다중 턴의 준비 PR [buzziru/text-to-sql#69](https://github.com/buzziru/text-to-sql/pull/69)는 병합됐고(`ef25107`) 브랜치와 임시 폴더를 정리했다. 다음 작업은 `main`에서 새 브랜치로 시작한다.
+- 사용자에게 물은 것(답을 기다림): 역량 질문에 없는 계산과 축의 짝(경과 기간을 따라간 이동평균)은 거절하고, 드문 조건 조합은 실제 질문이 나올 때 고칠지. 그러기로 하면 `compiler.py`의 `_in_its_elapsed`와 그 사례를 다음 PR에서 지운다.
 - 단일 턴의 최종 점수(옛 테스트용 80문항): A 14.3, B 64.0, IR 67.0. 평가셋은 `eval/dev.jsonl` 125문항 하나다. 측정 비용은 모두 $11.40다.
 
 ## 다음 할 일
