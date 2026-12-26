@@ -69,6 +69,7 @@ def same_answer(
         for i in range(len(expected[0]))
         if i not in unnamed and (i >= keys or not _is_dispensable([row[i] for row in expected]))
     ]
+    needed.sort(key=lambda i: -len({row[i] for row in expected}))
     choices = [
         [
             j
@@ -77,10 +78,15 @@ def same_answer(
         ]
         for i in needed
     ]
+    if not all(choices):
+        return False
     columns = [tuple((type(row[j]), row[j]) for row in actual) for j in range(len(actual[0]))]
 
     def matches(chosen: list[int]) -> bool:
-        """앞의 열부터 `chosen`까지 맞췄을 때 나머지 열도 맞출 수 있는지. 값이 똑같은 열은 하나만 넣어 본다."""
+        """`needed`의 앞에서부터 `chosen`까지 맞췄을 때 나머지 열도 맞출 수 있는지.
+
+        행을 잘 가르는 열부터 맞추고, 값이 똑같은 열은 하나만 넣어 본다.
+        """
         if chosen:
             pairs = zip(needed, chosen, strict=False)
             wanted = list(zip(*(_cut(expected, i, actual, j) for i, j in pairs), strict=True))
@@ -91,7 +97,7 @@ def same_answer(
                 return all(
                     _same(row[i], other[j]) for row, other in zip(wanted, actual, strict=True) for i, j in ordered
                 )
-        unused = {columns[j]: j for j in reversed(choices[len(chosen)]) if j not in chosen}
+        unused = {(columns[j], j >= given): j for j in reversed(choices[len(chosen)]) if j not in chosen}
         return any(matches([*chosen, j]) for j in sorted(unused.values()))
 
     return matches([])

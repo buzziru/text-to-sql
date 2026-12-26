@@ -233,6 +233,9 @@ INVALID = {
     "limit이 있는 교차표": Invalid("limit이나 totals와", {
         **SPREAD, "order_by": [{"by": "purchase_date"}], "limit": {"n": 3}}),
     "합계가 있는 교차표": Invalid("limit이나 totals와", {**SPREAD, "totals": "all"}),
+    "분모가 되는 행을 having으로 고른 교차표": Invalid("having으로 고르지 않는다", {
+        **SPREAD, "metrics": [{"id": "order_count", "calc": [{"type": "share", "within": ["customer_state"]}]}],
+        "having": [{"dimension": "purchase_date", "op": "=", "value": "2017-01"}]}),
     "행에 짝이 남는 교차표": Invalid("짝으로 나누지 않아야", {**SPREAD, "dimensions": [*SPREAD["dimensions"], PAIR]}),
     "열로 놓은 차원으로 정렬한 교차표": Invalid("행에 남은 차원으로만", {
         **SPREAD, "order_by": [{"by": "customer_state"}]}),

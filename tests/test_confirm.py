@@ -131,10 +131,6 @@ CASES = {
             "filters": [YEAR], "divide": {"metric": "order_count", "filters": [FIRST_ORDER]}}]}, 1),
     "첫 구매 고객을 지표의 조건으로 고름": Asked(
         {"metrics": [{"id": "customer_count", "filters": [NEW]}], "dimensions": STATE}, 1),
-    "온톨로지에 없는 차원": Asked({"metrics": CUSTOMERS, "dimensions": [{"id": "customer_region"}]}, 0),
-    "온톨로지에 없는 기준 날짜": Asked({"metrics": CUSTOMERS, "filters": [YEAR | {"dimension": "order_date"}]}, 0),
-    "개념 자리에 차원을 적음": Asked(
-        {"metrics": CUSTOMERS, "filters": [YEAR, REPEAT | {"per": "customer_state"}]}, 0),
     "고객 수를 고객의 주로 나눔": Asked({"metrics": CUSTOMERS, "dimensions": STATE}, 0),
 }
 

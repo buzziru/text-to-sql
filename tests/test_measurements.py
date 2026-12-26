@@ -7,7 +7,10 @@ import duckdb
 import pytest
 from eval_set import EVAL
 from evaluate import (
+    Job,
+    Record,
     add_cost,
+    collect,
     grade_or_error,
     is_silently_wrong,
     kept_rows,
@@ -146,3 +149,20 @@ def test_costs_add_up_and_an_unknown_cost_counts_as_nothing(tmp_path: Path) -> N
     assert add_cost(path, {"model": "m", "cost": "", "note": "비용을 모름"}) == 0.25
     assert add_cost(path, {"model": "m", "cost": "0.5000", "note": ""}) == 0.75
     assert len(path.read_text(encoding="utf-8").splitlines()) == 4
+
+
+def test_unanswered_questions_are_asked_once_more_and_reported() -> None:
+    questions = load_questions(EVAL / "dev.jsonl")[:3]
+    asked: list[str] = []
+
+    def answer(job: Job) -> Record:
+        id_ = job[2].id
+        asked.append(id_)
+        if id_ == questions[2].id or (id_ == questions[1].id and asked.count(id_) == 1):
+            raise KeyError("끊김")
+        return row("ir", id_, 1, True)
+
+    records, missed = collect(answer, [("ir", 1, question, question.sentences[0]) for question in questions])
+    assert [record["id"] for record in records] == [questions[0].id, questions[1].id]
+    assert missed == [f"  ir 1회 {questions[2].id}: KeyError: '끊김'"]
+    assert [asked.count(question.id) for question in questions] == [1, 2, 2]

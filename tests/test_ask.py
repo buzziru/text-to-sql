@@ -2,6 +2,7 @@ import json
 from collections.abc import Sequence
 from typing import Any, NamedTuple
 
+import anthropic
 import pytest
 from pydantic import TypeAdapter
 from rule_sql import LOADED as ONTOLOGY
@@ -159,16 +160,41 @@ def test_dimension_can_be_written_as_an_id_or_an_object() -> None:
 
 
 class StopsAfterFirst(Scripted):
+    error: Exception = StoppedEarly("length")
+
     def generate_response[T](self, messages: Sequence[Message], response_schema: TypeAdapter[T]) -> T:
         if self.received:
-            raise StoppedEarly("length")
+            raise self.error
         return super().generate_response(messages, response_schema)
 
 
-def test_first_answer_is_kept_when_only_the_second_look_stops_early() -> None:
+class Disconnected(anthropic.APIError):
+    def __init__(self) -> None:
+        Exception.__init__(self, "끊김")
+
+
+@pytest.mark.parametrize("error", [StoppedEarly("length"), Disconnected()], ids=["stopped", "disconnected"])
+def test_first_answer_is_kept_when_only_the_second_look_fails(error: Exception) -> None:
     ir = '{"metrics": [{"id": "seller_count"}], "dimensions": [{"id": "customer_state"}]}'
-    doubted = f'{{"kind": "answer", "ir": {ir}}}'
-    reply = ask("주별 판매자 수는?", "지시", StopsAfterFirst(doubted), ONTOLOGY)
-    assert isinstance(reply.response, Answer)
-    with pytest.raises(StoppedEarly):
-        ask("주문 수는?", "지시", StopsAfterFirst(UNKNOWN_ID), ONTOLOGY)
+    llm = StopsAfterFirst(f'{{"kind": "answer", "ir": {ir}}}')
+    llm.error = error
+    assert isinstance(ask("주별 판매자 수는?", "지시", llm, ONTOLOGY).response, Answer)
+    broken = StopsAfterFirst(UNKNOWN_ID)
+    broken.error = error
+    with pytest.raises(type(error)):
+        ask("주문 수는?", "지시", broken, ONTOLOGY)
+
+
+UNKNOWN_IRS = {
+    "차원": {"metrics": [CUSTOMERS], "dimensions": [{"id": "customer_region"}]},
+    "기준 날짜": {"metrics": [CUSTOMERS], "filters": [{**YEAR, "dimension": "order_date"}]},
+    "개념 자리의 차원": {"metrics": [CUSTOMERS], "filters": [YEAR, {**REPEAT, "per": "customer_state"}]},
+}
+
+
+@pytest.mark.parametrize("ir", UNKNOWN_IRS.values(), ids=UNKNOWN_IRS.keys())
+def test_answer_with_an_unknown_id_is_only_told_its_problems(ir: dict[str, Any]) -> None:
+    text = json.dumps({"kind": "answer", "ir": ir})
+    first, second = ask("고객 수는?", "지시", Scripted(text, text), ONTOLOGY).attempts
+    assert first.problems and not first.doubts
+    assert second.problems

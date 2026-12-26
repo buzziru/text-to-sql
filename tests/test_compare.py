@@ -84,11 +84,18 @@ def test_answers_without_rows_are_the_same() -> None:
     assert not same_answer([], [("SP", 1)], 1)
 
 
+def test_step_name_and_an_equal_measure_are_both_used() -> None:
+    assert same_answer([(1, 1), (2, 2)], [("1→2", 1), ("2→3", 2)], 1)
+
+
 def test_columns_with_the_same_values_are_matched_quickly() -> None:
     size = 30
     table: list[Row] = [(f"r{i}", *(int(i == j) for j in range(size))) for i in range(size)]
     turned: list[Row] = [(row[0], *row[:0:-1]) for row in table]
     assert same_answer(table, turned, 1)
+    moved: list[Row] = [(*row, i) for i, row in enumerate(table)]
+    assert not same_answer(moved, [(*row, (i * 7 + (i > 9)) % size) for i, row in enumerate(table)], 1, unnamed=[0])
+    assert not same_answer(moved, [(*row, size) for row in table], 1, unnamed=[0])
     zeros: list[Row] = [(f"r{i}", *[0] * size) for i in range(3)]
     assert not same_answer(zeros, [(*row[:-1], 1) for row in zeros], 1)
 

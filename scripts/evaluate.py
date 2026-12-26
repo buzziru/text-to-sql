@@ -3,7 +3,8 @@
 `--methods`에 적은 방식을 `--rounds`번 돌린다. `--baseline`에 앞서 쓴 결과 파일을 주면 거기 적힌 다른 방식과
 견준다. 결과는 `eval/runs/`에 문항마다 한 줄로 쓰고 요약을 출력한다. `--ids`로 고른 문항만 돌리면
 `_workspace/tmp/<브랜치>/runs/`에 쓰고, 커밋하지 않은 변경이 있어도 돈다. 쓴 비용은 중간에 멈춰도
-`eval/costs.csv`에 한 줄로 더한다.
+`eval/costs.csv`에 한 줄로 더한다. 답을 받지 못한 문항이 남으면 점수를 내지 않고 받은 것만
+`_workspace/tmp/<브랜치>/runs/`에 쓴다. 같은 커밋에서 `--resume`에 그 파일을 주면 나머지만 묻는다.
 키는 `scripts/ask.py`와 같다.
 """
 
@@ -28,7 +29,7 @@ from text_to_sql.catalog import dimension_values, schema_prompt, sql_prompt, sys
 from text_to_sql.config import DB_PATH
 from text_to_sql.evaluate import Grade, Question, Run, confidence, grade, load_questions
 from text_to_sql.ir_forms import ir_forms
-from text_to_sql.llm import PRICES, AnthropicLLM, Effort, OpenAICompatibleLLM, connect
+from text_to_sql.llm import PRICES, AnthropicLLM, Effort, OpenAICompatibleLLM, StoppedEarly, connect
 from text_to_sql.ontology import Ontology, load_ontology
 from text_to_sql.response import Answer, Clarification, Rejection, Response
 
@@ -38,13 +39,14 @@ METHODS = {"ir": "IR 방식", "schema": "기준선(스키마만)", "sql": "정�
 AT_ONCE = 16
 
 type Record = dict[str, object]
+type Job = tuple[str, int, Question, str]
 
 COST_COLUMNS: tuple[str, ...] = tuple("at model commit set methods questions rounds calls cost note".split())
 
 
 def main(
     name: str, model: str, effort: Effort, ids: list[str], every_sentence: bool, rounds: int,
-    methods: list[str], baselines: list[Path], only_new: bool,
+    methods: list[str], baselines: list[Path], only_new: bool, resume: Path | None,
 ) -> None:
     changed = uncommitted()
     if changed and not ids:
@@ -53,10 +55,11 @@ def main(
     run_name = "-".join(
         [name, model.split("/")[-1], commit, effort, *methods, f"x{rounds}", *["every"] * every_sentence]
     )
-    if ids:
-        path = trial_path(ROOT, git("rev-parse", "--abbrev-ref", "HEAD"), run_name, datetime.now(UTC))
-    else:
-        path = unused(EVAL / "runs" / f"{run_name}.jsonl")
+    trial = trial_path(ROOT, git("rev-parse", "--abbrev-ref", "HEAD"), run_name, datetime.now(UTC))
+    path = trial if ids else unused(EVAL / "runs" / f"{run_name}.jsonl")
+    received = read_rows([resume] if resume else [])
+    if any((row["commit"], row["model"], row["effort"]) != (commit, model, effort) for row in received):
+        raise SystemExit(f"다른 커밋이나 모델, effort로 잰 파일이다: {resume}")
     questions = [question for question in load_questions(EVAL / f"{name}.jsonl") if not ids or question.id in ids]
     kept = read_rows(baselines)
     if only_new:
@@ -83,7 +86,8 @@ def main(
 
     llms: list[AnthropicLLM | OpenAICompatibleLLM] = []
 
-    def answer(method: str, round_: int, question: Question, sentence: str) -> Record:
+    def answer(job: Job) -> Record:
+        method, round_, question, sentence = job
         llm, cursor = connect(model, effort), con.cursor()
         llms.append(llm)
         started = time.monotonic()
@@ -93,7 +97,7 @@ def main(
             else:
                 check = sql_check(cursor, ontology if method == "sql" else None)
                 reply = ask_checked(sentence, prompts[method], llm, SQL_RESPONSE, check)
-        except Exception as error:
+        except StoppedEarly as error:
             reply = Reply([])
             stopped = f"{type(error).__name__}: {error}"
         else:
@@ -127,17 +131,18 @@ def main(
             "seconds": round(seconds, 1),
         }
 
+    done = {(row["method"], row["round"], row["id"], row["sentence"]) for row in received}
     jobs = [
         (method, round_, question, sentence)
         for method in methods
         for round_ in range(1, rounds + 1)
         for question in questions
         for sentence in (question.sentences if every_sentence else question.sentences[:1])
+        if (method, round_, question.id, sentence) not in done
     ]
     note = "중간에 멈춤"
     try:
-        with ThreadPoolExecutor(AT_ONCE) as pool:
-            records = list(pool.map(lambda job: answer(*job), jobs))
+        records, missed = collect(answer, jobs)
         note = "문항을 골라 시험" if ids else ""
     finally:
         calls = [usage for llm in llms for usage in llm.calls]
@@ -149,18 +154,40 @@ def main(
         })
         print(f"이번 측정 ${cost:.4f}, 지금까지 ${total:.2f}")
     run = {"model": model, "commit": commit, "effort": effort}
+    records = received + records
     lines = [json.dumps({**run, **record}, ensure_ascii=False) for record in records]
+    path = trial if missed else path
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
     print(path)
-    missed = [f"{row['method']} {row['round']}회 {row['id']}" for row in records if not row["attempts"]]
     if missed:
-        print(f"응답을 받지 못해 틀린 것으로 적은 것: {', '.join(missed)}")
+        print("답을 받지 못한 문항이 있어 점수를 내지 않는다. --resume에 위 파일을 준다.")
+        raise SystemExit("\n".join(missed))
+    failed = [row for row in records if row["got"] and row["stopped"]]
+    for row in failed:
+        print(f"채점하다 오류가 나 틀린 것으로 적음: {row['method']} {row['round']}회 {row['id']}: {row['stopped']}")
     print(summary(records + kept))
     for baseline in baselines if len(baselines) > 1 else []:
         ids_in_it = {row["id"] for row in read_rows([baseline])}
         print(f"\n{baseline.name}의 문항만")
         print(summary([record for record in records + kept if record["id"] in ids_in_it]))
+
+
+def collect(answer: Callable[[Job], Record], jobs: list[Job]) -> tuple[list[Record], list[str]]:
+    """문항마다 받은 답과, 한 번 더 물어도 받지 못한 문항과 그 오류."""
+
+    def tried(job: Job) -> Record | str:
+        method, round_, question, _ = job
+        try:
+            return answer(job)
+        except Exception as error:
+            return f"  {method} {round_}회 {question.id}: {type(error).__name__}: {error}"
+
+    with ThreadPoolExecutor(AT_ONCE) as pool:
+        first = list(pool.map(tried, jobs))
+        again = list(pool.map(tried, [job for job, got in zip(jobs, first, strict=True) if isinstance(got, str)]))
+    results = [got for got in first if not isinstance(got, str)] + again
+    return [got for got in results if not isinstance(got, str)], [got for got in results if isinstance(got, str)]
 
 
 def git(*command: str) -> str:
@@ -320,8 +347,9 @@ if __name__ == "__main__":
     parser.add_argument("--methods", nargs="+", choices=METHODS, default=["ir"])
     parser.add_argument("--baseline", type=Path, nargs="+", default=[])
     parser.add_argument("--only-new", action="store_true", help="--baseline에 없거나 문장이 바뀐 문항만 잰다")
+    parser.add_argument("--resume", type=Path, help="답을 받지 못한 문항이 남은 결과 파일. 나머지만 묻는다")
     args = parser.parse_args()
     main(
         args.name, args.model, args.effort, args.ids, args.every_sentence, args.rounds, args.methods, args.baseline,
-        args.only_new,
+        args.only_new, args.resume,
     )

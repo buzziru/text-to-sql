@@ -25,21 +25,15 @@ from text_to_sql.ir import (
 )
 from text_to_sql.ontology import CUSTOMER, FIRST_PURCHASE_DATE, ORDER_CUSTOMER, PURCHASE_NUMBER, Ontology
 from text_to_sql.response import Answer, Response
-from text_to_sql.validate import missing_ids
 
 _LEAST_PERCENT = 5
 
 
 def points_to_confirm(response: Response, ontology: Ontology) -> list[str]:
-    """답의 IR에서 적지 않고 넘어갔거나 잘못 골랐을 수 있는 것. 형식에는 맞아 검증에는 걸리지 않는다.
-
-    온톨로지에 없는 id가 있으면 그것부터 고치게 하고 보지 않는다.
-    """
+    """답의 IR에서 적지 않고 넘어갔거나 잘못 골랐을 수 있는 것. 형식에는 맞아 검증에는 걸리지 않는다."""
     if not isinstance(response, Answer):
         return []
     ir = response.ir
-    if missing_ids([ir], ontology):
-        return []
     return [*_ranges_left_out(ir, ontology), *_places_left_out(ir, ontology), *_wholes_left_out(ir),
             *_values_left_out(ir), *_percents_written_whole(ir), *_top_not_chosen(ir), *_graded_before_choosing(ir),
             *_ranked_before_having(ir), *_last_place_first(ir), *_off_the_default_date(ir, ontology),

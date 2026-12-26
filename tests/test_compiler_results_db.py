@@ -976,6 +976,41 @@ SELLERS_IN_YEAR = f""", s AS (
     SELECT seller_id, SUM(price) AS amount, COUNT(DISTINCT order_id) AS orders FROM i WHERE {IN_YEAR} GROUP BY 1)"""
 FREIGHT_RANK = {"id": "freight_amount", "name": "place", "calc": [
     {"type": "divide", "metric": "order_count"}, {"type": "rank", "after_having": True}]}
+TIERS = {"metric": "product_amount", "per": "seller", "top_percent": [5, 20], "filters": [YEAR], "name": "tier"}
+SELLERS_BY_TIER = f"""WITH graded AS (
+    SELECT seller_id, ROW_NUMBER() OVER (ORDER BY SUM(price) DESC, seller_id) AS n, COUNT(*) OVER () AS total
+    FROM gold.fact_order_items WHERE order_status = 'delivered' AND {IN_YEAR} GROUP BY 1
+), sold AS (
+    SELECT DISTINCT seller_id FROM gold.fact_order_items
+    WHERE order_status = 'delivered' AND purchased_at >= '2017-01-01' AND purchased_at < '2018-07-01'
+)
+SELECT CASE WHEN n IS NULL THEN 4 WHEN n <= CEIL(total * 0.05) THEN 1 WHEN n <= CEIL(total * 0.2) THEN 2 ELSE 3 END,
+    COUNT(*) FROM sold LEFT JOIN graded USING (seller_id) GROUP BY 1 ORDER BY 1"""
+
+
+class TierCase(NamedTuple):
+    change: dict[str, Any]
+    places: list[int]
+
+
+@pytest.mark.parametrize("case", [
+    TierCase({"order_by": [{"by": "tier"}]}, [1, 2, 3, 4]),
+    TierCase({"order_by": [{"by": "tier", "direction": "desc"}]}, [3, 2, 1, 4]),
+    TierCase({"having": [{"dimension": "tier", "op": "=", "value": "상위 5~20%"}]}, [2]),
+], ids=["largest_first", "smallest_first", "one_tier"])
+def test_tiers_are_sorted_by_size_and_keep_sellers_without_the_value(
+    case: TierCase, con: duckdb.DuckDBPyConnection
+) -> None:
+    names = ["상위 5%", "상위 5~20%", "나머지", "값 없음"]
+    counts = dict(con.execute(SELLERS_BY_TIER).fetchall())
+    raw = {"metrics": [{"id": "seller_count"}], "dimensions": [TIERS],
+           "filters": [during("2017-01-01", "2018-07-01")], **case.change}
+    compiled = compile_ir(IR.model_validate(raw), ONTOLOGY)
+    rows = compiled.shown(con.execute(compiled.sql()).fetchall())[1]
+    label = compiled.null_labels.get("tier")
+    assert [(tier or label, n) for tier, n in rows] == [(names[place - 1], counts[place]) for place in case.places]
+
+
 CHOSEN_CASES = [
     Case(
         "tiers_of_different_sizes_round_up",
