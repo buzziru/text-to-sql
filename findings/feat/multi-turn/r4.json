@@ -1,0 +1,7 @@
+{"task": "feat/multi-turn", "round": 4, "commit": "1fc04e66b86c56abb5a6785ce107e90a99777a18", "date": "2026-12-26",
+ "evaluator": "code-evaluator", "rubric": ".claude/rubrics/code.md",
+ "inputs": ["eval/dev.jsonl", "ontology/calculation_rules.yaml", "src/text_to_sql/catalog.py", "src/text_to_sql/compiler.py", "src/text_to_sql/ir.py", "src/text_to_sql/ontology.py", "src/text_to_sql/periods.py", "tests/test_compiler_results_db.py"],
+ "findings": [
+  {"id": "F1", "item": "new", "severity": "must", "file": "src/text_to_sql/compiler.py", "line": 690, "summary": "경과 기간(elapsed)을 따라 이동평균을 구하면 _in_its_periods가 값을 그대로 돌려줘, 지표의 filters가 1개월 이내로 좁혀도 다른 지표가 만든 2개월 행이 비지 않고 (1개월 값 + 0) / 2가 나온다."},
+  {"id": "F2", "item": "R2", "severity": "should", "file": "src/text_to_sql/compiler.py", "line": 687, "summary": "지표의 기간을 DimensionFilter로 건 경우를 가리는 조건을 실행하는 이동평균 사례가 없어, 이 줄을 지워도 테스트가 통과한다."}
+ ]}
