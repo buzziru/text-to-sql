@@ -36,21 +36,26 @@ from text_to_sql.ir import (
     DimensionRef,
     Divide,
     Each,
+    EntityDimension,
     Filter,
     Having,
     Measure,
+    MetricRef,
     MetricUse,
     Minus,
     MovingAverage,
+    Rank,
     ResultMetric,
     RunningTotal,
     Share,
+    Step,
     TimeRangeFilter,
+    Top,
     ValueAggregate,
     compared_time,
     divisor_of,
 )
-from text_to_sql.joins import aggregation_of
+from text_to_sql.joins import aggregation_of, row_concept
 from text_to_sql.notes import basis_of, notes_of
 from text_to_sql.ontology import CategoryDimension, Ontology, RatioMetric
 from text_to_sql.periods import moved_back, time_bounds
@@ -58,6 +63,7 @@ from text_to_sql.values import Grain, Op, Scalar
 
 _KEYS = "keys"
 _PERIOD = "__period"
+_PLACE = "__place"
 _SHOWN = "shown"
 _IS_TOTAL = "__is_total"
 TOTAL = "합계"
@@ -120,6 +126,16 @@ def compile_ir(ir: IR, ontology: Ontology) -> Compiled:
             tests.append(compare_value(metrics[having.column], having.op, listed(having.value)))
         else:
             tests.append(table.dimension_test(having))
+    asked = {having.dimension for having in ir.having if isinstance(having, DimensionHaving)}
+    kept = [table.has_value(metric, metrics[metric.ref]) for metric in ir.shown_metrics]
+    if len(table.dimensions) > 1 and table.time_to_fill() is not None:
+        kept.append(_output(_IS_EMPTY, _KEYS))
+    has_value = exp.or_(*kept)
+    tests += [
+        exp.or_(table.dimension_test(DimensionHaving(dimension=ref.ref, op=Op.IS_NOT_NULL)), has_value.copy())
+        for ref in table.dimensions
+        if isinstance(ref, EntityDimension) and ref.ref not in asked
+    ]
     query = table.query(metrics, tests)
 
     ordered = [
@@ -207,6 +223,15 @@ class _Table:
         self.without_values += _without_values(metric.ref, self._counts, self._ontology)
         return value
 
+    def has_value(self, metric: ResultMetric, calculated: exp.Expr) -> exp.Expr:
+        """행에 지표 값이 있는지. 값이 없는 행에도 수가 나오는 순위와 누적은 계산하기 전의 값만 본다."""
+        source = metric if isinstance(metric, ValueAggregate) else metric.id
+        values = [self.value(source, metric)]
+        values += [self.value(calc.metric, calc) for calc in metric.calc if isinstance(calc, Minus)]
+        if not any(isinstance(calc, (Rank, RunningTotal, MovingAverage)) for calc in metric.calc):
+            values.append(calculated)
+        return exp.or_(*(_is_filled(metric, value) for value in values))
+
     def value(
         self, metric: Aggregated, measure: Measure, before: _Before | None = None,
         within: list[str] | None = None,
@@ -237,6 +262,8 @@ class _Table:
         if measure.each is not None:
             fills = self._is_filled(use) and not measure.each.skip_empty
             return self._column(replace(part, query=self._each(use, measure.each, split)), fills)
+        if measure.top is not None:
+            return self._column(replace(part, query=self._top(use, measure.top, split)), self._is_filled(use))
         values = [
             self._column(replace(part, query=self._aggregate(base, split)), self._is_filled(base))
             for base in self._bases(use)
@@ -282,7 +309,7 @@ class _Table:
     def query(self, metrics: dict[str, exp.Expr], tests: list[exp.Expr]) -> exp.Select:
         """지표 식에 쓴 집계를 결합하고 `tests`를 만족하는 행만 남긴 결과."""
         first, *others = self._ir.metrics
-        time = self._time_to_fill()
+        time = self.time_to_fill()
         is_plain = not (others or tests or first.calc or self._is_total or time)
         if is_plain and len(self._parts) == 1:
             query = self._parts[0].query.copy()
@@ -293,7 +320,7 @@ class _Table:
             return query
         return self._with_empty_periods(query, time)
 
-    def _time_to_fill(self) -> DimensionRef | None:
+    def time_to_fill(self) -> DimensionRef | None:
         """결과를 나누는 차원 가운데 이어지는 기간이 하나면 그 차원.
 
         다른 차원과 함께 나누면서 결과 행을 고르는 IR이면 None이다. 데이터가 없다는 행이 고른 행에 섞이기 때문이다.
@@ -341,7 +368,7 @@ class _Table:
         split = grouped_split(metric, self._ir.dimensions, self._ontology)
         kept = [name for name in self.names if name not in split or split[name] is not None]
         is_partly_split = len(kept) < len(self.dimensions) and any(name != time.ref for name in kept)
-        return bool(metric.calc) or metric.each is not None or is_partly_split
+        return bool(metric.calc) or metric.each is not None or metric.top is not None or is_partly_split
 
     def _periods(self, ref: DimensionRef) -> list[exp.Select]:
         """결과의 첫 기간과 마지막 기간 사이의 기간. 행을 내는 집계 가운데 하나라도 조건이 받는 기간이면 든다."""
@@ -396,14 +423,36 @@ class _Table:
         if isinstance(calc, Share):
             within = grouped_names(calc.within, self._ir.dimensions, self._ontology)
             return ratio(value, self.value(metric, measure, before, within))
+        if isinstance(calc, Rank):
+            within = [_output(name, _KEYS) for name in grouped_names(calc.within, self._ir.dimensions, self._ontology)]
+            if calc.is_unique:
+                rank = exp.Window(this=exp.RowNumber(), partition_by=within, order=self._largest_first(value))
+            else:
+                order = exp.Order(expressions=[exp.Ordered(this=value, desc=True, nulls_first=False)])
+                rank = exp.Window(this=exp.Anonymous(this="RANK"), partition_by=within, order=order)
+            return exp.Case(ifs=[exp.If(this=exp.not_(exp.paren(value.copy()).is_(exp.null())), true=rank)])
         return self._window(value, calc)
 
-    def _window(self, value: exp.Expr, calc: RunningTotal | MovingAverage) -> exp.Expr:
+    def _largest_first(self, value: exp.Expr) -> exp.Order:
+        """값이 큰 행부터, 값이 같으면 차원값 순서로 놓는 정렬."""
+        ties = [exp.Ordered(this=_sort_key(name, self.dimensions, _KEYS), nulls_first=False) for name in self.names]
+        return exp.Order(expressions=[exp.Ordered(this=value.copy(), desc=True, nulls_first=False), *ties])
+
+    def _window(self, value: exp.Expr, calc: RunningTotal | MovingAverage | Step) -> exp.Expr:
+        if calc.along is None:
+            frame = exp.WindowSpec(
+                kind="ROWS", start=exp.var("UNBOUNDED"), start_side="PRECEDING", end="CURRENT ROW")
+            return exp.Window(this=exp.Sum(this=value), order=self._largest_first(value), spec=frame)
         ref = next(ref for ref in self.dimensions if ref.ref == calc.along)
         others = [_output(name, _KEYS) for name in self.names if name != calc.along]
         order = exp.Order(expressions=[
             exp.Ordered(this=_sort_key(calc.along, self.dimensions, _KEYS), nulls_first=False)
         ])
+        if isinstance(calc, Step):
+            shifted = (exp.Lead if calc.to == "next" else exp.Lag)(this=value)
+            no_place = self.dimension_test(DimensionHaving(dimension=calc.along, op=Op.IS_NULL))
+            neighbor = exp.Window(this=shifted, partition_by=[*others, no_place], order=order)
+            return ratio(neighbor, value.copy()) if calc.to == "next" else ratio(value.copy(), neighbor)
         kind, start = "ROWS", exp.var("UNBOUNDED")
         if isinstance(calc, MovingAverage):
             kind, start = "RANGE", exp.Literal.number(calc.n - 1)
@@ -439,6 +488,24 @@ class _Table:
     def _aggregate(self, use: MetricUse, split: Collection[str]) -> exp.Select:
         renamed = {name: self._empty_names[name] for name in split if name in self._empty_names}
         return aggregate(use, self._ontology, renamed=renamed)
+
+    def _top(self, use: MetricUse, top: Top, split: Collection[str]) -> exp.Select:
+        """`top.per` 개체마다 집계한 값 가운데 행마다 큰 것 `top.n`개를 더한다."""
+        names = [ref.ref for ref in use.dimensions]
+        each = self._aggregate(replace(use, per=top.per), split)
+        ids = [column.alias for column in each.selects if column.alias not in {*names, VALUE}]
+        value = exp.column(VALUE, quoted=True)
+        order = exp.Order(expressions=[
+            exp.Ordered(this=value, desc=True, nulls_first=False), *(exp.column(name) for name in ids)
+        ])
+        rows = [exp.column(name, quoted=True) for name in names]
+        place = exp.Window(this=exp.RowNumber(), partition_by=[row.copy() for row in rows], order=order)
+        ranked = exp.select(*rows, value, place.as_(_PLACE)).from_(each.subquery("e"))
+        return (
+            exp.select(*(row.copy() for row in rows), exp.Sum(this=value.copy()).as_(VALUE, quoted=True))
+            .from_(ranked.subquery("r")).where(exp.column(_PLACE) <= exp.Literal.number(top.n))
+            .group_by(*(exp.Literal.number(i + 1) for i in range(len(names))))
+        )
 
     def _each(self, use: MetricUse, each: Each, split: Collection[str]) -> exp.Select:
         """기간마다 집계한 값을 `each.stat`으로 다시 집계한다."""
@@ -494,12 +561,14 @@ def _without_values(
     found: dict[tuple[str, bool], WithoutValue] = {}
     for use, change in counts:
         metric = use.metric
-        if isinstance(metric, str) or metric.aggregate != "count_distinct" or metric.of.id is None:
+        if isinstance(metric, str) or metric.aggregate != "count_distinct":
+            continue
+        if not isinstance(metric.of, DimensionRef) or metric.of.id is None:
             continue
         label, key = ontology.dimensions[metric.of.id].null_label, (metric.ref, change is not None)
         if label is not None and key not in found:
             query = without_value(metric, use, ontology)
-            found[key] = WithoutValue(column, metric.ref, label, metric.per, change, query)
+            found[key] = WithoutValue(column, metric.ref, label, row_concept(metric.per, ontology), change, query)
     return list(found.values())
 
 
@@ -513,6 +582,13 @@ def _filled(value: exp.Expr) -> exp.Expr:
 
 def _interval(count: int, unit: str) -> exp.Interval:
     return exp.Interval(this=exp.Literal.string(str(count)), unit=exp.var(unit.upper()))
+
+
+def _is_filled(metric: ResultMetric, value: exp.Expr) -> exp.Expr:
+    """지표 값이 비지 않았는지. 온톨로지의 지표는 0도 빈 것으로 본다."""
+    if isinstance(metric, MetricRef):
+        return exp.func("COALESCE", value.copy(), exp.Literal.number(0)).neq(exp.Literal.number(0))
+    return exp.not_(exp.paren(value.copy()).is_(exp.null()))
 
 
 def _sort_key(name: str, dimensions: list[Dimension], table: str | None = None) -> exp.Expr:

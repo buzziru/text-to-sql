@@ -1,14 +1,15 @@
-id: first_order_review_score
+id: first_purchase_review_score
 
-name: First Order Review Score
+name: First Purchase Review Score
 
 aliases:
+  - 첫 구매 리뷰 점수
   - 첫 주문 리뷰 점수
   - 첫 주문 평점
 
 source:
   concept: customer
-  attribute: first_order_review_score
+  attribute: first_purchase_review_score
 
 data_type: number
 

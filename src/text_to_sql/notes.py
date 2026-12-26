@@ -1,5 +1,6 @@
 """결과와 함께 보여 줄 안내를 IR과 온톨로지에서 구한다."""
 
+import re
 from datetime import date, timedelta
 
 from text_to_sql.copies import gold_copies
@@ -12,6 +13,7 @@ from text_to_sql.ir import (
     DimensionHaving,
     DimensionRef,
     EntityDimension,
+    EntityMetric,
     Filter,
     MetricFilter,
     MetricUse,
@@ -24,7 +26,7 @@ from text_to_sql.ir import (
     TimeRangeFilter,
     ValueAggregate,
 )
-from text_to_sql.joins import JoinPlan, dimension_nodes, in_one_order, plan_joins, value_dimensions
+from text_to_sql.joins import JoinPlan, dimension_nodes, in_one_order, plan_joins, row_concept, value_dimensions
 from text_to_sql.ontology import AS_OF_DATE, Ontology, RatioMetric, RuleRef, TimeDimension, label_of
 from text_to_sql.periods import Period, common, is_in, moved_back, periods_of, time_bounds, week_start
 from text_to_sql.validate import looks_beyond_delivered, picks_status, referenced_ids
@@ -52,7 +54,8 @@ def _scopes(use: MetricUse, ontology: Ontology) -> list[str]:
     """집계하는 자리가 세는 주문. 개체를 고르거나 묶는 지표만 주문을 읽으면 그 지표의 것을 낸다."""
     if _reads_orders(use, ontology):
         return [_scope(use.orders, use.filters, ontology)]
-    entities = [item for item in (*use.dimensions, *use.filters) if isinstance(item, (EntityDimension, MetricFilter))]
+    read = [*use.dimensions, *use.filters, *([] if isinstance(use.metric, str) else [use.metric.of])]
+    entities = [item for item in read if isinstance(item, (EntityDimension, EntityMetric, MetricFilter))]
     return [_scope(item.orders, item.filters, ontology) for item in entities]
 
 
@@ -71,7 +74,7 @@ def _reads_orders(use: MetricUse, ontology: Ontology) -> bool:
         metrics: list[Aggregated] = [item.id for item in items]
         refs: list[Dimension] = []
     else:
-        starts_from_orders = in_one_order(use.metric.per, ontology)
+        starts_from_orders = in_one_order(row_concept(use.metric.per, ontology), ontology)
         metrics = [use.metric]
         refs = [*value_dimensions(use.metric, ontology)]
     if starts_from_orders or any(isinstance(item, SegmentFilter) for item in use.filters):
@@ -103,8 +106,12 @@ def _is_computed(dimension: str, ontology: Ontology) -> bool:
     return column.table.startswith("gold.") and (column.table, column.column) not in copied
 
 
+SAME_DAY_NOTE = "같은 날의 배송 완료 주문은 한 번의 구매로 묶고, 다른 날의 주문을 다음 구매로 셌다."
+
+
 def notes_of(ir: IR, ontology: Ontology) -> list[str]:
-    kinds = (_overlap_notes, _dimension_notes, _disordered_notes, _month_end_notes, _cut_week_notes)
+    kinds = (_overlap_notes, _dimension_notes, _disordered_notes, _month_end_notes, _cut_week_notes,
+             _same_day_notes)
     return [note for notes in kinds for note in notes(ir, ontology)]
 
 
@@ -112,7 +119,7 @@ def _overlap_notes(ir: IR, ontology: Ontology) -> list[str]:
     """행마다 센 값을 더하면 전체보다 클 수 있는 지표의 안내."""
     names: dict[str, None] = {}
     for metric in ir.shown_metrics:
-        if metric.each or not all(isinstance(calc, (Share, RunningTotal)) for calc in metric.calc):
+        if metric.each or metric.top or not all(isinstance(calc, (Share, RunningTotal)) for calc in metric.calc):
             continue
         if isinstance(metric, ValueAggregate):
             counted = {ref.id for ref in value_dimensions(metric, ontology)}
@@ -131,6 +138,33 @@ def _overlap_notes(ir: IR, ontology: Ontology) -> list[str]:
         if any(ontology.counts_again(item, node.concept) for node in nodes):
             names[label_of(item)] = None
     return [f"{name}: 한 대상을 여러 행에서 셀 수 있어, 행의 합이 전체보다 클 수 있다." for name in names]
+
+
+def _same_day_notes(ir: IR, ontology: Ontology) -> list[str]:
+    """같은 날의 주문을 구매 하나로 묶은 값(`merges_same_day`)을 차원, 지표, 규칙 가운데 하나라도 읽으면 붙는 안내."""
+    refs = referenced_ids(ir)
+    rules = {id_ for kind, id_ in refs if kind == "rule"}
+    read: set[tuple[str, str]] = set()
+    for kind, id_ in refs:
+        if kind == "metric":
+            for metric in ontology.base_metrics(id_):
+                rules |= {item.rule for item in metric.default_filters}
+                read |= {(metric.source.table, column) for column in metric.source.columns}
+        elif kind == "dimension":
+            source = ontology.dimensions[id_].source
+            if isinstance(source, RuleRef):
+                rules.add(source.rule)
+            else:
+                column = ontology.concepts[source.concept].attribute(source.attribute).source
+                read.add((column.table, column.column))
+    for id_ in rules:
+        rule = ontology.rules[id_]
+        read |= {(rule.scope.table, name) for name in re.findall(r"[a-z_]+", rule.condition)}
+    merged = {
+        (item.source.table, item.source.column)
+        for concept in ontology.concepts.values() for item in concept.attributes if item.merges_same_day
+    }
+    return [SAME_DAY_NOTE] if read & merged else []
 
 
 def _dimension_notes(ir: IR, ontology: Ontology) -> list[str]:

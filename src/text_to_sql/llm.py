@@ -1,6 +1,5 @@
 """LLM 제공자를 부르는 어댑터."""
 
-import json
 import os
 from collections.abc import Sequence
 from dataclasses import dataclass, field
@@ -16,6 +15,8 @@ from openai.types.chat import (
     ChatCompletionUserMessageParam,
 )
 from pydantic import TypeAdapter, ValidationError
+
+from text_to_sql.schema_types import type_definitions
 
 type Effort = Literal["low", "medium", "high", "xhigh", "max"]
 
@@ -58,11 +59,12 @@ class Price:
 _RETRIES = 5
 
 GEMMA = "google/gemma-4-31b-it"
+HAIKU = "claude-haiku-5-5"
 
 # Claude: https://platform.claude.com/docs/en/about-claude/pricing 의 프롬프트 10만 토큰 이하 가격
 # Gemma: https://openrouter.ai/api/v1/models/google/gemma-4-31b-it/endpoints 의 PrimeIntellect(fp8) 가격
 PRICES = {
-    "claude-haiku-5-5": Price(input=0.10, output=0.50, cache_write=0.125, cache_read=0.01),
+    HAIKU: Price(input=0.10, output=0.50, cache_write=0.125, cache_read=0.01),
     "claude-sonnet-5-6": Price(input=2.00, output=10.00, cache_write=2.50, cache_read=0.10),
     GEMMA: Price(input=0.069, output=0.115, cache_write=0.069, cache_read=0.034),
 }
@@ -192,7 +194,7 @@ def _gemma(api_key: str) -> OpenAICompatibleLLM:
 
 
 def _system_with_schema[T](messages: Sequence[Message], response_schema: TypeAdapter[T]) -> str:
-    schema = json.dumps(response_schema.json_schema(), ensure_ascii=False, separators=(",", ":"))
+    schema = type_definitions(response_schema.json_schema())
     system = [message.content for message in messages if message.role == "system"]
     return "\n".join([*system, "## 응답 스키마\n", schema])
 

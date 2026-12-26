@@ -47,7 +47,14 @@ reviews AS (
 
 SELECT
     a.*,
-    r.review_score
+    r.review_score,
+    CASE
+        WHEN a.order_status = 'delivered'
+        THEN DENSE_RANK() OVER (
+            PARTITION BY a.customer_unique_id, a.order_status
+            ORDER BY CAST(a.purchased_at AS DATE)
+        )
+    END AS purchase_number
 FROM order_amounts a
 
 LEFT JOIN reviews r

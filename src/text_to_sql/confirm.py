@@ -2,9 +2,26 @@
 
 from collections.abc import Iterator
 
-from text_to_sql.ir import IR, DimensionRef, Divide, EntityDimension, MetricFilter, MetricRef, Minus, TimeRangeFilter
+from text_to_sql.ir import (
+    IR,
+    Change,
+    ColumnHaving,
+    DimensionHaving,
+    DimensionRef,
+    Divide,
+    EntityDimension,
+    MetricFilter,
+    MetricRef,
+    Minus,
+    Per,
+    PerEntity,
+    Share,
+    TimeRangeFilter,
+)
 from text_to_sql.ontology import Ontology
 from text_to_sql.response import Answer, Response
+
+_LEAST_PERCENT = 5
 
 
 def points_to_confirm(response: Response, ontology: Ontology) -> list[str]:
@@ -12,7 +29,8 @@ def points_to_confirm(response: Response, ontology: Ontology) -> list[str]:
     if not isinstance(response, Answer):
         return []
     ir = response.ir
-    return [*_ranges_left_out(ir), *_places_left_out(ir, ontology)]
+    return [*_ranges_left_out(ir), *_places_left_out(ir, ontology), *_wholes_left_out(ir), *_values_left_out(ir),
+            *_percents_written_whole(ir), *_top_not_chosen(ir)]
 
 
 def _ranges_left_out(ir: IR) -> Iterator[str]:
@@ -22,16 +40,77 @@ def _ranges_left_out(ir: IR) -> Iterator[str]:
         ranges = sorted({item.dimension for item in around if isinstance(item, TimeRangeFilter)})
         if not ranges:
             continue
-        inner: list[MetricFilter | EntityDimension] = [item for item in scope if isinstance(item, MetricFilter)]
+        inner: list[tuple[PerEntity, Per]] = [(item, item.per) for item in scope if isinstance(item, MetricFilter)]
         if scope is ir.filters:
-            inner += [item for item in ir.dimensions if isinstance(item, EntityDimension)]
-        for item in inner:
+            inner = [(item, per) for item, per in ir.entities() if not isinstance(item, MetricFilter)] + inner
+        for item, per in inner:
             if "filters" not in item.model_fields_set:
                 yield (
-                    f"per {item.per}, metric {item.metric}에 filters가 없어 전체 기간으로 집계한다. "
+                    f"per {per}, metric {item.metric}에 filters가 없어 전체 기간으로 집계한다. "
                     f"바깥의 {', '.join(ranges)} 범위는 여기에 걸리지 않는다. 같은 기간으로 집계하려면 그 "
                     "time_range를 이 filters에도 적고, 전체 기간이 맞으면 filters를 []로 적는다"
                 )
+
+
+def _wholes_left_out(ir: IR) -> Iterator[str]:
+    """나누어질 지표만 결과의 차원으로 나누지 않은 비율. 행마다 전체를 그 행의 값으로 나누게 된다."""
+    for metric in ir.metrics:
+        for calc in metric.calc:
+            if not isinstance(calc, Divide):
+                continue
+            wholes = {ref for ref, target in metric.split_by.items() if target is None}
+            if left_out := sorted(wholes - calc.split_by.keys()):
+                yield (
+                    f"{metric.ref}: split_by가 null인 {', '.join(left_out)}을 divide에는 적지 않아 전체 값을 "
+                    "행마다의 값으로 나눈다. 전체의 비율이면 divide의 split_by에도 null을 적고, "
+                    "지금 계산이 맞으면 그대로 답한다"
+                )
+
+
+def _values_left_out(ir: IR) -> Iterator[str]:
+    """비중을 구한 값이나, 나눌 값은 있는데 나누어질 값의 열이 없는 지표."""
+    shown = [metric for metric in ir.shown_metrics if isinstance(metric, MetricRef)]
+    plain = {metric.id for metric in shown if not metric.calc}
+    asked: dict[str, None] = {}
+    for metric in shown:
+        first = metric.calc[0] if metric.calc else None
+        if metric.id in plain:
+            continue
+        if isinstance(first, Share) or (isinstance(first, Divide) and first.metric in plain):
+            asked[metric.id] = None
+    for id_ in asked:
+        yield (
+            f"{id_}: 계산한 비중이나 비율만 결과에 나오고 {id_} 값은 나오지 않는다. 질문이 값도 물었으면 calc 없는 "
+            f"{id_}를 metrics에 더하고, 누적 비중과 비중을 함께 물었으면 열을 따로 적는다. 묻지 않았으면 그대로 답한다"
+        )
+
+
+def _percents_written_whole(ir: IR) -> Iterator[str]:
+    """증감률 열에 퍼센트로 적은 것으로 보이는 조건."""
+    rates = {
+        metric.ref
+        for metric in ir.metrics
+        if metric.calc and isinstance(last := metric.calc[-1], Change) and last.output == "pct_change"
+    }
+    for having in ir.having:
+        if isinstance(having, ColumnHaving) and having.column in rates:
+            values = having.value if isinstance(having.value, list) else [having.value]
+            if any(abs(value) >= _LEAST_PERCENT for value in values):
+                yield (
+                    f"{having.column}: 증감률은 비율이라 30% 감소는 -0.3이다. 조건 {having.op} {having.value}이 "
+                    "퍼센트로 적은 것이면 100으로 나눠 적고, 정말 몇 배인지를 뜻하면 그대로 답한다"
+                )
+
+
+def _top_not_chosen(ir: IR) -> Iterator[str]:
+    """상위와 나머지를 나누고 어느 쪽을 볼지 적지 않은 차원."""
+    chosen = {having.dimension for having in ir.having if isinstance(having, DimensionHaving)}
+    for dimension in ir.dimensions:
+        if isinstance(dimension, EntityDimension) and dimension.top_percent and dimension.ref not in chosen:
+            yield (
+                f"{dimension.ref}: 상위와 나머지가 모두 행으로 나온다. 질문이 상위만 물었으면 having에 "
+                f"{dimension.ref} = true를 적고, 둘을 견주는 질문이면 그대로 답한다"
+            )
 
 
 def _places_left_out(ir: IR, ontology: Ontology) -> Iterator[str]:

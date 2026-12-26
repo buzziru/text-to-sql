@@ -138,10 +138,17 @@ class _Aggregate:
     default_rules: list[str]
 
 
-def value_fan_outs(value: DimensionRef, per: str, ontology: Ontology) -> list[str]:
-    """개체 하나에 값이 여럿 짝지어지는 관계의 id를 모은다. 비어 있으면 개체마다 값이 하나로 정해진다."""
+def value_fan_outs(value: DimensionRef, per: Per, ontology: Ontology) -> list[str]:
+    """개체 하나에 값이 여럿 짝지어지는 관계의 id를 모은다. 비어 있으면 개체마다 값이 하나로 정해진다.
+
+    개체가 여럿이면 그 가운데 하나로 값이 정해지면 된다.
+    """
     nodes = dimension_nodes(value, ontology)
-    return list(dict.fromkeys(id_ for node in nodes for id_ in ontology.graph.fan_outs(per, node.concept)))
+    crossed = [
+        min((ontology.graph.fan_outs(concept, node.concept) for concept in per_concepts(per)), key=len)
+        for node in nodes
+    ]
+    return list(dict.fromkeys(id_ for found in crossed for id_ in found))
 
 
 def meet_in_one_row(concepts: list[str], ontology: Ontology) -> bool:
@@ -153,6 +160,15 @@ def meet_in_one_row(concepts: list[str], ontology: Ontology) -> bool:
         not any(ontology.graph.fan_outs(row, concept) for concept in concepts)
         for row in ontology.concepts
     )
+
+
+def row_concept(per: Per, ontology: Ontology) -> str:
+    """한 행에서 `per`의 개체가 하나씩 정해지는 개념. 개체가 하나면 그 개체다."""
+    concepts = per_concepts(per)
+    if len(concepts) == 1:
+        return concepts[0]
+    rows = (row for row in ontology.concepts if not any(ontology.graph.fan_outs(row, item) for item in concepts))
+    return next(rows, concepts[0])
 
 
 def in_one_order(concept: str, ontology: Ontology) -> bool:
@@ -177,7 +193,12 @@ def releases_orders(metric: str, ontology: Ontology) -> bool:
 
 
 def value_dimensions(metric: ValueAggregate | ValueDivisor, ontology: Ontology) -> list[DimensionRef]:
-    """집계할 차원값. 가짓수를 셀 때는 늘 함께 나누는 차원(`group_with`)까지 한 값으로 본다."""
+    """집계할 차원값. 가짓수를 셀 때는 늘 함께 나누는 차원(`group_with`)까지 한 값으로 본다.
+
+    개체마다 집계한 지표를 다시 집계하면 비어 있다.
+    """
+    if not isinstance(metric.of, DimensionRef):
+        return []
     if metric.aggregate != "count_distinct" or metric.of.id is None:
         return [metric.of]
     return [metric.of, *(DimensionRef(id=id_) for id_ in ontology.dimensions[metric.of.id].group_with)]
@@ -194,12 +215,13 @@ def aggregation_of(metric: Aggregated, ontology: Ontology) -> Aggregation:
 def _aggregate(metric: Aggregated, ontology: Ontology) -> _Aggregate:
     """개체가 주문 하나에 속하면 차원값의 집계도 배송 완료 주문만 세는 것이 기본이다."""
     if not isinstance(metric, str):
+        row = row_concept(metric.per, ontology)
         return _Aggregate(
             name=metric.ref,
             aggregation=aggregation_of(metric, ontology),
-            base=identity_node(metric.per, ontology),
-            key=ontology.concepts[metric.per].identity_columns,
-            default_rules=[VALID_ORDER.rule] if in_one_order(metric.per, ontology) else [],
+            base=identity_node(row, ontology),
+            key=ontology.concepts[row].identity_columns,
+            default_rules=[VALID_ORDER.rule] if in_one_order(row, ontology) else [],
         )
     (item,) = ontology.base_metrics(metric)
     concept = ontology.concepts[item.grain.concept]
@@ -253,6 +275,8 @@ def plan_joins(
         for ref in value_dimensions(metric, ontology):
             for node in dimension_nodes(ref, ontology):
                 outer.reach(node)
+        for concept in per_concepts(metric.per):
+            outer.reach(identity_node(concept, ontology))
 
     values = params or {}
     defaults = [

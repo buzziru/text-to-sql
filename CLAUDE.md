@@ -16,7 +16,7 @@ uv run python src/load_data.py   # data/raw/*.csv → data/database.duckdb의 br
 uv run python -m text_to_sql.build   # sql/ → silver와 gold를 모두 다시 만들고 검사
 uv run python scripts/column_usage.py    # gold 컬럼마다 쓰이는 곳
 uv run python scripts/session_usage.py <세션 기록 jsonl>   # 메인의 도구 결과와 이어진 조회의 크기
-uv run python scripts/ask.py <질문> --model <모델>   # LLM의 응답, SQL, 결과, 비용. Claude나 OpenRouter의 키가 있어야 한다
+uv run python scripts/ask.py <질문> --model <모델>   # LLM의 응답, SQL, 결과, 비용. 키가 있어야 한다(아래 키 절)
 uv run python scripts/evaluate.py --model <모델>   # 개발용 평가셋을 IR 방식으로 세 번 돌려 채점하고 eval/runs/에 기록
 uv run python scripts/show_compiled.py <문항 id>   # 정답 SQL과 컴파일한 SQL, 두 결과
 uv run python scripts/compiled_snapshot.py save|compare <파일>   # 원천이나 컴파일러를 바꾸기 전후의 결과와 조인 수 비교
@@ -25,6 +25,10 @@ uv run pyright                   # src/, tests/, scripts/ 타입 검사
 uv run pyright -p .claude        # hook과 하네스 스크립트 타입 검사
 uv run pytest -q -n 4 --dist worksteal   # 온톨로지와 sql/을 DB와 대조(silver와 gold까지 만든 DB 필요)
 ```
+
+## 키
+
+클라우드 세션의 환경 변수에는 Claude와 OpenRouter의 키가 없고, 키는 Doppler에 있다. LLM을 부르는 명령은 앞에 `scripts/with_llm_keys.sh`를 붙여 돌린다(예: `scripts/with_llm_keys.sh uv run python scripts/ask.py <질문> --model <모델>`). 환경 변수에 키가 없다고 API를 쓸 수 없다고 판단하지 않는다. 키 값은 출력하거나 파일에 적지 않는다.
 
 ## 데이터
 

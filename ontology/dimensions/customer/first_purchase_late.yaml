@@ -1,14 +1,15 @@
-id: first_order_late
+id: first_purchase_late
 
-name: First Order Late
+name: First Purchase Late
 
 aliases:
+  - 첫 구매 지연 여부
   - 첫 주문 지연 여부
   - 첫 주문 배송 지연 여부
 
 source:
   concept: customer
-  attribute: first_order_late
+  attribute: first_purchase_late
 
 data_type: string
 

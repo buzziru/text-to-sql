@@ -1,6 +1,7 @@
 """결과 표를 만드는 규칙(개체별 집계 차원, `split_by`, `each`, 계산, 합계)을 직접 쓴 SQL과 대조한다."""
 
 from collections.abc import Iterator
+from datetime import date
 from typing import Any, NamedTuple
 
 import duckdb
@@ -11,6 +12,7 @@ from text_to_sql.compare import same_result
 from text_to_sql.compiler import Compiled, compile_ir
 from text_to_sql.config import DB_PATH
 from text_to_sql.ir import IR
+from text_to_sql.notes import SAME_DAY_NOTE
 from text_to_sql.validate import Problems, validate
 
 FACTS = """
@@ -70,7 +72,99 @@ SOLD_IN_HALF = f""", a AS (SELECT * FROM silver.orders LEFT JOIN silver.order_it
 n AS (SELECT product_id, COUNT(DISTINCT order_id) AS c, SUM(price) AS p FROM a
     WHERE {IN_HALF} AND product_id IS NOT NULL GROUP BY 1)
 """
+FIRST, SECOND = (
+    {"kind": "dimension", "dimension": "purchase_number", "op": "=", "value": n} for n in (1, 2)
+)
+IN_2017 = {"kind": "time_range", "dimension": "purchase_date", "start": "2017-01-01", "end": "2018-01-01"}
+IN_2018 = {"kind": "time_range", "dimension": "purchase_date", "start": "2018-01-01", "end": "2019-01-01"}
 ENTITY_CASES = [
+    Case(
+        "step_follows_each_group",
+        {"metrics": [{"id": "order_count", "calc": [{"type": "step", "along": "purchase_date", "to": "previous"}]}],
+         "dimensions": [{"id": "purchase_date", "grain": "quarter"}, {"id": "customer_state"}]},
+        """, n AS (SELECT q, customer_state AS s, COUNT(*) AS c FROM d GROUP BY 1, 2)
+        SELECT q, s, c / LAG(c) OVER ({} ORDER BY q) FROM n""",
+        "PARTITION BY s", "",
+    ),
+    Case(
+        "step_leaves_out_rows_without_a_place",
+        {"metrics": [{"id": "order_count", "calc": [{"type": "step", "along": "first_purchase_review_score",
+                                                     "to": "next"}]}],
+         "dimensions": [{"id": "first_purchase_review_score"}]},
+        """, n AS (SELECT s, COUNT(*) AS c FROM (
+            SELECT first_purchase_review_score AS s FROM gold.fact_orders JOIN gold.dim_customers
+            USING (customer_unique_id) WHERE order_status = 'delivered') GROUP BY 1)
+        SELECT a.s, (SELECT b.c FROM n AS b WHERE b.s > a.s {} ORDER BY b.s NULLS LAST LIMIT 1) / a.c
+        FROM n AS a""",
+        "", "OR (b.s IS NULL AND a.s IS NOT NULL)",
+    ),
+    Case(
+        "rank_is_given_within_the_group_and_ties_share_it",
+        {"metrics": [{"id": "order_count", "calc": [{"type": "rank", "within": ["purchase_date"]}]}],
+         "dimensions": [{"id": "purchase_date", "grain": "quarter"}, {"id": "customer_state"}]},
+        """, n AS (SELECT q, customer_state AS s, COUNT(*) AS c FROM d GROUP BY 1, 2)
+        SELECT q, s, 1 + (SELECT COUNT(*) FROM n AS m WHERE m.q = n.q AND m.c {} n.c) FROM n""",
+        ">", ">=",
+    ),
+    Case(
+        "top_entities_are_chosen_for_each_row",
+        {"metrics": [{"id": "product_amount", "top": {"per": "seller", "n": 3}}],
+         "dimensions": [{"id": "purchase_date", "grain": "quarter"}]},
+        """, n AS (SELECT q, seller_id, SUM(price) AS v FROM i GROUP BY 1, 2),
+        r AS (SELECT n.*, ROW_NUMBER() OVER (PARTITION BY q ORDER BY {} DESC, seller_id) AS k FROM n
+        JOIN (SELECT seller_id, SUM(price) AS total FROM i GROUP BY 1) USING (seller_id))
+        SELECT q, SUM(v) FROM r WHERE k <= 3 GROUP BY 1""",
+        "v", "total",
+    ),
+    Case(
+        "grade_adds_up_the_share_with_its_own_value",
+        {"metrics": [{"id": "seller_count"}], "dimensions": [
+            {"metric": "product_amount", "per": "seller", "cumulative_share": [50, 80], "name": "grade"}]},
+        """, n AS (SELECT seller_id, SUM(price) AS v FROM i GROUP BY 1),
+        r AS (SELECT (SUM(v) OVER (ORDER BY v DESC, seller_id) {}) / SUM(v) OVER () AS share FROM n)
+        SELECT CASE WHEN share <= 0.5 THEN 'A' WHEN share <= 0.8 THEN 'B' ELSE 'C' END, COUNT(*) FROM r GROUP BY 1""",
+        "", "- v",
+    ),
+    Case(
+        "entity_on_one_side_only_counts_as_zero_on_the_other",
+        {"metrics": [{"id": "seller_count"}], "dimensions": [{
+            "metric": "order_count", "filters": [IN_2018], "minus": {"metric": "order_count", "filters": [IN_2017]},
+            "per": "seller", "bins": [0, 10], "name": "growth",
+        }]},
+        """, n AS (SELECT seller_id, COUNT(DISTINCT order_id) FILTER (YEAR(purchased_at) = 2018) AS now,
+        COUNT(DISTINCT order_id) FILTER (YEAR(purchased_at) = 2017) AS before FROM i GROUP BY 1)
+        SELECT CASE WHEN now - before < 0 THEN '0 미만' WHEN now - before < 10 THEN '0 이상 10 미만'
+        ELSE '10 이상' END, COUNT(*) FROM n {} GROUP BY 1""",
+        "", "WHERE now > 0 AND before > 0",
+    ),
+    Case(
+        "divisor_without_filters_shares_them",
+        {"metrics": [{"id": "customer_count"}], "filters": [{
+            "kind": "metric", "metric": "freight_amount", "divide": {"metric": "product_amount"},
+            "filters": [FIRST], "per": "customer", "op": ">", "value": 0.5,
+        }]},
+        """, n AS (SELECT customer_unique_id AS c, SUM(freight_value) FILTER (purchased_at::DATE = day) AS freight,
+        SUM(price) {} AS price FROM i JOIN (SELECT customer_unique_id, MIN(purchased_at)::DATE AS day FROM d GROUP BY 1)
+        USING (customer_unique_id) GROUP BY 1) SELECT COUNT(*) FROM n WHERE freight / price > 0.5""",
+        "FILTER (purchased_at::DATE = day)", "",
+    ),
+    Case(
+        "median_leaves_out_entities_without_the_value",
+        {"metrics": [{"aggregate": "median", "per": "customer", "name": "v", "of": {
+            "metric": "product_amount", "filters": [SECOND]}}]},
+        """, n AS (SELECT customer_unique_id AS c, purchased_at::DATE AS day, SUM(price) AS v FROM i GROUP BY 1, 2),
+        r AS (SELECT c, v, ROW_NUMBER() OVER (PARTITION BY c ORDER BY day) AS k FROM n)
+        SELECT MEDIAN({}::DOUBLE) FROM (SELECT DISTINCT c FROM r)
+        LEFT JOIN (SELECT c, v FROM r WHERE k = 2) USING (c)""",
+        "v", "COALESCE(v, 0)",
+    ),
+    Case(
+        "average_counts_each_combination_once",
+        {"metrics": [{"aggregate": "avg", "per": ["order", "seller"], "name": "v", "of": {
+            "metric": "order_item_count"}}]},
+        """, n AS (SELECT order_id, seller_id, COUNT(*) AS v FROM i GROUP BY 1, 2) SELECT AVG(v) FROM n {}""",
+        "", "JOIN i USING (order_id, seller_id)",
+    ),
     Case(
         "order_with_a_product_bought_twice",
         {"metrics": [{"id": "order_count"}], "filters": [{
@@ -87,6 +181,61 @@ ENTITY_CASES = [
         r AS (SELECT seller_id, NTILE(4) OVER (ORDER BY c DESC, seller_id) AS g FROM n)
         SELECT g, COUNT(DISTINCT order_id) FROM i {{}} JOIN r USING (seller_id) GROUP BY 1""",
         "LEFT", "INNER",
+    ),
+    Case(
+        "unsold_products_make_no_row",
+        {"metrics": [{"aggregate": "avg", "per": "product", "of": {"metric": "order_item_count"}, "name": "sold"}],
+         "dimensions": [{"metric": "product_amount", "per": "product", "bins": [100], "name": "amount"}]},
+        """, p AS (SELECT product_id, SUM(price) AS amount, COUNT(*) AS sold FROM i GROUP BY 1)
+        SELECT CASE WHEN amount < 100 THEN '100 미만' WHEN amount >= 100 THEN '100 이상' ELSE '값 없음' END, AVG(sold)
+        FROM gold.dim_products {} JOIN p USING (product_id) GROUP BY 1""",
+        "INNER", "LEFT",
+    ),
+    Case(
+        "rank_does_not_keep_the_row_of_unsold_products",
+        {"metrics": [{"id": "order_item_count"}, {"id": "order_item_count", "name": "place", "calc": [
+            {"type": "rank"}]}],
+         "dimensions": [{"metric": "product_amount", "per": "product", "bins": [100], "name": "amount"}]},
+        """, p AS (SELECT product_id, SUM(price) AS amount, COUNT(*) AS sold FROM i GROUP BY 1),
+        g AS (SELECT CASE WHEN amount < 100 THEN '100 미만' WHEN amount >= 100 THEN '100 이상' ELSE '값 없음' END AS a,
+        COALESCE(SUM(sold), 0) AS c FROM gold.dim_products {} JOIN p USING (product_id) GROUP BY 1)
+        SELECT a, c::BIGINT, RANK() OVER (ORDER BY c DESC) FROM g""",
+        "INNER", "LEFT",
+    ),
+    Case(
+        "value_to_subtract_keeps_the_row_of_customers_without_reviews",
+        {"metrics": [{"id": "review_count", "calc": [
+            {"type": "running_total", "along": "score"}, {"type": "minus", "metric": "order_count"}]}],
+         "dimensions": [{"metric": "average_review_score", "per": "customer", "bins": [3], "name": "score"}]},
+        """, c AS (SELECT customer_unique_id AS u, AVG(review_score) AS a FROM d GROUP BY 1),
+        g AS (SELECT CASE WHEN a < 3 THEN 1 WHEN a >= 3 THEN 2 ELSE 3 END AS k, order_id
+            FROM d LEFT JOIN c ON u = customer_unique_id),
+        n AS (SELECT k, COUNT(DISTINCT review_id) AS reviewed, COUNT(DISTINCT order_id) AS orders
+            FROM g LEFT JOIN silver.order_reviews USING (order_id) GROUP BY 1)
+        SELECT CASE k WHEN 1 THEN '3 미만' WHEN 2 THEN '3 이상' ELSE '값 없음' END,
+        (SUM(reviewed - orders) OVER (ORDER BY k))::BIGINT
+        FROM n {}""",
+        "", "WHERE k < 3",
+    ),
+    Case(
+        "last_group_has_no_next_even_with_unsold_products",
+        {"metrics": [{"id": "product_count", "calc": [{"type": "step", "along": "amount", "to": "next"}]}],
+         "dimensions": [{"metric": "product_amount", "per": "product", "bins": [100], "name": "amount"}]},
+        """, p AS (SELECT product_id, SUM(price) AS amount FROM i GROUP BY 1),
+        n AS (SELECT COUNT(*) FILTER (amount < 100) AS low, COUNT(*) FILTER (amount >= 100) AS high,
+        COUNT(*) FILTER (amount IS NULL) AS unsold FROM gold.dim_products LEFT JOIN p USING (product_id))
+        SELECT '100 미만', high / low FROM n UNION ALL SELECT '100 이상', {} FROM n UNION ALL SELECT '값 없음', NULL""",
+        "NULL", "unsold / high",
+    ),
+    Case(
+        "running_total_from_the_largest",
+        {"metrics": [{"id": "order_count"}, {"id": "order_count", "name": "place", "calc": [
+            {"type": "rank", "is_unique": True}]}, {"id": "order_count", "name": "stacked", "calc": [
+            {"type": "running_total", "largest_first": True}]}], "dimensions": [{"id": "seller"}]},
+        """, n AS (SELECT seller_id, COUNT(DISTINCT order_id) AS c FROM i GROUP BY 1)
+        SELECT a.seller_id, a.c, COUNT(*), SUM(b.c)::BIGINT FROM n a JOIN n b
+        ON b.c > a.c OR (b.c = a.c AND {}) GROUP BY ALL""",
+        "b.seller_id <= a.seller_id", "TRUE",
     ),
     Case(
         "count_without_rows_is_zero",
@@ -1298,6 +1447,29 @@ def test_times_recorded_out_of_order_are_noted(case: OrderCase) -> None:
     assert found == ([f"{case.names}: 기록된 순서가 뒤바뀐 경우가 섞여 있을 수 있다."] if case.names else [])
 
 
+class SameDayCase(NamedTuple):
+    query: dict[str, Any]
+    noted: bool
+
+
+FIRST_PURCHASE = {"kind": "dimension", "dimension": "purchase_number", "op": "=", "value": 1}
+SAME_DAY_CASES = [
+    SameDayCase({"metrics": [{"id": "repeat_customer_rate"}]}, True),
+    SameDayCase({"metrics": [{"id": "median_days_to_second_purchase"}]}, True),
+    SameDayCase({"metrics": [{"id": "customer_count"}], "dimensions": [{"id": "purchase_date_count"}]}, True),
+    SameDayCase({"metrics": [{"id": "product_amount"}], "filters": [FIRST_PURCHASE]}, True),
+    SameDayCase(
+        {"metrics": [{"id": "customer_count"}], "dimensions": [{"id": "first_purchase_date", "grain": "month"}]}, False
+    ),
+    SameDayCase({"metrics": [{"id": "order_count"}]}, False),
+]
+
+
+@pytest.mark.parametrize("case", SAME_DAY_CASES)
+def test_merging_orders_of_a_day_is_noted(case: SameDayCase) -> None:
+    assert (SAME_DAY_NOTE in compiled(case.query).notes) == case.noted
+
+
 def test_notes_of_the_dimension_are_shown_once() -> None:
     dimension = {"id": "seller_longest_streak"}
     texts = {note.text for note in ONTOLOGY.dimensions["seller_longest_streak"].result_notes}
@@ -1335,3 +1507,13 @@ def test_rows_keep_the_order_of_a_hidden_metric(con: duckdb.DuckDBPyConnection) 
     expected = con.sql(FACTS + f"""SELECT mon, COUNT(DISTINCT customer_unique_id) FROM d WHERE {IN_YEAR}
         GROUP BY 1 ORDER BY COUNT(*) DESC, mon LIMIT 3""").fetchall()
     assert con.sql(hidden.sql()).fetchall() == expected
+
+
+def test_month_without_orders_stays_when_split_by_entity_groups(con: duckdb.DuckDBPyConnection) -> None:
+    raw = {"metrics": [{"id": "order_count"}], "filters": [during("2016-09-01", "2017-02-01")],
+           "dimensions": [{"id": "purchase_date", "grain": "month"}, per_seller("product_amount", {"ntile": 2})]}
+    rows = con.sql(compiled(raw).sql()).fetchall()
+    november = date(2016, 11, 1)
+    assert con.sql("SELECT COUNT(*) FROM gold.fact_orders WHERE order_status = 'delivered' "
+                   "AND DATE_TRUNC('month', purchased_at) = DATE '2016-11-01'").fetchall() == [(0,)]
+    assert [row for row in rows if row[0] == november] == [(november, None, 0)]

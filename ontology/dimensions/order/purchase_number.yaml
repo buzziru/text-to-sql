@@ -1,0 +1,19 @@
+id: purchase_number
+
+name: Purchase Number
+
+aliases:
+  - 구매 차수
+  - 몇 번째 구매
+
+description: >
+  첫 구매나 두 번째 구매에 든 주문만 고를 때 쓴다. 첫 구매 금액은 이 값이 1인 주문의 금액이다.
+  고객이 모두 몇 번 구매했는지는 purchase_date_count다.
+
+source:
+  concept: order
+  attribute: purchase_number
+
+data_type: number
+
+null_label: 배송 완료 주문 아님

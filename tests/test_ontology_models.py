@@ -136,7 +136,7 @@ CHECKED_ELSEWHERE = {
     "null_policy", "severity", "value_domain", "columns",
 }
 OPTIONAL: dict[str, set[str]] = {
-    "concepts": {"attributes.aliases", "attributes.value_domain"},
+    "concepts": {"attributes.aliases", "attributes.merges_same_day", "attributes.value_domain"},
     "relationships": {"null_label"},
     "metrics": set(),
     "dimensions": {"aggregatable", "description", "group_with", "labels", "null_label", "result_notes"},

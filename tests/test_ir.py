@@ -9,6 +9,7 @@ from rule_sql import LOADED
 
 from text_to_sql.ir import (
     IR,
+    MetricRef,
     Scalar,
 )
 from text_to_sql.ir_forms import BASIC, ir_forms
@@ -76,6 +77,12 @@ EVERY_PLACE = {
                    "filters": [{"kind": "segment", "rule": "r4"}]}]},
         {"aggregate": "avg", "per": "c3", "of": {"elapsed": {"start": "t7", "end": "t8", "unit": "day"}}, "name": "v"},
         {"aggregate": "max", "per": "c4", "of": {"id": "d2"}, "name": "w"},
+        {"aggregate": "median", "per": ["c5", "c6"], "name": "x", "of": {
+            "metric": "m9", "filters": [{"kind": "segment", "rule": "r6"}],
+            "divide": {"metric": "m10", "filters": [{"kind": "segment", "rule": "r7"}]}}},
+        {"aggregate": "avg", "per": "c5", "name": "y", "of": {
+            "metric": {"aggregate": "max", "per": "c7", "of": {"id": "d3"}}}},
+        {"id": "m11", "top": {"per": "c8", "n": 3}},
     ],
     "dimensions": [{"id": "t1", "grain": "month"},
                    {"elapsed": {"start": "t2", "end": "t3", "unit": "day"}, "name": "e"},
@@ -90,10 +97,10 @@ EVERY_PLACE = {
 }
 
 EVERY_PLACE_IDS = {
-    *(("metric", f"m{n}") for n in range(1, 9)),
+    *(("metric", f"m{n}") for n in range(1, 12)),
     *(("dimension", f"t{n}") for n in range(1, 9)),
-    *(("rule", f"r{n}") for n in range(1, 6)),
-    ("dimension", "d1"), ("dimension", "d2"), *(("concept", f"c{n}") for n in range(1, 5)),
+    *(("rule", f"r{n}") for n in range(1, 8)),
+    *(("dimension", f"d{n}") for n in range(1, 4)), *(("concept", f"c{n}") for n in range(1, 9)),
     ("time_grain", "t1/month"), ("time_grain", "t5/month"), ("time_grain", "t6/month"),
     ("time_grain", "t4/day"), ("time_grain", "t4/week"),
 }
@@ -181,6 +188,26 @@ class Invalid(NamedTuple):
 
 PAIR = {"pair": "product_category", "name": "category"}
 INVALID = {
+    "묶음마다 구한 비중을 전체에서 누적": Invalid(
+        "within을 적은 share 뒤에 쓰지 않는다",
+        {"metrics": [{"id": "order_count", "calc": [
+            {"type": "share", "within": ["purchase_date"]}, {"type": "running_total", "largest_first": True}]}],
+         "dimensions": [STATE, {"id": "purchase_date", "grain": "month"}]}),
+    "서로 다른 순서로 쌓은 값을 뺌": Invalid(
+        "largest_first 뒤에 minus를 쓰지 않는다",
+        {"metrics": [{"id": "product_amount", "calc": [
+            {"type": "running_total", "largest_first": True}, {"type": "minus", "metric": "freight_amount"}]}],
+         "dimensions": [STATE]}),
+    "누적의 차원과 큰 순서를 함께 적음": Invalid(
+        "running_total에는 along과 largest_first 가운데 하나만 적는다",
+        {"metrics": [{"id": "order_count", "calc": [
+            {"type": "running_total", "along": "customer_state", "largest_first": True}]}], "dimensions": [STATE]}),
+    "누적의 순서를 적지 않음": Invalid(
+        "running_total에는 along과 largest_first 가운데 하나만 적는다",
+        {"metrics": [{"id": "order_count", "calc": [{"type": "running_total"}]}], "dimensions": [STATE]}),
+    "차원 없이 큰 순서로 누적": Invalid(
+        "running_total은 결과를 차원으로 나눌 때만 쓴다",
+        {"metrics": [{"id": "order_count", "calc": [{"type": "running_total", "largest_first": True}]}]}),
     "판매자 주의 짝": Invalid("'product_category', 'product' or 'seller'", {
         "metrics": [{"id": "order_count"}], "dimensions": [{"pair": "seller_state", "name": "state"}]}),
     "짝이 둘": Invalid("짝으로 나누는 차원은 하나만", {
@@ -657,7 +684,7 @@ INVALID = {
             {"type": "minus", "metric": "order_count"}]}],
          "dimensions": [STATE]}),
     "개체별 집계 차원의 filters에 개체별 지표 조건": Invalid(
-        "개체별 집계 차원의 filters에는 개체별 지표 조건을 쓰지 않는다",
+        "개체마다 집계하는 값의 filters에는 개체별 지표 조건을 쓰지 않는다",
         {"metrics": METRIC, "dimensions": [SELLERS | {"filters": [HAS_ITEM]}]}),
     "개체별 집계 차원을 다른 차원으로 바꾼다": Invalid(
         "split_by의 'sellers'는 온톨로지 차원이 아니라",
@@ -734,8 +761,34 @@ INVALID = {
         "늘 같은 값이다",
         {"metrics": [CITY_COUNT | {"name": "one", "calc": [{"type": "divide", "metric": CITY_COUNT}]}]}),
     "차원값의 합계": Invalid(
-        ".aggregate\n  Input should be 'avg', 'median', 'min', 'max' or 'count_distinct'",
+        ".aggregate\n  Input should be 'avg', 'median', 'min', 'max', 'count_distinct' or 'percentile'",
         {"metrics": [AVERAGE_DAYS | {"aggregate": "sum"}]}),
+    "누적 비중 등급과 구간을 함께 씀": Invalid(
+        "cumulative_share는 bins", {"metrics": [{"id": "order_count"}], "dimensions": [
+            {"metric": "product_amount", "per": "product", "name": "g", "bins": [10], "cumulative_share": [80]}]}),
+    "누적 비중 등급의 경계가 100": Invalid(
+        "0과 100 사이", {"metrics": [{"id": "order_count"}], "dimensions": [
+            {"metric": "product_amount", "per": "product", "name": "g", "cumulative_share": [80, 100]}]}),
+    "차원 없는 순위": Invalid(
+        "rank는 결과를 차원으로 나눌 때만", {"metrics": [{"id": "order_count", "calc": [{"type": "rank"}]}]}),
+    "상위 개체의 합에 비중을 씀": Invalid(
+        "share를 쓰지 않는다", {"metrics": [{"id": "product_amount", "top": {"per": "seller", "n": 3},
+                                     "calc": [{"type": "share"}]}], "dimensions": [STATE]}),
+    "위치 없는 백분위수": Invalid(
+        "percentile에는 있어야 한다", {"metrics": [AVERAGE_DAYS | {"aggregate": "percentile"}]}),
+    "평균에 위치를 적음": Invalid("at은 percentile에만", {"metrics": [AVERAGE_DAYS | {"at": 25}]}),
+    "개체별 지표의 가짓수": Invalid(
+        "가짓수는 세지 않는다", {"metrics": [CITY_COUNT | {"name": "n", "of": {"metric": "product_amount"}}]}),
+    "개체 여럿의 가짓수": Invalid(
+        "개체 하나만", {"metrics": [CITY_COUNT | {"name": "n", "per": ["order", "seller"]}]}),
+    "개체마다 구한 값에 빼기와 나누기를 함께 씀": Invalid(
+        "함께 쓰지 않는다",
+        {"metrics": [AVERAGE_DAYS | {"of": {
+            "metric": "product_amount", "minus": {"metric": "freight_amount"}, "divide": {"metric": "order_count"}}}]}),
+    "다시 집계할 값 안에서 개체를 고름": Invalid(
+        "개체별 지표 조건을 쓰지 않는다",
+        {"metrics": [AVERAGE_DAYS | {"of": {"metric": "product_amount", "filters": [
+            {"kind": "metric", "metric": "order_count", "per": "customer", "op": ">", "value": 1}]}}]}),
 }
 
 
@@ -957,3 +1010,66 @@ def test_ir_forms_match_section_2() -> None:
     for example in EXAMPLES:
         forms = ir_forms(IR.model_validate(example["ir"])) - {BASIC}
         assert forms == listed.get(example["id"], set()), example["id"]
+
+
+EVERY_ORDER = {"id": "order_count", "name": "every_order", "orders": "all", "filters": [YEARS]}
+BUYERS = {"id": "customer_count", "name": "buyers", "orders": "all", "filters": [YEARS]}
+RATIO = {"id": "customer_count", "name": "ratio", "calc": [{"type": "share"}]}
+
+
+class Divisor(NamedTuple):
+    metrics: list[Item]
+    resolved: list[Item]
+
+
+DIVISORS = {
+    "보이는 지표의 이름": Divisor(
+        [{**BUYERS, "calc": [divide("every_order")]}, EVERY_ORDER],
+        [{**BUYERS, "calc": [divide("order_count", orders="all", filters=[YEARS])]}, EVERY_ORDER]),
+    "나누는 데만 쓴 숨긴 지표는 뺌": Divisor(
+        [{**BUYERS, "calc": [divide("every_order")]}, {**EVERY_ORDER, "hidden": True}],
+        [{**BUYERS, "calc": [divide("order_count", orders="all", filters=[YEARS])]}]),
+    "같은 조건을 다시 적음": Divisor(
+        [{**BUYERS, "calc": [divide("every_order", orders="all")]}, EVERY_ORDER],
+        [{**BUYERS, "calc": [divide("order_count", orders="all", filters=[YEARS])]}, EVERY_ORDER]),
+    "다른 조건을 적으면 풀지 않음": Divisor(
+        [{**BUYERS, "calc": [divide("every_order", orders="all", split_by={"customer_state": None})]}, EVERY_ORDER],
+        [{**BUYERS, "calc": [divide("every_order", orders="all", split_by={"customer_state": None})]}, EVERY_ORDER]),
+    "계산이 붙은 지표는 풀지 않음": Divisor(
+        [{**BUYERS, "calc": [divide("ratio", orders="all")]}, RATIO],
+        [{**BUYERS, "calc": [divide("ratio", orders="all")]}, RATIO]),
+    "지표 id와 같은 이름은 id로 읽음": Divisor(
+        [{**BUYERS, "calc": [divide("order_count", orders="all")]}, {**EVERY_ORDER, "name": "order_count"}],
+        [{**BUYERS, "calc": [divide("order_count", orders="all")]}, {**EVERY_ORDER, "name": "order_count"}]),
+}
+
+
+@pytest.mark.parametrize("case", DIVISORS.values(), ids=DIVISORS.keys())
+def test_divisor_named_in_the_ir_becomes_that_metric(case: Divisor) -> None:
+    ir = IR.model_validate({"metrics": case.metrics, "dimensions": [STATE]})
+    resolved = [MetricRef.model_validate(metric) for metric in case.resolved]
+    assert ir.metrics == resolved
+
+
+class NamedHaving(NamedTuple):
+    having: Item
+    resolved: Item
+
+
+NAMED_HAVINGS = {
+    "이름은 그 열에 거는 조건": NamedHaving(
+        {"metric": "buyers", "op": ">=", "value": 100}, {"column": "buyers", "op": ">=", "value": 100}),
+    "계산을 마친 열의 이름": NamedHaving(
+        {"metric": "ratio", "op": "<", "value": 0.5}, {"column": "ratio", "op": "<", "value": 0.5}),
+    "id는 지표에 거는 조건": NamedHaving(
+        {"metric": "customer_count", "op": ">=", "value": 100}, {"metric": "customer_count", "op": ">=", "value": 100}),
+    "다른 파라미터를 적으면 풀지 않음": NamedHaving(
+        {"metric": "ratio", "params": {"days": 45}, "op": ">=", "value": 1},
+        {"metric": "ratio", "params": {"days": 45}, "op": ">=", "value": 1}),
+}
+
+
+@pytest.mark.parametrize("case", NAMED_HAVINGS.values(), ids=NAMED_HAVINGS.keys())
+def test_having_on_a_name_applies_to_that_column(case: NamedHaving) -> None:
+    ir = IR.model_validate({"metrics": [BUYERS, RATIO], "dimensions": [STATE], "having": [case.having]})
+    assert ir.having[0].model_dump(exclude_defaults=True) == case.resolved

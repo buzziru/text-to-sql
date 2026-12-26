@@ -26,7 +26,7 @@ attributes:
 
   - id: order_status
     name: Order Status
-    description: 고객의 결제 승인 여부, 배송 진행 상태, 취소 등 주문의 현재 처리 상태를 나타내는 값
+    description: 고객의 결제 승인 여부, 배송 진행 상태, 취소 등 주문의 현재 처리 상태를 나타내는 값. canceled는 주문 취소이고, 환불과 반품 기록은 이 데이터에 없다
     source:
       table: gold.fact_orders
       column: order_status
@@ -79,3 +79,14 @@ attributes:
       table: gold.fact_orders
       column: review_score
     data_type: number
+
+  - id: purchase_number
+    name: Purchase Number
+    description: >
+      그 고객의 몇 번째 구매에 든 주문인지. 구매는 한 고객이 같은 날 한 배송 완료 주문 전체이고, 날짜 순으로 1부터 센다.
+      같은 날의 주문은 번호가 같다. 배송 완료가 아닌 주문은 값이 없다.
+    source:
+      table: gold.fact_orders
+      column: purchase_number
+    data_type: number
+    merges_same_day: true

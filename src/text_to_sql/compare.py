@@ -2,6 +2,7 @@
 
 import json
 import math
+import re
 from collections import defaultdict
 from collections.abc import Collection, Hashable, Iterable, Sequence
 from datetime import datetime, time
@@ -16,6 +17,8 @@ from text_to_sql.values import Op
 
 type Row = tuple[object, ...]
 type _Item = dict[str, Any]
+
+_STEP = re.compile(r"(\d+)\D*(?:→|->)\D*(\d+)\D*")
 
 
 def same_result(
@@ -51,6 +54,7 @@ def same_answer(
     앞의 `keys`개 열은 차원이다. 모든 행에서 값이 같은 차원 열은 답에 없어도 된다. `sort_columns`는
     질문이 순서를 지시한 열의 위치다. 비면 행 순서를 보지 않는다. `unnamed`는 답마다 이름을 달리 지을 수
     있어 보지 않는 열의 위치다. `blanks`는 빈 값을 부르는 이름이고 NULL과 같게 본다.
+    수인 차원 열은 다음 수로 넘어가는 단계의 이름("1→2", "1차 → 2차")으로 적은 열과도 맞춘다.
     """
     if len(expected) != len(actual):
         return False
@@ -59,13 +63,19 @@ def same_answer(
     expected, actual = (
         [tuple(_named(value, blanks) for value in row) for row in rows] for rows in (expected, actual)
     )
+    given = len(actual[0])
+    actual = [(*row, *map(_step_start, row)) for row in actual]
     needed = [
         i
         for i in range(len(expected[0]))
         if i not in unnamed and (i >= keys or not _is_dispensable([row[i] for row in expected]))
     ]
     choices = [
-        [j for j in range(len(actual[0])) if _same_rows([(row[i],) for row in expected], [(row[j],) for row in actual])]
+        [
+            j
+            for j in range(len(actual[0]) if i < keys else given)
+            if _same_rows([(row[i],) for row in expected], [(row[j],) for row in actual])
+        ]
         for i in needed
     ]
     wanted = [tuple(row[i] for i in needed) for row in expected]
@@ -84,6 +94,12 @@ def _named(value: object, blanks: Collection[object]) -> object:
     if not isinstance(value, Hashable):
         return str(value)
     return None if value in blanks else value
+
+
+def _step_start(value: object) -> int | str:
+    """"1→2"처럼 다음 수로 넘어가는 단계의 이름이면 앞의 수. 아니면 어떤 차원값과도 맞지 않는 빈 문자열."""
+    found = _STEP.fullmatch(value) if isinstance(value, str) else None
+    return int(found[1]) if found and int(found[2]) == int(found[1]) + 1 else ""
 
 
 def _is_dispensable(values: Sequence[object]) -> bool:
@@ -122,6 +138,8 @@ def ir_key(model: IR) -> str:
     def comparable(item: _Item) -> _Item:
         if item.get("op") in (Op.IN, Op.NOT_IN):
             item["value"] = _unordered(item["value"])
+        if item.get("filters"):
+            item["filters"] = _sorted_filters(item["filters"])
         return {k: v for k, v in item.items() if k != "name"}
 
     def dump(node: BaseModel) -> _Item:
@@ -142,7 +160,7 @@ def ir_key(model: IR) -> str:
             resolve_measure(calc)
         if "within" in calc:
             calc["within"] = _unordered(dimensions[ref] for ref in calc["within"])
-        if "along" in calc:
+        if calc.get("along") is not None:
             calc["along"] = dimensions[calc["along"]]
         return calc
 

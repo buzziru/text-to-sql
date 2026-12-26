@@ -21,9 +21,14 @@ class Asked(NamedTuple):
     points: int
 
 
+CHOSEN = {"dimension": "top", "op": "=", "value": True}
+DROP = {"id": "product_amount", "name": "drop", "calc": [
+    {"type": "change", "time_dimension": "purchase_date", "shift": 1, "unit": "month", "output": "pct_change"}]}
+SHARE = {"id": "customer_count", "name": "share", "calc": [{"type": "share"}]}
+
 CASES = {
     "바깥 기간이 걸리지 않는 상위 비율": Asked(
-        {"metrics": [{"id": "product_amount"}], "dimensions": [TOP], "filters": [YEAR]}, 1),
+        {"metrics": [{"id": "product_amount"}], "dimensions": [TOP], "filters": [YEAR], "having": [CHOSEN]}, 1),
     "바깥 기간이 걸리지 않는 개체 조건": Asked({"metrics": CUSTOMERS, "filters": [YEAR, REPEAT]}, 1),
     "지표에 건 기간": Asked({"metrics": [{"id": "customer_count", "filters": [YEAR, REPEAT]}]}, 1),
     "기간을 적음": Asked({"metrics": CUSTOMERS, "filters": [YEAR, {**REPEAT, "filters": [YEAR]}]}, 0),
@@ -34,6 +39,34 @@ CASES = {
     "판매자의 주로 나눔": Asked(
         {"metrics": [{"id": "seller_count", "split_by": {"customer_state": "seller_state"}}], "dimensions": STATE}, 0),
     "고객의 주가 맞다고 적음": Asked({"metrics": [{"id": "seller_count", "split_by": {}}], "dimensions": STATE}, 0),
+    "분자만 나누지 않은 비율": Asked(
+        {"metrics": [*CUSTOMERS, {**PER_SELLER, "split_by": {"product_category": None}}],
+         "dimensions": [{"id": "product_category"}]}, 1),
+    "분모만 나누지 않은 비율": Asked(
+        {"metrics": [{**PER_SELLER, "calc": [{**PER_SELLER["calc"][0], "split_by": {"product_category": None}}]}],
+         "dimensions": [{"id": "product_category"}]}, 0),
+    "이름으로 적은 분모의 판매자 수를 고객의 주로 나눔": Asked(
+        {"metrics": [{"id": "order_count", "calc": [{"type": "divide", "metric": "sellers"}]},
+                     {"id": "seller_count", "name": "sellers", "hidden": True}],
+         "dimensions": STATE}, 1),
+    "상위와 나머지 가운데 고르지 않음": Asked({"metrics": [{"id": "product_amount"}], "dimensions": [TOP]}, 1),
+    "상위만 고름": Asked({"metrics": [{"id": "product_amount"}], "dimensions": [TOP], "having": [CHOSEN]}, 0),
+    "증감률을 퍼센트로 적음": Asked(
+        {"metrics": [DROP], "dimensions": STATE, "filters": [YEAR],
+         "having": [{"column": "drop", "op": "<", "value": -30}]}, 1),
+    "증감률을 비율로 적음": Asked(
+        {"metrics": [DROP], "dimensions": STATE, "filters": [YEAR],
+         "having": [{"column": "drop", "op": "<", "value": -0.3}]}, 0),
+    "나눌 값만 보임": Asked(
+        {"metrics": [{"id": "product_count"}, {"id": "order_item_count", "name": "each", "calc": [
+            {"type": "divide", "metric": "product_count"}]}]}, 1),
+    "비율만 있음": Asked(
+        {"metrics": [{"id": "order_item_count", "calc": [{"type": "divide", "metric": "product_count"}]}]}, 0),
+    "비중만 있고 값이 없음": Asked({"metrics": [SHARE], "dimensions": STATE}, 1),
+    "비중 옆에 값이 있음": Asked({"metrics": [SHARE, *CUSTOMERS], "dimensions": STATE}, 0),
+    "비중 옆의 값을 숨김": Asked(
+        {"metrics": [SHARE, {"id": "customer_count", "hidden": True}], "dimensions": STATE,
+         "order_by": [{"by": "customer_count"}]}, 1),
     "고객 수를 고객의 주로 나눔": Asked({"metrics": CUSTOMERS, "dimensions": STATE}, 0),
 }
 

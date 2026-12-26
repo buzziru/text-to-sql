@@ -1,16 +1,13 @@
 CREATE OR REPLACE TABLE gold.dim_customers AS
-WITH first_orders AS (
+WITH first_purchases AS (
     SELECT
         customer_unique_id,
-        CAST(delivered_at AS DATE) > estimated_delivery_date
-            AS first_order_late,
-        review_score AS first_order_review_score
+        BOOL_OR(CAST(delivered_at AS DATE) > estimated_delivery_date)
+            AS first_purchase_late,
+        AVG(review_score) AS first_purchase_review_score
     FROM gold.fact_orders
-    WHERE order_status = 'delivered'
-    QUALIFY ROW_NUMBER() OVER (
-        PARTITION BY customer_unique_id
-        ORDER BY purchased_at, order_id
-    ) = 1
+    WHERE purchase_number = 1
+    GROUP BY customer_unique_id
 ),
 
 customers AS (
@@ -29,29 +26,24 @@ customers AS (
 
 second_purchases AS (
     SELECT
-        f.customer_unique_id,
-        MIN(f.purchased_at) AS second_purchase_at
-    FROM gold.fact_orders f
-
-    INNER JOIN customers c
-        ON f.customer_unique_id = c.customer_unique_id
-
-    WHERE f.order_status = 'delivered'
-        AND CAST(f.purchased_at AS DATE) > CAST(c.first_purchase_at AS DATE)
-    GROUP BY f.customer_unique_id
+        customer_unique_id,
+        MIN(purchased_at) AS second_purchase_at
+    FROM gold.fact_orders
+    WHERE purchase_number = 2
+    GROUP BY customer_unique_id
 )
 
 SELECT
     c.*,
     s.second_purchase_at,
-    f.first_order_late,
-    f.first_order_review_score
+    f.first_purchase_late,
+    f.first_purchase_review_score
 FROM customers c
 
 LEFT JOIN second_purchases s
     ON c.customer_unique_id = s.customer_unique_id
 
-LEFT JOIN first_orders f
+LEFT JOIN first_purchases f
     ON c.customer_unique_id = f.customer_unique_id;
 
 ALTER TABLE gold.dim_customers

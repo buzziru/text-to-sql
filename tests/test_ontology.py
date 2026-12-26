@@ -226,7 +226,7 @@ def test_facts_keep_every_silver_row_and_value(fact: str, source: str, con: duck
 type FirstOrder = tuple[bool | None, float | None]
 
 
-def test_first_order_attributes_match_silver_orders(con: duckdb.DuckDBPyConnection) -> None:
+def test_first_purchase_attributes_cover_every_order_of_the_day(con: duckdb.DuckDBPyConnection) -> None:
     scores: dict[str, list[int]] = defaultdict(list)
     for order, score in con.execute("SELECT order_id, review_score FROM silver.order_reviews").fetchall():
         scores[order].append(score)
@@ -243,16 +243,36 @@ def test_first_order_attributes_match_silver_orders(con: duckdb.DuckDBPyConnecti
             delivered[customer][purchased_at, order] = (late, score)
     expected: dict[str, FirstOrder] = dict.fromkeys(customers, (None, None))
     for customer, orders in delivered.items():
-        expected[customer] = orders[min(orders)]
+        first_day = min(purchased_at.date() for purchased_at, _ in orders)
+        bought = [values for (purchased_at, _), values in orders.items() if purchased_at.date() == first_day]
+        lates = [late for late, _ in bought if late is not None]
+        scored = [score for _, score in bought if score is not None]
+        expected[customer] = (any(lates) if lates else None, sum(scored) / len(scored) if scored else None)
     actual: dict[str, FirstOrder] = {
         customer: (late, score)
         for customer, late, score in con.execute(
-            "SELECT customer_unique_id, first_order_late, first_order_review_score FROM gold.dim_customers"
+            "SELECT customer_unique_id, first_purchase_late, first_purchase_review_score FROM gold.dim_customers"
         ).fetchall()
     }
     assert actual.keys() == expected.keys()
     mismatched = [(c, actual[c], expected[c]) for c in expected if actual[c] != expected[c]]
     assert mismatched[:5] == [], f"{len(mismatched)}명이 다르다"
+
+
+def test_orders_of_one_day_share_a_purchase_number(con: duckdb.DuckDBPyConnection) -> None:
+    days: dict[str, set[date]] = defaultdict(set)
+    orders: dict[str, tuple[str, date] | None] = {}
+    for customer, order, purchased_at, valid in con.execute(
+        "SELECT c.customer_unique_id, o.order_id, o.purchased_at,"
+        f" {RULES['valid_order'].condition} FROM silver.orders o JOIN silver.customers c USING (customer_id)"
+    ).fetchall():
+        orders[order] = (customer, purchased_at.date()) if valid else None
+        if valid:
+            days[customer].add(purchased_at.date())
+    numbers = {(c, day): n for c, found in days.items() for n, day in enumerate(sorted(found), 1)}
+    expected = {order: numbers[bought] if bought else None for order, bought in orders.items()}
+    actual = dict(con.execute("SELECT order_id, purchase_number FROM gold.fact_orders").fetchall())
+    assert actual == expected
 
 
 def test_observation_end_date_is_last_purchase_date(con: duckdb.DuckDBPyConnection) -> None:

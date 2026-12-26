@@ -36,11 +36,11 @@ def is_unit(message: str, files: list[str]) -> bool:
 
 
 def units(cwd: PathLike = ".") -> Iterator[tuple[str, str, str | None]]:
-    log = git("log", "origin/main..HEAD", "--no-merges", "--name-only", "--format=%x1e%H%x1f%B%x1f", cwd=cwd)
+    log = git("log", "origin/main..HEAD", "--no-merges", "--name-only", "--format=%x1e%H%x1f%B%x1f%N%x1f", cwd=cwd)
     for entry in log.split("\x1e")[1:]:
-        commit, message, files = entry.split("\x1f")
+        commit, message, note, files = entry.split("\x1f")
         if is_unit(message, files.split("\n")):
-            mark = MARK.search(message)
+            mark = MARK.search(message) or MARK.search(note)
             yield commit, message.split("\n")[0], mark and mark.group(1)
 
 
@@ -65,7 +65,8 @@ def problems(cwd: PathLike = ".") -> list[str]:
         if mark is None:
             found.append(
                 f"{commit[:7]} {subject}: 커밋 메시지에 `테스트: <테스트 이름>`이나 `테스트: 없음(이유)` 줄이 없다."
-                " `git commit --amend`로 더한다."
+                " `git commit --amend`로 더하고, 이미 push했으면 `git notes add -m '테스트: ...' <커밋>`으로 더해"
+                " `git push origin refs/notes/commits`로 올린다."
             )
         elif absent := [name for name in names_in(mark) if name not in defined]:
             found.append(f"{commit[:7]} {subject}: 표시한 테스트가 `tests/`에 없다({', '.join(absent)}).")

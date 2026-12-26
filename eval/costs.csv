@@ -1,0 +1,20 @@
+at,model,commit,set,methods,questions,rounds,calls,cost,note
+2026-12-25T10:47Z,google/gemma-4-31b-it,86b4fb8,dev,ir schema sql,40,3,398,0.3023,결과 파일에서 옮김. 시각은 커밋한 때
+2026-12-25T11:32Z,google/gemma-4-31b-it,4e4b137,dev,ir,40,3,147,0.1533,결과 파일에서 옮김. 시각은 커밋한 때
+2026-12-25T11:32Z,google/gemma-4-31b-it,f70bbed,dev,ir,40,3,145,0.1484,결과 파일에서 옮김. 시각은 커밋한 때
+2026-12-25T11:32Z,google/gemma-4-31b-it,4e4b137,misread,ir,10,3,33,0.0319,결과 파일에서 옮김. 시각은 커밋한 때
+2026-12-25T11:32Z,google/gemma-4-31b-it,f70bbed,misread,ir,10,3,32,0.0304,결과 파일에서 옮김. 시각은 커밋한 때
+2026-12-26T01:16Z,claude-haiku-5-5,,dev,schema sql ir,2,1,,0.0250,문항을 골라 시험. 출력의 반올림한 값. 시각은 어림
+2026-12-26T01:20Z,claude-haiku-5-5,b9c281e,dev,ir,53,3,,,동시 요청 한도(429)로 멈춰 비용을 모름. 시각은 어림
+2026-12-26T01:24Z,claude-haiku-5-5,b9c281e,dev,schema sql,53,3,319,0.2728,결과 파일에서 옮김. 시각은 커밋한 때
+2026-12-26T01:25Z,claude-haiku-5-5,b9c281e,dev,ir,53,3,186,0.2222,결과 파일에서 옮김. 시각은 커밋한 때
+2026-12-26T01:25Z,claude-haiku-5-5,b9c281e,misread,ir,10,3,30,0.0238,결과 파일에서 옮김. 시각은 커밋한 때
+2026-12-26T01:30Z,claude-haiku-5-5,f70bbed,dev,ir,40,3,138,0.2105,결과 파일에서 옮김. 시각은 커밋한 때
+2026-12-26T01:31Z,claude-haiku-5-5,9296c6d,dev,ir,53,3,177,0.2618,결과 파일에서 옮김. 시각은 커밋한 때
+2026-12-26T01:32Z,claude-haiku-5-5,9296c6d,misread,ir,10,3,33,0.0250,결과 파일에서 옮김. 시각은 커밋한 때
+2026-12-26T01:37Z,claude-haiku-5-5,,dev,ir,1,1,1,0.0048,문항을 골라 시험
+2026-12-26T01:48Z,claude-haiku-5-5,f5f0f63,dev,ir,53,3,190,0.2662,
+2026-12-26T01:49Z,claude-haiku-5-5,f5f0f63,misread,ir,10,3,31,0.0227,
+2026-12-26T02:13Z,claude-haiku-5-5,6fc015f,dev,schema sql,1,3,6,0.0165,
+2026-12-26T02:14Z,claude-haiku-5-5,6fc015f,dev,ir,53,3,195,0.2711,
+2026-12-26T02:15Z,claude-haiku-5-5,6fc015f,misread,ir,10,3,32,0.0230,

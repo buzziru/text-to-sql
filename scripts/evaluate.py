@@ -2,10 +2,12 @@
 
 `--methods`에 적은 방식을 `--rounds`번 돌린다. `--baseline`에 앞서 쓴 결과 파일을 주면 거기 적힌 다른 방식과
 견준다. 결과는 `eval/runs/`에 문항마다 한 줄로 쓰고 요약을
-출력한다. `--ids`로 고른 문항만 돌리면 출력만 한다. 키는 `scripts/ask.py`와 같다.
+출력한다. `--ids`로 고른 문항만 돌리면 출력만 한다. 쓴 비용은 중간에 멈춰도 `eval/costs.csv`에 한 줄로 더한다.
+키는 `scripts/ask.py`와 같다.
 """
 
 import argparse
+import csv
 import json
 import subprocess
 import time
@@ -13,6 +15,7 @@ from collections import defaultdict
 from collections.abc import Callable, Collection
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -24,7 +27,7 @@ from text_to_sql.catalog import dimension_values, schema_prompt, sql_prompt, sys
 from text_to_sql.config import DB_PATH
 from text_to_sql.evaluate import Grade, Question, Run, confidence, grade, load_questions
 from text_to_sql.ir_forms import ir_forms
-from text_to_sql.llm import PRICES, Effort, StoppedEarly, connect
+from text_to_sql.llm import PRICES, AnthropicLLM, Effort, OpenAICompatibleLLM, StoppedEarly, connect
 from text_to_sql.ontology import Ontology, load_ontology
 from text_to_sql.response import Answer, Clarification, Rejection, Response
 
@@ -34,21 +37,28 @@ AT_ONCE = 16
 
 type Record = dict[str, object]
 
+COST_COLUMNS: tuple[str, ...] = tuple("at model commit set methods questions rounds calls cost note".split())
+
 
 def main(
     name: str, model: str, effort: Effort, ids: list[str], every_sentence: bool, rounds: int,
-    methods: list[str], baseline: Path | None,
+    methods: list[str], baselines: list[Path], only_new: bool,
 ) -> None:
     commit = None if ids else committed()
     run_name = [name, model.split("/")[-1], str(commit), effort, *methods, f"x{rounds}"]
     path = unused(EVAL / "runs" / f"{'-'.join(run_name + ['every'] * every_sentence)}.jsonl")
     questions = [question for question in load_questions(EVAL / f"{name}.jsonl") if not ids or question.id in ids]
+    kept = read_rows(baselines)
+    if only_new:
+        questions = not_asked(questions, kept)
+        kept = []
     asked = {
         (question.id, sentence)
         for question in questions
         for sentence in (question.sentences if every_sentence else question.sentences[:1])
     }
-    kept = kept_rows(baseline, asked, methods) if baseline else []
+    if kept:
+        kept = kept_rows(kept, asked, methods)
     ontology = load_ontology()
     con = duckdb.connect(str(DB_PATH), read_only=True, config={"enable_external_access": "false"})
     for question in questions:
@@ -61,8 +71,11 @@ def main(
         "sql": sql_prompt(ontology, values, table_definitions(con)),
     }
 
+    llms: list[AnthropicLLM | OpenAICompatibleLLM] = []
+
     def answer(method: str, round_: int, question: Question, sentence: str) -> Record:
         llm, cursor = connect(model, effort), con.cursor()
+        llms.append(llm)
         started = time.monotonic()
         try:
             if method == "ir":
@@ -111,14 +124,30 @@ def main(
         for question in questions
         for sentence in (question.sentences if every_sentence else question.sentences[:1])
     ]
-    with ThreadPoolExecutor(AT_ONCE) as pool:
-        records = list(pool.map(lambda job: answer(*job), jobs))
+    note = "중간에 멈춤"
+    try:
+        with ThreadPoolExecutor(AT_ONCE) as pool:
+            records = list(pool.map(lambda job: answer(*job), jobs))
+        note = "" if commit else "문항을 골라 시험"
+    finally:
+        calls = [usage for llm in llms for usage in llm.calls]
+        cost = sum(usage.cost(PRICES[model]) for usage in calls)
+        total = add_cost(EVAL / "costs.csv", {
+            "at": datetime.now(UTC).strftime("%Y-%m-%dT%H:%MZ"), "model": model, "commit": commit or "",
+            "set": name, "methods": " ".join(methods), "questions": len(questions), "rounds": rounds,
+            "calls": len(calls), "cost": f"{cost:.4f}", "note": note,
+        })
+        print(f"이번 측정 ${cost:.4f}, 지금까지 ${total:.2f}")
     if commit:
         run = {"model": model, "commit": commit, "effort": effort}
         lines = [json.dumps({**run, **record}, ensure_ascii=False) for record in records]
         path.write_text("\n".join(lines) + "\n", encoding="utf-8")
         print(path)
     print(summary(records + kept))
+    for baseline in baselines if len(baselines) > 1 else []:
+        ids_in_it = {row["id"] for row in read_rows([baseline])}
+        print(f"\n{baseline.name}의 문항만")
+        print(summary([record for record in records + kept if record["id"] in ids_in_it]))
 
 
 def committed() -> str:
@@ -141,6 +170,18 @@ def right_at_first(reply: Reply[Any], is_right: Callable[[Any], bool]) -> bool:
     return first.response is not None and not first.problems and is_right(first.response)
 
 
+def add_cost(path: Path, row: Record) -> float:
+    """측정 한 번의 비용을 한 줄로 더하고, 지금까지의 합을 낸다."""
+    is_new = not path.exists()
+    with path.open("a", encoding="utf-8", newline="") as file:
+        writer = csv.DictWriter(file, COST_COLUMNS, lineterminator="\n")
+        if is_new:
+            writer.writeheader()
+        writer.writerow(row)
+    with path.open(encoding="utf-8", newline="") as file:
+        return sum(float(line["cost"] or 0) for line in csv.DictReader(file))
+
+
 def unused(path: Path) -> Path:
     if path.exists():
         raise SystemExit(f"이미 쟀다: {path}")
@@ -160,14 +201,22 @@ def grade_or_error(
         return Grade(False), str(error)
 
 
-def kept_rows(baseline: Path, asked: set[tuple[str, str]], methods: Collection[str]) -> list[Record]:
+def read_rows(paths: list[Path]) -> list[Record]:
+    return [json.loads(line) for path in paths for line in path.read_text(encoding="utf-8").splitlines()]
+
+
+def not_asked(questions: list[Question], rows: list[Record]) -> list[Question]:
+    asked = {(row["id"], row["sentence"]) for row in rows}
+    return [question for question in questions if (question.id, question.sentences[0]) not in asked]
+
+
+def kept_rows(rows: list[Record], asked: set[tuple[str, str]], methods: Collection[str]) -> list[Record]:
     """앞서 쓴 결과에서 이번에 재지 않는 방식의 줄. `asked`의 문장이 하나라도 없으면 견줄 수 없어 멈춘다."""
-    rows = [json.loads(line) for line in baseline.read_text(encoding="utf-8").splitlines()]
     rows = [row for row in rows if row["method"] not in methods and (row["id"], row["sentence"]) in asked]
     for method in {row["method"] for row in rows} or {"다른 방식"}:
         found = {(row["id"], row["sentence"]) for row in rows if row["method"] == method}
         if missing := sorted({id_ for id_, _ in asked - found}):
-            raise SystemExit(f"{baseline.name}의 {method}에 지금 문장이 없는 문항: {', '.join(missing)}")
+            raise SystemExit(f"기준선의 {method}에 지금 문장이 없는 문항: {', '.join(missing)}")
     return rows
 
 
@@ -193,6 +242,7 @@ def summary(records: list[Record]) -> str:
             f"{sum(right_shares(rows, 'right_at_first').values()):.1f}, ${cost:.3f}, "
             f"가운데 시간 {sorted(float(str(row['seconds'])) for row in rows)[len(rows) // 2]}초",
             *(f"  {label}: {score}" for label, score in split(rows).items()),
+            _silent_line(rows),
             f"  늘 틀림: {', '.join(id_ for id_, share in shares[method].items() if share == 0)}",
             f"  맞았다 틀렸다 함: {', '.join(id_ for id_, share in shares[method].items() if 0 < share < 1)}",
         ]
@@ -206,6 +256,21 @@ def summary(records: list[Record]) -> str:
             f"덜 맞힘 {sum(a < b for a, b in pairs)}, 같음 {sum(a == b for a, b in pairs)}"
         )
     return "\n".join(lines)
+
+
+def is_silently_wrong(row: Record) -> bool:
+    """틀린 숫자를 정상인 답처럼 냈는지. 검증이나 실행에서 멈춘 것과, 잘못 되묻거나 거절한 것은 넣지 않는다."""
+    attempts = row["attempts"]
+    if row["got"] != "answer" or row["right"] or row["stopped"] or not isinstance(attempts, list):
+        return False
+    return not attempts[-1]["problems"]
+
+
+def _silent_line(rows: list[Record]) -> str:
+    silent = [row for row in rows if is_silently_wrong(row)]
+    ids = dict.fromkeys(str(row["id"]) for row in silent)
+    wrong = sum(not row["right"] for row in rows)
+    return f"  오류 없이 틀린 답: {len(silent)}/{len(rows)} (틀린 답 {wrong} 가운데): {', '.join(ids)}"
 
 
 def right_shares(rows: list[Record], key: str = "right") -> dict[str, float]:
@@ -236,6 +301,10 @@ if __name__ == "__main__":
     parser.add_argument("--every-sentence", action="store_true")
     parser.add_argument("--rounds", type=int, default=3)
     parser.add_argument("--methods", nargs="+", choices=METHODS, default=["ir"])
-    parser.add_argument("--baseline", type=Path)
+    parser.add_argument("--baseline", type=Path, nargs="+", default=[])
+    parser.add_argument("--only-new", action="store_true", help="--baseline에 없거나 문장이 바뀐 문항만 잰다")
     args = parser.parse_args()
-    main(args.name, args.model, args.effort, args.ids, args.every_sentence, args.rounds, args.methods, args.baseline)
+    main(
+        args.name, args.model, args.effort, args.ids, args.every_sentence, args.rounds, args.methods, args.baseline,
+        args.only_new,
+    )

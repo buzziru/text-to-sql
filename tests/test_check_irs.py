@@ -110,10 +110,12 @@ class Ordered(NamedTuple):
     columns: list[str] | None
     direction: str
     problem: str | None
+    hidden: bool = False
 
 
 @pytest.mark.parametrize("case", [
     Ordered("같은 순서", None, "DESC", None),
+    Ordered("숨긴 정렬 기준", None, "ASC", None, hidden=True),
     Ordered("반대 순서", None, "ASC", "결과가 다르다"),
     Ordered("정렬 기준이 비교할 열에 없음", ["customer_state"], "DESC", "정렬 기준"),
 ], ids=lambda case: case.label)
@@ -122,7 +124,11 @@ def test_row_order_is_compared_when_the_ir_sorts(case: Ordered, con: duckdb.Duck
         "SELECT customer_state, COUNT(*) FROM gold.fact_orders WHERE order_status = 'delivered'"
         f" GROUP BY 1 ORDER BY 2 {case.direction}"
     )
-    ir = {**FITS, "dimensions": [{"id": "customer_state"}], "order_by": [{"by": "order_count", "direction": "desc"}]}
+    hidden = {"metrics": [{"id": "order_count", "hidden": True}, {"id": "order_count", "name": "shown"}]}
+    ir = {
+        **(hidden if case.hidden else FITS),
+        "dimensions": [{"id": "customer_state"}], "order_by": [{"by": "order_count", "direction": "desc"}],
+    }
     problems = result_problems({"id": "A01", "ir": ir, "columns": case.columns}, sql, ONTOLOGY, con)
     if case.problem is None:
         assert problems == []

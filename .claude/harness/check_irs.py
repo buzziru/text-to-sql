@@ -68,6 +68,7 @@ def result_problems(
     """적힌 IR을 컴파일한 결과와 정답 SQL의 결과가 다르면 낸다.
 
     판정의 `columns`는 정답 SQL의 열에 차례로 맞출 IR의 열이고, 없으면 IR의 열을 모두 비교한다.
+    `hidden`인 정렬 기준은 결과에 값이 없어 순서를 비교하지 않는다.
     """
     if sql is None:
         return ["정답 SQL이 없다"]
@@ -80,8 +81,10 @@ def result_problems(
     if unknown := [name for name in names if name not in compiled.columns]:
         return [f"IR이 내지 않는 열 {unknown}. IR의 열은 {compiled.columns}"]
     places = [compiled.columns.index(name) for name in names]
-    if hidden := [order.by for order in ir.order_by if order.by not in names]:
-        return [f"정렬 기준 {hidden}이 columns에 없어 순서를 비교하지 못한다"]
+    hidden = {metric.ref for metric in ir.metrics if metric.hidden}
+    orders = [order.by for order in ir.order_by if order.by not in hidden]
+    if left_out := [by for by in orders if by not in names]:
+        return [f"정렬 기준 {left_out}이 columns에 없어 순서를 비교하지 못한다"]
     keys = sum(place < compiled.dimensions for place in places)
     if any(place >= compiled.dimensions for place in places[:keys]):
         return ["columns는 차원을 앞에 둔다"]
@@ -90,7 +93,7 @@ def result_problems(
     except duckdb.Error as error:
         return [f"정답 SQL이 실행되지 않는다: {error}"]
     actual = [tuple(found[place] for place in places) for found in con.sql(compiled.sql()).fetchall()]
-    if same_result(expected, actual, keys, [names.index(order.by) for order in ir.order_by]):
+    if same_result(expected, actual, keys, [names.index(by) for by in orders]):
         return []
     return [f"결과가 다르다. 정답 SQL {len(expected)}행 {expected[:2]}, IR {len(actual)}행 {actual[:2]}"]
 

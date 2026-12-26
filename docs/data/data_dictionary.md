@@ -45,7 +45,7 @@ NULL 칸에 "있음"이 없으면 지금 데이터에 NULL이 없다.
 | --- | --- | --- | --- |
 | `order_id` | VARCHAR | | 주문 식별자 |
 | `customer_id` | VARCHAR | | 이 주문의 고객 레코드 식별자 |
-| `order_status` | VARCHAR | | 주문의 현재 상태. `delivered`, `shipped`, `canceled`, `unavailable`, `invoiced`, `processing`, `created`, `approved` |
+| `order_status` | VARCHAR | | 주문의 현재 상태. `delivered`, `shipped`, `canceled`, `unavailable`, `invoiced`, `processing`, `created`, `approved`. `canceled`는 주문 취소이고 환불과 반품 기록은 없다 |
 | `purchased_at` | TIMESTAMP | | 주문한 시각 |
 | `approved_at` | TIMESTAMP | 있음 | 결제가 승인된 시각 |
 | `handed_to_carrier_at` | TIMESTAMP | 있음 | 배송업체에 넘긴 시각 |
@@ -211,6 +211,7 @@ NULL은 비교할 값이 없다는 뜻이다. 시각 비교는 한쪽 시각이 
 | `freight_amount` | DECIMAL(38,2) | 있음 | 배송비의 합 |
 | `order_total_amount` | DECIMAL(38,2) | 있음 | 상품 가격과 배송비의 합. 결제 금액과 다를 수 있다 |
 | `review_score` | DOUBLE | 있음 | 리뷰 점수. 리뷰가 둘 이상이면 평균이라 정수가 아닐 수 있다 |
+| `purchase_number` | BIGINT | 있음 | 고객의 몇 번째 구매인지. 같은 날의 배송 완료 주문은 한 번의 구매로 묶는다. 배송 완료가 아니면 NULL |
 
 ### gold.fact_order_items
 
@@ -274,12 +275,12 @@ NULL은 비교할 값이 없다는 뜻이다. 시각 비교는 한쪽 시각이 
 | 컬럼 | 타입 | NULL | 의미 |
 | --- | --- | --- | --- |
 | `customer_unique_id` | VARCHAR | | 실제 고객 식별자 |
-| `first_purchase_at` | TIMESTAMP | 있음 | 첫 주문 시각 |
+| `first_purchase_at` | TIMESTAMP | 있음 | 첫 구매의 시각 |
 | `last_purchase_at` | TIMESTAMP | 있음 | 마지막 주문 시각 |
 | `purchase_date_count` | BIGINT | | 주문한 날짜 수. 같은 날 여러 주문은 하루로 센다 |
-| `second_purchase_at` | TIMESTAMP | 있음 | 첫 주문 날짜 다음 날 이후의 첫 주문 시각. 재구매하지 않았으면 NULL |
-| `first_order_late` | BOOLEAN | 있음 | 첫 주문이 배송 예정일보다 늦게 왔는지. 첫 주문일에 주문이 여럿이면 가장 이른 주문이고, 시각도 같으면 `order_id`가 앞서는 주문 |
-| `first_order_review_score` | DOUBLE | 있음 | 첫 주문의 리뷰 점수 |
+| `second_purchase_at` | TIMESTAMP | 있음 | 두 번째 구매의 시각. 첫 구매와 다른 날짜다. 재구매하지 않았으면 NULL |
+| `first_purchase_late` | BOOLEAN | 있음 | 첫 구매의 주문 가운데 하나라도 배송 예정일보다 늦게 왔는지 |
+| `first_purchase_review_score` | DOUBLE | 있음 | 첫 구매에 든 주문들의 리뷰 점수 평균 |
 
 ### gold.customer_rfm
 

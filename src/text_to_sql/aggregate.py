@@ -3,23 +3,28 @@
 import re
 from collections.abc import Sequence
 from datetime import date, timedelta
+from functools import partial
 
 import sqlglot
 from sqlglot import exp
 
 from text_to_sql.copies import gold_copies
 from text_to_sql.ir import (
+    Aggregated,
     Dimension,
     DimensionFilter,
     DimensionRef,
     EntityDimension,
+    EntityMetric,
     Filter,
     MetricFilter,
     MetricUse,
+    OrderScope,
     PairDimension,
     Per,
     SecondOfPair,
     SegmentFilter,
+    Subtrahend,
     TimeRangeFilter,
     ValueAggregate,
     ValueDivisor,
@@ -55,6 +60,7 @@ VALUE = "__value"
 _SECOND_VALUE = "__second_value"
 _PAIR = "pair"
 _NO_VALUE = "값 없음"
+_ENTITY = "per_entity_value"
 
 
 def ratio(numerator: exp.Expr, denominator: exp.Expr) -> exp.Expr:
@@ -172,13 +178,19 @@ def aggregate(
     aggregation = aggregation_of(use.metric, ontology)
     if isinstance(use.metric, str):
         value = _source_value(ontology.base_metrics(use.metric)[0].source, plan.base, scope)
+    elif isinstance(use.metric.of, EntityMetric):
+        value = exp.cast(exp.column(VALUE, table=_ENTITY, quoted=True), "double")
     else:
         value, *others = (_value(ref, scope, ontology) for ref in value_dimensions(use.metric, ontology))
         if others:
             together = exp.Tuple(expressions=[value, *others])
             value = exp.Case(ifs=[exp.If(this=exp.not_(value.is_(exp.null())), true=together)])
-    collect = _AGGREGATES[aggregation]
+    at = None if isinstance(use.metric, str) else use.metric.at
+    collect = _AGGREGATES[aggregation] if at is None else partial(_percentile, at=at)
     entities = [_entity_values(ref, scope, ontology) for ref in use.dimensions if isinstance(ref, EntityDimension)]
+    if not isinstance(use.metric, str) and isinstance(use.metric.of, EntityMetric):
+        per = use.metric.per
+        entities.append(_joined(_per_entity(use.metric.of, per, ontology), _ENTITY, per, scope, ontology))
     pairs = [
         _pairs(ref, scope, ontology) for ref in use.dimensions
         if isinstance(ref, PairDimension) and not isinstance(ref, SecondOfPair)
@@ -194,10 +206,13 @@ def aggregate(
         rows = rows.join(values, on=on, join_type="inner")
     rows = rows.where(*conditions)
 
-    if plan.distinct_key is None or aggregation is Aggregation.COUNT_DISTINCT:
+    keys = [scope.column(plan.base, column) for column in plan.distinct_key or ()]
+    if not isinstance(use.metric, str) and len(per_concepts(use.metric.per)) > 1:
+        entity_nodes = _entities(use.metric.per, ontology)
+        keys = [scope.column(node, column) for node in entity_nodes for column in _identity(node, ontology)]
+    if not keys or aggregation is Aggregation.COUNT_DISTINCT:
         query = rows.select(*dimensions, collect(value).as_(use.name, quoted=True))
     else:
-        keys = [scope.column(plan.base, column) for column in plan.distinct_key]
         once = rows.select(*keys, *dimensions, value.as_(VALUE)).distinct()
         query = exp.select(
             *(exp.column(name, quoted=True) for name in names),
@@ -215,8 +230,8 @@ def without_value(value: ValueAggregate | ValueDivisor, use: MetricUse, ontology
     scope = _Scope(plan.base, plan.joins)
     conditions = [_condition(condition, scope, ontology) for condition in plan.row_filters]
     conditions += [_exists(item, scope, ontology) for item in plan.exists_filters]
-    conditions.append(_value(value.of, scope, ontology).is_(exp.null()))
-    keys: list[exp.Expr] = [scope.column(plan.base, name) for name in ontology.concepts[value.per].identity_columns]
+    conditions += [_value(ref, scope, ontology).is_(exp.null()) for ref in value_dimensions(value, ontology)[:1]]
+    keys: list[exp.Expr] = [scope.column(plan.base, name) for name in _identity(plan.base, ontology)]
     entity = keys[0] if len(keys) == 1 else exp.Tuple(expressions=keys)
     count = _AGGREGATES[Aggregation.COUNT_DISTINCT](entity)
     return scope.rows().where(*conditions).select(count.as_(VALUE, quoted=True))
@@ -240,31 +255,93 @@ def _entity_alias(ref: EntityDimension) -> str:
     return f"per_{ref.name}"
 
 
-def _entity_values(ref: EntityDimension, scope: _Scope, ontology: Ontology) -> tuple[exp.Expr, exp.Expr]:
-    """개체마다 차원값을 구한 질의와, 그것을 `scope`의 행에 잇는 조건."""
-    ids = _id_names(ref.per, ontology)
-    keys = [(node, column) for node in _entities(ref.per, ontology) for column in _identity(node, ontology)]
+def _joined(
+    query: exp.Select, alias: str, per: Per, scope: _Scope, ontology: Ontology
+) -> tuple[exp.Expr, exp.Expr]:
+    """개체마다 값을 구한 질의와, 그것을 `scope`의 행에 잇는 조건."""
+    keys = [(node, column) for node in _entities(per, ontology) for column in _identity(node, ontology)]
+    on = exp.and_(*(
+        exp.column(name, table=alias, quoted=True).eq(scope.column(*key))
+        for name, key in zip(_id_names(per, ontology), keys, strict=True)
+    ))
+    return query.subquery(exp.to_identifier(alias, quoted=True)), on
 
-    def values(metric: str) -> exp.Select:
-        return aggregate(MetricUse(VALUE, metric, ref.params, ref.orders, [], ref.filters, ref.per), ontology)
 
-    item = ontology.metrics[ref.metric]
+def _counts(metric: Aggregated, ontology: Ontology) -> bool:
+    """집계할 행이 없으면 0인 개수 지표인지."""
+    item = ontology.metrics[metric] if isinstance(metric, str) else None
+    return isinstance(item, BaseMetric) and item.aggregation.counts_items
+
+
+def _per_entity(entity: EntityDimension | EntityMetric, per: Per, ontology: Ontology) -> exp.Select:
+    """개체마다 구한 값. 결과 열은 식별자와 값이다. 뺄 지표나 나눌 지표가 있으면 한쪽에만 있는 개체도 낸다."""
+    query = _metric_per_entity(entity.metric, entity.params, entity.orders, entity.filters, per, ontology)
+    operand = entity.minus or entity.divide
+    if operand is None:
+        return query
+    filters = entity.filters if operand.filters is None else operand.filters
+    other = _metric_per_entity(operand.metric, operand.params, entity.orders, filters, per, ontology)
+    sides: list[exp.Expr] = [
+        exp.Coalesce(this=exp.column(VALUE, table=table, quoted=True), expressions=[exp.Literal.number(0)])
+        if _counts(metric, ontology) else exp.column(VALUE, table=table, quoted=True)
+        for table, metric in (("a", entity.metric), ("b", operand.metric))
+    ]
+    ids = _id_names(per, ontology)
+    same = exp.and_(*(exp.column(name, table="a").eq(exp.column(name, table="b")) for name in ids))
+    return exp.select(
+        *(
+            exp.Coalesce(this=exp.column(name, table="a"), expressions=[exp.column(name, table="b")]).as_(name)
+            for name in ids
+        ),
+        _combined(sides[0], sides[1], entity.minus).as_(VALUE, quoted=True),
+    ).from_(query.subquery("a")).join(other.subquery("b"), on=same, join_type="full")
+
+
+def _combined(value: exp.Expr, other: exp.Expr, minus: Subtrahend | None) -> exp.Expr:
+    if minus is None:
+        return ratio(value, other)
+    return exp.Abs(this=value - other) if minus.absolute else exp.paren(value - other)
+
+
+def _metric_per_entity(
+    metric: str | ValueDivisor, params: Params, orders: OrderScope, filters: list[Filter], per: Per, ontology: Ontology
+) -> exp.Select:
+    ids = _id_names(per, ontology)
+
+    def values(base: str | ValueDivisor) -> exp.Select:
+        return aggregate(MetricUse(VALUE, base, params, orders, [], filters, per), ontology)
+
+    item = ontology.metrics[metric] if isinstance(metric, str) else None
     value: exp.Expr = exp.column(VALUE, table="n", quoted=True)
     if isinstance(item, RatioMetric):
         same = exp.and_(*(exp.column(name, table="n").eq(exp.column(name, table="d")) for name in ids))
         if ontology.base_metrics(item.numerator)[0].aggregation.counts_items:
             value = exp.Coalesce(this=value, expressions=[exp.Literal.number(0)])
         value = ratio(value, exp.column(VALUE, table="d", quoted=True))
-        query = exp.select(*(exp.column(name, table="d") for name in ids), value.as_(VALUE, quoted=True)).from_(
+        return exp.select(*(exp.column(name, table="d") for name in ids), value.as_(VALUE, quoted=True)).from_(
             values(item.denominator).subquery("d")
         ).join(values(item.numerator).subquery("n"), on=same, join_type="left")
-    else:
-        query = values(ref.metric)
-    if ref.top_percent is not None or ref.ntile is not None:
+    return values(metric)
+
+
+def _entity_values(ref: EntityDimension, scope: _Scope, ontology: Ontology) -> tuple[exp.Expr, exp.Expr]:
+    """개체마다 차원값을 구한 질의와, 그것을 `scope`의 행에 잇는 조건."""
+    ids = _id_names(ref.per, ontology)
+    query = _per_entity(ref, ref.per, ontology)
+    if ref.is_ranked:
         value = exp.column(VALUE, quoted=True)
         order = exp.Order(expressions=[exp.Ordered(this=value, desc=True), *(exp.column(name) for name in ids)])
         if ref.ntile is not None:
             rank: exp.Expr = exp.Window(this=exp.Ntile(this=exp.Literal.number(ref.ntile)), order=order)
+        elif ref.cumulative_share is not None:
+            frame = exp.WindowSpec(kind="ROWS", start=exp.var("UNBOUNDED"), start_side="PRECEDING", end="CURRENT ROW")
+            added = exp.Window(this=exp.Sum(this=value), order=order, spec=frame)
+            share = exp.paren(added * exp.Literal.number(100)) / exp.Window(this=exp.Sum(this=value))
+            grades = [
+                exp.If(this=share <= exp.convert(edge), true=exp.Literal.string(name))
+                for edge, name in zip(ref.cumulative_share, ordered_names(ref), strict=False)
+            ]
+            rank = exp.Case(ifs=grades, default=exp.Literal.string(ordered_names(ref)[-1]))
         else:
             entities = exp.Window(this=exp.Count(this=exp.Star()))
             chosen = exp.Ceil(this=exp.paren(entities * exp.convert(ref.top_percent)) / exp.Literal.number(100))
@@ -272,11 +349,7 @@ def _entity_values(ref: EntityDimension, scope: _Scope, ontology: Ontology) -> t
         query = exp.select(*ids, rank.as_(VALUE, quoted=True)).from_(query.subquery("v"))
         for column in (value, *(exp.column(name) for name in ids)):
             query = query.where(exp.not_(column.is_(exp.null())))
-    alias = _entity_alias(ref)
-    on = exp.and_(*(
-        exp.column(name, table=alias, quoted=True).eq(scope.column(*key)) for name, key in zip(ids, keys, strict=True)
-    ))
-    return query.subquery(exp.to_identifier(alias, quoted=True)), on
+    return _joined(query, _entity_alias(ref), ref.per, scope, ontology)
 
 
 def _pairs(ref: PairDimension, scope: _Scope, ontology: Ontology) -> tuple[exp.Expr, exp.Expr]:
@@ -300,9 +373,8 @@ def _pairs(ref: PairDimension, scope: _Scope, ontology: Ontology) -> tuple[exp.E
 
 def _counts_missing_as_zero(ref: EntityDimension, ontology: Ontology) -> bool:
     """집계할 행이 없는 개체의 값을 0으로 보는지."""
-    item = ontology.metrics[ref.metric]
-    ranked = ref.top_percent is not None or ref.ntile is not None
-    return isinstance(item, BaseMetric) and item.aggregation.counts_items and not ranked
+    counted = _counts(ref.metric, ontology) and (ref.minus is None or _counts(ref.minus.metric, ontology))
+    return counted and ref.divide is None and not ref.is_ranked
 
 
 _AGGREGATES = {
@@ -314,6 +386,11 @@ _AGGREGATES = {
     Aggregation.MIN: lambda this: exp.Min(this=this),
     Aggregation.MAX: lambda this: exp.Max(this=this),
 }
+
+
+def _percentile(value: exp.Expr, at: float) -> exp.Expr:
+    """값이 작은 쪽부터 `at`% 위치의 값. 위치가 두 값 사이면 그 사이를 비례로 나눈 값이다."""
+    return exp.func("QUANTILE_CONT", exp.cast(value, "double"), exp.convert(at / 100), dialect=DIALECT)
 
 
 def _source_value(source: MetricSource, base: Node, scope: _Scope) -> exp.Expr:
@@ -437,6 +514,8 @@ def ordered_names(ref: Dimension) -> Sequence[str]:
         return ()
     if ref.bins:
         return bin_labels(ref.bins)
+    if isinstance(ref, EntityDimension) and ref.cumulative_share:
+        return ref.grades
     return ref.grain.number_names if isinstance(ref, DimensionRef) and ref.grain is not None else ()
 
 
@@ -472,7 +551,7 @@ def _shown(ref: Dimension, scope: _Scope, ontology: Ontology, renamed: list[str]
         below = zip(ref.bins, labels[:-1], strict=True)
         ifs = [exp.If(this=value < exp.convert(edge), true=label) for edge, label in below]
         ifs.append(exp.If(this=value >= exp.convert(ref.bins[-1]), true=labels[-1]))
-    else:
+    elif not (isinstance(ref, EntityDimension) and ref.cumulative_share):
         ifs = named_numbers(value, ordered_names(ref))
     dimension = ontology.dimensions[ref.id] if isinstance(ref, DimensionRef) and ref.id is not None else None
     if isinstance(dimension, CategoryDimension) and dimension.labels:
@@ -622,15 +701,16 @@ def _accepts_unlinked(item: ExistsFilter, ontology: Ontology) -> bool:
 def _entity_value(condition: MetricFilter, scope: _Scope, ontology: Ontology) -> exp.Expr:
     """`scope`의 행이 가리키는 개체에서 집계한 지표값. 집계할 행이 없으면 개수는 0이고 그 밖에는 빈다."""
 
-    def value(metric: str, params: Params) -> exp.Expr:
+    def value(metric: str, params: Params, filters: list[Filter]) -> exp.Expr:
         item = ontology.metrics[metric]
         if isinstance(item, RatioMetric):
-            return ratio(value(item.numerator, params), value(item.denominator, params))
-        use = MetricUse(VALUE, metric, params, condition.orders, [], condition.filters, condition.per)
+            return ratio(value(item.numerator, params, filters), value(item.denominator, params, filters))
+        use = MetricUse(VALUE, metric, params, condition.orders, [], filters, condition.per)
         return aggregate(use, ontology, scope).subquery()
 
-    result = value(condition.metric, condition.params)
-    if condition.minus is None:
+    result = value(condition.metric, condition.params, condition.filters)
+    operand = condition.minus or condition.divide
+    if operand is None:
         return result
-    difference = result - value(condition.minus.metric, condition.minus.params)
-    return exp.Abs(this=difference) if condition.minus.absolute else difference
+    filters = condition.filters if operand.filters is None else operand.filters
+    return _combined(result, value(operand.metric, operand.params, filters), condition.minus)

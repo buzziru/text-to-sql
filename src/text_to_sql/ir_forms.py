@@ -10,14 +10,17 @@ from text_to_sql.ir import (
     DimensionRef,
     Divide,
     EntityDimension,
+    EntityMetric,
     Having,
     MetricFilter,
     Minus,
     MovingAverage,
     PairDimension,
+    Rank,
     RunningTotal,
     SegmentFilter,
     Share,
+    Step,
     TimeRangeFilter,
     per_concepts,
 )
@@ -30,6 +33,8 @@ _CALC_FORMS = {
     Change: "기간 비교",
     Minus: "지표 빼기",
     Divide: "지표 나누기",
+    Step: "이웃한 행의 비율",
+    Rank: "순위 값",
 }
 
 
@@ -39,7 +44,7 @@ def ir_forms(ir: IR) -> set[str]:
     refs = dimensions + [f.dimension for f in filters if isinstance(f, DimensionFilter)]
     measures = [*ir.metrics, *ir.operands()]
     forms = set()
-    if any(not isinstance(use.metric, str) for use in ir.metric_uses()):
+    if any(not isinstance(use.metric, str) and isinstance(use.metric.of, DimensionRef) for use in ir.metric_uses()):
         forms.add("차원값의 집계")
     counted = [*measures, *ir.having, *ir.dimensions, *filters]
     if any(isinstance(scope, Counted) and scope.orders == "all" for scope in counted):
@@ -50,11 +55,15 @@ def ir_forms(ir: IR) -> set[str]:
         forms.add("지표별 차원")
     if any(measure.each is not None for measure in measures):
         forms.add("기간별 재집계")
+    if any(measure.top is not None for measure in measures):
+        forms.add("상위 개체의 몫")
+    if any(isinstance(d, EntityDimension) and d.cumulative_share is not None for d in ir.dimensions):
+        forms.add("누적 비중 등급")
     if any(isinstance(d, PairDimension) for d in ir.dimensions):
         forms.add("한 주문 안의 짝")
     if any(isinstance(d, EntityDimension) for d in ir.dimensions):
         forms.add("개체별 집계 차원")
-    if any(isinstance(e, (EntityDimension, MetricFilter)) and len(per_concepts(e.per)) > 1 for e in counted):
+    if any(len(per_concepts(per)) > 1 for _, per in ir.entities()):
         forms.add("개체 조합")
     if any(isinstance(h, ColumnHaving) for h in ir.having):
         forms.add("계산한 값 조건")
@@ -83,8 +92,12 @@ def ir_forms(ir: IR) -> set[str]:
         forms.add("결과 행의 차원 조건")
     if any(isinstance(f, MetricFilter) for f in filters):
         forms.add("개체별 지표 조건")
-    if any(isinstance(f, MetricFilter) and f.minus is not None for f in filters):
+    if any(entity.minus is not None for entity, _ in ir.entities()):
         forms.add("지표 빼기")
+    if any(entity.divide is not None for entity, _ in ir.entities()):
+        forms.add("개체별 값 나누기")
+    if any(isinstance(entity, EntityMetric) for entity, _ in ir.entities()):
+        forms.add("개체별 값의 집계")
     if ir.limit is not None and ir.limit.per:
         forms.add("그룹별 상위 N")
     return forms or {BASIC}

@@ -28,6 +28,7 @@ from text_to_sql.ir import (
     PeriodUnit,
     RunningTotal,
     SegmentFilter,
+    Step,
     Subtrahend,
     TimeRangeFilter,
     ValueAggregate,
@@ -197,13 +198,60 @@ ALONG = [
 @pytest.mark.parametrize("case", ALONG, ids=lambda case: case.label)
 def test_running_total_needs_ordered_dimension(case: Along) -> None:
     along = case.dimension.ref
-    metric = MetricRef(id="product_amount", calc=[RunningTotal(type="running_total", along=along)])
-    problems = list(ir_calc_problems(IR(metrics=[metric], dimensions=[case.dimension]), ONTOLOGY))
-    if case.accepted:
+    calcs: list[Calc] = [RunningTotal(type="running_total", along=along), Step(type="step", along=along, to="next")]
+    for calc in calcs:
+        metric = MetricRef(id="product_amount", calc=[calc])
+        problems = list(ir_calc_problems(IR(metrics=[metric], dimensions=[case.dimension]), ONTOLOGY))
+        if case.accepted:
+            assert problems == []
+        else:
+            assert len(problems) == 1, problems
+            assert along in problems[0] and calc.type in problems[0] and "shown" not in problems[0]
+
+
+class Whole(NamedTuple):
+    ir: dict[str, Any]
+    rejected: str | None
+
+
+GRADE = {"metric": "product_amount", "per": "product", "cumulative_share": [80, 95], "name": "grade"}
+SOLD = [{"id": "sold_product_count"}]
+
+
+def graded(op: str, value: Scalar) -> dict[str, Any]:
+    return {"metrics": SOLD, "dimensions": [GRADE], "having": [{"dimension": "grade", "op": op, "value": value}]}
+
+
+def per_order(outer: str, inner: str) -> dict[str, Any]:
+    of = {"metric": "product_amount", "orders": inner}
+    return {"metrics": [{"aggregate": "avg", "per": "order", "name": "x", "orders": outer, "of": of}]}
+
+
+WHOLES = {
+    "합에 top": Whole({"metrics": [{"id": "product_amount", "top": {"per": "seller", "n": 3}}]}, None),
+    "겹쳐 세는 개수에 top": Whole({"metrics": [{"id": "customer_count", "top": {"per": "seller", "n": 3}}]}, "top"),
+    "나눈 값의 누적 비중": Whole(
+        {"metrics": SOLD, "dimensions": [{**GRADE, "divide": {"metric": "order_item_count"}}]}, "cumulative_share"),
+    "평균의 누적 비중": Whole(
+        {"metrics": SOLD, "dimensions": [{**GRADE, "metric": "average_review_score"}]}, "cumulative_share"),
+    "등급으로 고름": Whole(graded("=", "A"), None),
+    "없는 등급": Whole(graded("=", "D"), "있는 값"),
+    "등급을 숫자로 적음": Whole(graded("=", 1), "있는 값"),
+    "등급의 크기를 견줌": Whole(graded(">=", "B"), "순서가 없는"),
+    "안팎의 주문 상태가 같음": Whole(per_order("all", "all"), None),
+    "안쪽만 배송 완료": Whole(per_order("all", "delivered"), "orders"),
+    "안쪽만 모든 상태": Whole(per_order("delivered", "all"), "orders"),
+}
+
+
+@pytest.mark.parametrize("case", WHOLES.values(), ids=WHOLES.keys())
+def test_values_of_entities_must_be_addable_and_comparable(case: Whole) -> None:
+    problems = validate(IR.model_validate(case.ir), ONTOLOGY).rejected
+    if case.rejected is None:
         assert problems == []
     else:
         assert len(problems) == 1, problems
-        assert along in problems[0] and "누적" in problems[0] and "shown" not in problems[0]
+        assert case.rejected in problems[0]
 
 
 class Shown(NamedTuple):
