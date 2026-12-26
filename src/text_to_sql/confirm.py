@@ -16,9 +16,11 @@ from text_to_sql.ir import (
     MetricFilter,
     MetricRef,
     Minus,
+    MovingAverage,
     Per,
     PerEntity,
     Rank,
+    RunningTotal,
     Share,
     TimeRangeFilter,
     per_concepts,
@@ -123,7 +125,7 @@ def _wholes_left_out(ir: IR) -> Iterator[str]:
 
 
 def _values_left_out(ir: IR) -> Iterator[str]:
-    """비중을 구한 값이나, 나눌 값은 있는데 나누어질 값의 열이 없는 지표."""
+    """비중, 누적, 이동평균을 구한 값이나, 나눌 값은 있는데 나누어질 값의 열이 없는 지표."""
     shown = [metric for metric in ir.shown_metrics if isinstance(metric, MetricRef)]
     plain = {metric.id for metric in shown if not metric.calc}
     asked: dict[str, None] = {}
@@ -131,11 +133,13 @@ def _values_left_out(ir: IR) -> Iterator[str]:
         first = metric.calc[0] if metric.calc else None
         if metric.id in plain:
             continue
-        if isinstance(first, Share) or (isinstance(first, Divide) and first.metric in plain):
+        if isinstance(first, (Share, RunningTotal, MovingAverage)) or (
+            isinstance(first, Divide) and first.metric in plain
+        ):
             asked[metric.id] = None
     for id_ in asked:
         yield (
-            f"{id_}: 계산한 비중이나 비율만 결과에 나오고 {id_} 값은 나오지 않는다. 질문이 값도 물었으면 calc 없는 "
+            f"{id_}: 계산한 값만 결과에 나오고 {id_} 값은 나오지 않는다. 질문이 값도 물었으면 calc 없는 "
             f"{id_}를 metrics에 더하고, 누적 비중과 비중을 함께 물었으면 열을 따로 적는다. 묻지 않았으면 그대로 답한다"
         )
 
