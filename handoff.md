@@ -25,7 +25,7 @@
    - 1번(LLM 연결)은 https://github.com/buzziru/text-to-sql/pull/60 으로 병합됐다. 모델은 Gemma 4 31B(OpenRouter의 PrimeIntellect)로 정했다(사용자 결정). Claude는 재지 않는다.
    - Gemma 4 31B는 이 클라우드 환경에서 부를 수 있다. Doppler의 `OPENROUTER_API`를 `api.doppler.com`에서 받아 그 명령에만 넘긴다(Doppler 토큰은 환경의 Network secrets, `openrouter.ai`는 허용 도메인). 키 값은 출력하지 않는다.
    - 2번(평가 실행기)은 https://github.com/buzziru/text-to-sql/pull/61 로 병합됐다. 최종 측정 때 함께 잴 첫 측정의 코드는 커밋 `86b4fb8`이다.
-   - 3번(개선): 첫 개선은 #62로 병합됐다. 그 뒤 작업은 브랜치 `claude/optimistic-faraday-mmlhfk`에 있고 PR은 아직 열지 않았다. 전체 테스트는 `796719e`의 내용으로 통과했다. **재측정을 마쳤다.** 아래 "다음 세션이 할 일"을 따른다.
+   - 3번(개선): 첫 개선은 #62로 병합됐다. 그 뒤 작업은 https://github.com/buzziru/text-to-sql/pull/64 로 열었고 병합을 기다린다. 전체 테스트는 `796719e`의 내용으로 통과했다. **재측정을 마쳤다.** 아래 "다음 세션이 할 일"을 따른다.
    - 사용자 결정: 최종 측정 전에 역량 질문으로 빈틈을 찾아 개선한다. 순서는 질문 모으기, 판정, 두 평가셋에 나눠 고정, 넓힐 것 정하기, 개발용만 보고 개선이다. 개발용과 테스트용에 `hidden`이 필요한 질문과 미뤄 둔 질문도 더한다. 재측정은 모두 마친 뒤 사용자가 직접 지시할 때만 하고 임의로 시작하지 않는다.
    - 온톨로지의 사용 목적은 `docs/plan.md`의 목표 절에, 질문을 넣는 기준은 `extend-ontology-ir` 스킬에 적었다. 판정(`docs/question_checks/business-goals/`)은 26개다: 적힘 15, IR 부족 11.
    - 사용자 결정: 추천할 카테고리 질문(B11)은 알고리즘이나 기준이 필요해 뺀다. 두 번째 구매는 다른 날짜에 산 것으로 답하고, 결과 안내에 같은 날 다시 산 것은 세지 않았다고 적는다(`src/text_to_sql/notes.py`에 구현할 것).
@@ -63,11 +63,12 @@
    - D17, D18, D51은 한 번씩 나온 실수라 두고 본다.
    - 측정마다 비용이 `eval/costs.csv`에 남는다. 두 측정을 동시에 돌리면 조직의 동시 요청 한도(429)에 걸린다. 테스트용은 재지 않는다.
    - `b9c281e`에 `테스트:` 줄이 없어 git note로 달았으나, 클라우드의 git 프록시가 `refs/notes/commits` push를 403으로 막는다. 원격에 note가 없으면 새 세션에서 커밋이 막힌다.
-3. 측정 결과를 보고한 뒤 평가 r18과 PR 전 검토 2라운드를 병렬로 받는다. `record.mjs checks`, `review_diffs.py make`(기준은 `8b8d702`) 순서다. 지적을 반영했으면 스킬의 표로 다시 잴지 정하고 PR을 연다.
+3. #64가 병합되면 `main`을 맞추고 브랜치와 `_workspace/tmp`, `_workspace/review`의 폴더를 지운다. 그다음 할 일(테스트용 최종 측정, 아래 남은 지적, 이슈 #63)의 순서는 사용자가 정한다.
 4. IR을 더 넓히거나 프롬프트를 고치기 전에 이슈 [#63](https://github.com/buzziru/text-to-sql/issues/63)을 확인한다. LLM의 부담을 줄이는 방법 넷과 우선순위를 정리했고, 우선순위는 아직 사용자가 확정하지 않았다.
 
 ## 다음 작업 PR에 함께 넣을 것
 
+- 평가 r20의 should 둘. `compiler.py`의 `has_value`가 누적이 없는 `minus`에서도 뺄 지표를 봐, `split_by`가 null이면 빈 "값 없음" 행이 남는다. 계산마다 예외를 두지 말고 집계한 원본 행이 있었는지를 직접 보게 바꾸는 안을 PR 첫 댓글에서 사용자에게 물었다. 다른 하나는 `minus` 뒤의 `running_total`을 받을지다.
 - PR 전 검토 2라운드(`0f43d49`, ready)와 평가 r18의 should. 앞의 넷은 LLM이 받는 글이라 고치면 다시 재야 한다.
   - `MetricRef` 설명이 `running_total` 뒤에 `minus`만 둔다고 적음(`divide`도 받음).
   - `Step` 설명에 `along` 값이 빈 행은 이웃으로 보지 않는다는 말이 없음.
