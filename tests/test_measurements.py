@@ -4,7 +4,17 @@ from typing import Any, NamedTuple
 
 import duckdb
 import pytest
-from evaluate import grade_or_error, is_silently_wrong, kept_rows, not_asked, read_rows, right_at_first, summary, unused
+from evaluate import (
+    add_cost,
+    grade_or_error,
+    is_silently_wrong,
+    kept_rows,
+    not_asked,
+    read_rows,
+    right_at_first,
+    summary,
+    unused,
+)
 
 from text_to_sql.ask import Attempt, Reply
 from text_to_sql.baseline import SqlAnswer
@@ -115,3 +125,11 @@ def test_first_response_counts_even_when_it_was_looked_at_again() -> None:
     assert not right_at_first(looked_again, lambda response: response == "second")
     assert not right_at_first(Reply([Attempt("", "first", ["걸린 것"]), second]), lambda _: True)
     assert not right_at_first(Reply[str]([]), lambda _: True)
+
+
+def test_costs_add_up_and_an_unknown_cost_counts_as_nothing(tmp_path: Path) -> None:
+    path = tmp_path / "costs.csv"
+    assert add_cost(path, {"model": "m", "cost": "0.2500", "note": ""}) == 0.25
+    assert add_cost(path, {"model": "m", "cost": "", "note": "비용을 모름"}) == 0.25
+    assert add_cost(path, {"model": "m", "cost": "0.5000", "note": ""}) == 0.75
+    assert len(path.read_text(encoding="utf-8").splitlines()) == 4

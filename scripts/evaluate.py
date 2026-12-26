@@ -2,10 +2,12 @@
 
 `--methods`에 적은 방식을 `--rounds`번 돌린다. `--baseline`에 앞서 쓴 결과 파일을 주면 거기 적힌 다른 방식과
 견준다. 결과는 `eval/runs/`에 문항마다 한 줄로 쓰고 요약을
-출력한다. `--ids`로 고른 문항만 돌리면 출력만 한다. 키는 `scripts/ask.py`와 같다.
+출력한다. `--ids`로 고른 문항만 돌리면 출력만 한다. 쓴 비용은 중간에 멈춰도 `eval/costs.csv`에 한 줄로 더한다.
+키는 `scripts/ask.py`와 같다.
 """
 
 import argparse
+import csv
 import json
 import subprocess
 import time
@@ -13,6 +15,7 @@ from collections import defaultdict
 from collections.abc import Callable, Collection
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -24,7 +27,7 @@ from text_to_sql.catalog import dimension_values, schema_prompt, sql_prompt, sys
 from text_to_sql.config import DB_PATH
 from text_to_sql.evaluate import Grade, Question, Run, confidence, grade, load_questions
 from text_to_sql.ir_forms import ir_forms
-from text_to_sql.llm import PRICES, Effort, StoppedEarly, connect
+from text_to_sql.llm import PRICES, AnthropicLLM, Effort, OpenAICompatibleLLM, StoppedEarly, connect
 from text_to_sql.ontology import Ontology, load_ontology
 from text_to_sql.response import Answer, Clarification, Rejection, Response
 
@@ -33,6 +36,8 @@ METHODS = {"ir": "IR 방식", "schema": "기준선(스키마만)", "sql": "정�
 AT_ONCE = 16
 
 type Record = dict[str, object]
+
+COST_COLUMNS: tuple[str, ...] = tuple("at model commit set methods questions rounds calls cost note".split())
 
 
 def main(
@@ -66,8 +71,11 @@ def main(
         "sql": sql_prompt(ontology, values, table_definitions(con)),
     }
 
+    llms: list[AnthropicLLM | OpenAICompatibleLLM] = []
+
     def answer(method: str, round_: int, question: Question, sentence: str) -> Record:
         llm, cursor = connect(model, effort), con.cursor()
+        llms.append(llm)
         started = time.monotonic()
         try:
             if method == "ir":
@@ -116,8 +124,20 @@ def main(
         for question in questions
         for sentence in (question.sentences if every_sentence else question.sentences[:1])
     ]
-    with ThreadPoolExecutor(AT_ONCE) as pool:
-        records = list(pool.map(lambda job: answer(*job), jobs))
+    note = "중간에 멈춤"
+    try:
+        with ThreadPoolExecutor(AT_ONCE) as pool:
+            records = list(pool.map(lambda job: answer(*job), jobs))
+        note = "" if commit else "문항을 골라 시험"
+    finally:
+        calls = [usage for llm in llms for usage in llm.calls]
+        cost = sum(usage.cost(PRICES[model]) for usage in calls)
+        total = add_cost(EVAL / "costs.csv", {
+            "at": datetime.now(UTC).strftime("%Y-%m-%dT%H:%MZ"), "model": model, "commit": commit or "",
+            "set": name, "methods": " ".join(methods), "questions": len(questions), "rounds": rounds,
+            "calls": len(calls), "cost": f"{cost:.4f}", "note": note,
+        })
+        print(f"이번 측정 ${cost:.4f}, 지금까지 ${total:.2f}")
     if commit:
         run = {"model": model, "commit": commit, "effort": effort}
         lines = [json.dumps({**run, **record}, ensure_ascii=False) for record in records]
@@ -148,6 +168,18 @@ def right_at_first(reply: Reply[Any], is_right: Callable[[Any], bool]) -> bool:
         return False
     first = reply.attempts[0]
     return first.response is not None and not first.problems and is_right(first.response)
+
+
+def add_cost(path: Path, row: Record) -> float:
+    """측정 한 번의 비용을 한 줄로 더하고, 지금까지의 합을 낸다."""
+    is_new = not path.exists()
+    with path.open("a", encoding="utf-8", newline="") as file:
+        writer = csv.DictWriter(file, COST_COLUMNS, lineterminator="\n")
+        if is_new:
+            writer.writeheader()
+        writer.writerow(row)
+    with path.open(encoding="utf-8", newline="") as file:
+        return sum(float(line["cost"] or 0) for line in csv.DictReader(file))
 
 
 def unused(path: Path) -> Path:
