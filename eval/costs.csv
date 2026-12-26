@@ -53,3 +53,5 @@ at,model,commit,set,methods,questions,rounds,calls,cost,note
 2026-12-26T07:51Z,claude-haiku-5-5,814b9fe,dev,ir,1,6,6,0.0066,D60의 저장된 틀린 답을 첫 응답으로 두고 되짚음
 2026-12-26T08:39Z,claude-haiku-5-5,cacd424,dev,sql,10,3,32,0.0967,문항을 골라 시험
 2026-12-26T08:40Z,claude-haiku-5-5,cacd424,dev,ir,10,3,34,0.1158,문항을 골라 시험
+2026-12-26T08:50Z,claude-haiku-5-5,5db9498,dev,sql,11,3,34,0.0902,문항을 골라 시험
+2026-12-26T08:51Z,claude-haiku-5-5,5db9498,dev,ir,11,3,50,0.1261,문항을 골라 시험
