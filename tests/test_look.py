@@ -59,6 +59,13 @@ NOTEBOOK = {"cells": [
     ]},
 ]}
 
+QUESTIONS = """{"id": "D01", "sentences": ["첫 질문", "다른 말"], "sql": ["SELECT 1"]}
+{"id": "D02", "sentences": ["둘째 질문"], "sql": []}
+"""
+ANSWERS = """{"id": "D01", "round": 1, "sentence": "첫 질문", "right": true}
+{"id": "D01", "round": 2, "sentence": "첫 질문", "right": false}
+"""
+
 
 class Query(NamedTuple):
     file: str
@@ -71,7 +78,7 @@ def folder(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.chdir(tmp_path)
     for name, text in {
         "a.py": PYTHON, "m.yaml": METRICS, "r.yaml": "id: rule\ncondition: a\n", "g.yaml": GLOSSARY, "f.yaml": FACTS,
-        "n.ipynb": json.dumps(NOTEBOOK),
+        "n.ipynb": json.dumps(NOTEBOOK), "q.jsonl": QUESTIONS, "x.jsonl": ANSWERS,
     }.items():
         Path(name).write_text(text, encoding="utf-8")
     return tmp_path
@@ -91,6 +98,8 @@ def folder(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     Query("a.py", "return 3", ["a.py:13-18 Second", "a.py:16-18 Second.third"]),
     Query("n.ipynb", "표", ["n.ipynb 셀 1 1"]),
     Query("n.ipynb", "없는 말", []),
+    Query("q.jsonl", None, ["q.jsonl:1 D01", "q.jsonl:2 D02"]),
+    Query("x.jsonl", "right: false", ["x.jsonl:2 D01"]),
 ])
 def test_places_point_to_the_source(folder: Path, case: Query) -> None:
     rows = [line.split("\t") for line in look.look([Path(case.file)], case.find, [])]
@@ -100,3 +109,7 @@ def test_places_point_to_the_source(folder: Path, case: Query) -> None:
 def test_show_prints_only_the_chosen_ones(folder: Path) -> None:
     assert look.look([Path()], None, ["two"]) == ["== m.yaml:7-8\n7\t  - id: two\n8\t    rule: one"]
     assert look.look([Path("n.ipynb")], None, ["1"]) == ["== n.ipynb 셀 1\nx = 1\n[출력]\n글자\n\n[출력]\n표"]
+    assert look.look([Path("q.jsonl")], None, ["D01"]) == [
+        '== q.jsonl:1\nid: D01\nsentences: ["첫 질문", "다른 말"]\nsql: ["SELECT 1"]'
+    ]
+    assert len(look.look([Path("x.jsonl")], None, ["D01"])) == 2

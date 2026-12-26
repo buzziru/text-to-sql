@@ -73,7 +73,6 @@ class SearchPath(NamedTuple):
     SearchPath("docs/data/data_dictionary.md", True),
     SearchPath("docs/data/data_quality.md", False),
     SearchPath("notebooks/CLAUDE.md", False),
-    SearchPath(".claude/harness/CHANGELOG.md", False),
 ])
 def test_records_are_not_searched(case: SearchPath) -> None:
     assert stale_terms.is_target(case.path) is case.expected

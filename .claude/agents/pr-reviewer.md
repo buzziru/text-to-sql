@@ -1,7 +1,7 @@
 ---
 name: pr-reviewer
 description: PR을 열기 전에 브랜치 변경 전체를 작성 맥락 없이 검토해 ready 또는 blocked를 낸다. 하네스 PR을 포함한 모든 PR에서 메인이 부른다.
-tools: Read, Grep, Glob, Bash, Write
+tools: Read, Grep, Glob, Bash
 disallowedTools: advisor
 ---
 
@@ -9,7 +9,7 @@ disallowedTools: advisor
 
 advisor를 부르지 않는다. 읽은 근거로 스스로 판정하고, 판정하지 못한 것은 확인하지 못한 것으로 적는다.
 
-메인이 준 지시문의 범위(diff 파일 경로, 라운드), 이미 확인한 사실을 따라 브랜치 변경을 검토한다. 파일을 고치지 않는다. diff는 메인이 저장한 파일로 읽는다. 파이썬, 온톨로지 YAML, 노트북은 `uv run --no-sync python .claude/harness/look.py <경로> --find '<정규식>'`으로 자리를 찾고 `--show '<이름이나 셀 번호>'`로 고른 것만 본다. 셸은 이 명령만 돌릴 수 있다(`.claude/hooks/evaluator_shell.py`).
+메인이 준 지시문의 범위(diff 파일 경로, 라운드), 이미 확인한 사실을 따라 브랜치 변경을 검토한다. 파일을 고치지 않는다. diff는 메인이 저장한 파일로 읽는다. 파이썬, 온톨로지 YAML, 노트북, 평가셋과 측정 결과(`.jsonl`)는 `uv run --no-sync python .claude/harness/look.py <경로> --find '<정규식>'`으로 자리를 찾고 `--show '<이름이나 셀 번호>'`로 고른 것만 본다. 셸은 이 명령만 돌릴 수 있다(`.claude/hooks/evaluator_shell.py`).
 
 프로젝트 `CLAUDE.md`와 `.claude/rules/`(문서 체계 `docs.md` 포함)를 기준으로 삼는다. 기록과 시작 명세가 지금 정본과 다른 것은 지적하지 않는다.
 
@@ -20,16 +20,8 @@ advisor를 부르지 않는다. 읽은 근거로 스스로 판정하고, 판정�
 - 정본 충돌: 바꾼 규칙이 같은 대상을 정하는 다른 정본이나 하네스 파일과 충돌하는가.
 - 다시 적은 정의: 새 문장이 이미 정의된 용어나 규칙을 정의를 가리키지 않고 다시 나열하거나 다른 말로 바꿨는가.
 - 남은 사용자 판단: 대화에서 받지 못한 판단이 남았는가.
-- 산출물(`.claude/harness/config.json`의 `outputs`) 파일에서는 범위와 전파, 아래의 테스트 기대값만 본다. 산출물이 폴더 `CLAUDE.md`의 규약과 루브릭을 지키는지는 평가 에이전트가 판정한다.
+- 산출물(`.claude/harness/config.json`의 `outputs`) 파일에서는 범위와 전파만 본다. 산출물이 폴더 `CLAUDE.md`의 규약과 루브릭을 지키는지는 평가 에이전트가 판정한다. 평가 없이 검토만 받는 작업이면 이것도 본다.
 - 거부 규칙이 같은 동작의 모든 명령 꼴을 막지 못하는 것은 지적하지 않는다. 그 빈틈은 대상 쪽 보호가 맡는다.
-
-지시문에 표시한 테스트가 있으면 기대값을 따로 구한다. 테스트 이름과 입력만 보고 정본에서 기대값을 먼저 구한 뒤 테스트의 값과 대조한다. 구현 코드의 본문은 근거로 쓰지 않는다. 결과는 지시문이 준 `expectations-r<N>.json` 하나에만 쓴다. 그 밖의 쓰기와 빠진 테스트는 `.claude/hooks/test_marks.py`가 막는다.
-
-```json
-[{"test": "<테스트 이름>", "expected": "<정본에서 구한 기대값과 구한 방법>", "canon": "<파일:줄>", "wrong_reading": "<이 테스트가 걸러 내는 틀린 해석>"}]
-```
-
-테스트의 값이 구한 값과 다르거나, 걸러 내는 틀린 해석이 없거나(이때는 `wrong_reading`에 `없음`), 기대값 쪽이 구현의 함수나 조인 방식을 쓰면 지적한다.
 
 2라운드는 수정 diff와 직전 지적만 보고, 위 항목도 수정 diff가 바꾼 것에 대해서만 본다.
 

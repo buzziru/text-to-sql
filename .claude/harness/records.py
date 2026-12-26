@@ -1,4 +1,4 @@
-"""작업 기록(findings, 읽기 요약, 핸드오프, 관찰 기록)을 원격의 records 브랜치와 맞춘다.
+"""작업 기록(findings, 읽기 요약, 핸드오프, 평가 라운드 기록)을 원격의 records 브랜치와 맞춘다.
 
 records.py create   브랜치를 처음 만든다. 다른 명령은 원격에 브랜치가 없으면 아무 일도 하지 않는다.
 records.py start    원격에서 바뀐 것을 받고 여기서 바뀐 것을 올린다(SessionStart).
@@ -37,7 +37,7 @@ class SecretFound(Exception):
 
 
 def field(line: bytes, name: str) -> str | None:
-    """관찰 기록 한 줄의 값. 읽지 못하는 줄이면 `None`이다."""
+    """평가 라운드 기록 한 줄의 값. 읽지 못하는 줄이면 `None`이다."""
     try:
         return json.loads(line).get(name, "")
     except ValueError:
@@ -76,7 +76,7 @@ class Repo:
         return path.read_bytes().splitlines() if path.is_file() else []
 
     def shared_queue(self) -> list[bytes]:
-        """올릴 관찰 기록. 전체 검사 통과 기록은 이 컴퓨터에서 돌린 결과라 뺀다."""
+        """올릴 평가 라운드 기록. 전체 검사 통과 기록은 이 컴퓨터에서 돌린 결과라 뺀다."""
         return [line for line in self.queue() if field(line, "kind") not in (None, "check-pass")]
 
     def local(self) -> Tree:

@@ -7,7 +7,7 @@ description: PR을 열기 전에 평가 에이전트와 PR 전 검토 에이전�
 
 평가는 작성 맥락이 없는 평가 에이전트(`code-evaluator`)가, PR 전 검토는 `pr-reviewer`가 한다. 메인은 이 스킬대로 부르고, 결과를 읽고, 다음 라운드를 정한다. 메인이 직접 평가하거나 검토하지 않는다.
 
-`.claude/rules/workflow.md`대로 합의한 범위를 모두 마친 뒤 부른다. 산출물을 바꾼 작업은 평가와 PR 전 검토를 같은 커밋에서 병렬로 부른다. 산출물을 바꾸지 않은 작업은 평가 없이 PR 전 검토만 받는다. 산출물의 정의와 평가를 건너뛰는 조건은 `.claude/harness/config.json`의 `outputs`와 solo-harness `docs/formats.md` 7-3절을 따른다. 둘 다 저장소에 정해진 검사(`.claude/harness/config.json`의 `check`)를 돌린 뒤 부른다. 검사는 커밋한 뒤 `node .claude/harness/scripts/record.mjs checks`로 돌린다. PR 생성 검사는 검사를 돌리지 않고 이 기록이 head와 같은 트리인지 확인하므로, 기록 뒤에 커밋하면 다시 돌린다.
+`.claude/rules/workflow.md`대로 합의한 범위를 모두 마친 뒤 부른다. 산출물을 바꾼 작업은 평가와 PR 전 검토를 같은 커밋에서 병렬로 부른다. 평가할 산출물은 `.claude/harness/config.json`의 `outputs`에서 `no_reevaluation`과 `CLAUDE.md`를 뺀 것이고, 이것을 바꾸지 않은 작업은 평가 없이 PR 전 검토만 받는다. 둘 다 저장소에 정해진 검사(`.claude/harness/config.json`의 `check`)를 돌린 뒤 부른다. 검사는 커밋한 뒤 `node .claude/harness/scripts/record.mjs checks`로 돌린다. PR 생성 검사는 검사를 돌리지 않고 이 기록이 head와 같은 트리인지 확인하므로, 기록 뒤에 커밋하면 다시 돌린다.
 
 ## LLM 점수 측정과 검토의 순서
 
@@ -27,17 +27,11 @@ description: PR을 열기 전에 평가 에이전트와 PR 전 검토 에이전�
 
 LLM이 받는 글에 대한 should는 바로 고치지 않고 `handoff.md`에 적어 다음 개선 때 모아서 반영한다. 다시 재기 전에는 사용자에게 알리고 지시를 받는다.
 
-## 테스트 표시
-
-Claude가 `src/`, `sql/`, `ontology/`를 바꾼 커밋의 메시지에는 `테스트:` 줄을 적는다. 정본을 해석해 기대값을 정한 테스트가 있으면 `테스트: test_a, test_b`처럼 이름을, 없으면 `테스트: 없음(이유)`을 적는다. 빠뜨린 채 push했으면 메시지를 고치지 않고 같은 줄을 git note로 더해 `refs/notes/commits`를 push한다. 어떤 테스트가 드는지와 쓰는 방법은 `tests/CLAUDE.md`가 정한다. 폴더 `CLAUDE.md`만 바꾼 커밋과 사용자가 바꾼 것을 대신 커밋할 때는 적지 않는다. `eval/`은 정답을 만들고 확인하는 절차가 `eval/CLAUDE.md`에 따로 있어 넣지 않는다. 줄이 없거나 적은 테스트가 없으면 `.claude/hooks/test_marks.py`가 다음 커밋, 평가와 검토 호출, 답을 마치는 것을 막는다. 그 커밋에 있던 테스트를 뒤 커밋에서 지운 것은 막지 않고 `test_marks.py list`에 `뒤에 지움`으로 낸다. 검토자는 지운 이유가 뒤 커밋의 변경과 맞는지 본다.
-
-적은 테스트의 기대값은 `pr-reviewer`가 정본에서 따로 구해 `expectations-r<N>.json`에 쓴다. 빠진 테스트가 있으면 같은 hook이 그 파일을 쓰는 것과 PR 생성을 막는다.
-
 ## 볼 것 나누기
 
 같은 줄을 두 에이전트가 되풀이해 읽지 않게 diff를 대상별로 나눠 파일로 저장한다. 커밋한 뒤 `uv run python .claude/hooks/review_diffs.py make`가 지금 커밋의 `outputs.diff`(평가)와 `rest.diff`(검토)를 만들고 경로를 출력한다. 비교 기준은 앞 라운드 findings의 커밋이고, 처음에는 `origin/main`과 갈라진 지점이다. 평가 없이 검토만 받는 작업의 2라운드는 `make --base <1라운드 커밋>`으로 기준을 준다. `outputs`는 지금 worktree의 설정에서 읽는다. 평가 에이전트의 지시문에 `outputs.diff`가, 검토 에이전트의 지시문에 `rest.diff`가 없으면 hook(`.claude/settings.json`)이 호출을 막는다.
 
-- 평가: 산출물 diff. 표시한 테스트의 기대값은 검토가 보므로 뺀다. `CLAUDE.md`는 산출물 경로 아래에 있어도 하네스 파일이므로 검토 쪽에 넣는다.
+- 평가: 산출물 diff. `CLAUDE.md`는 산출물 경로 아래에 있어도 하네스 파일이므로 검토 쪽에 넣는다.
 - 검토: 나머지 파일의 diff. 회고(`docs/retrospectives/`)는 `make`가 두 diff에서 모두 뺀다. 산출물 diff 경로도 함께 주고, 산출물에서 무엇을 볼지는 `pr-reviewer` 정의를 따른다.
 - 검사: `check`가 보는 항목은 돌린 결과만 이미 확인한 사실에 적고, 두 에이전트의 체크리스트에 넣지 않는다. 코드로 확인할 수 있는데 `check`에 없는 항목은 에이전트에게 맡기지 않고 검사에 더한다.
 
@@ -50,15 +44,14 @@ Claude가 `src/`, `sql/`, `ontology/`를 바꾼 커밋의 메시지에는 `테�
 - findings 경로: 세션 맥락에 나온 findings 폴더 아래 `<작업>/r<N>.json`의 절대 경로. worktree에서 일해도 이 폴더를 쓴다. 메인이 여러 결과를 합쳐 쓸 때도 `Write` 도구로 쓴다. 라운드 기록이 `Write`에서만 남는다. 작업은 브랜치 이름 그대로이고 `/`는 하위 폴더가 된다. N은 그 폴더의 가장 큰 번호에 1을 더한 값이고 처음은 1이다.
 - 범위: 평가할 커밋(`git rev-parse <작업>`)과 `outputs.diff`의 경로. 평가 에이전트는 `git`을 돌리지 못한다. 2라운드부터는 수정 diff와 직전 findings만 본다.
 - 이미 확인한 사실: 메인이 돌린 검사 결과, 앞 라운드 findings 경로.
-- 테스트 표시: `uv run python .claude/hooks/test_marks.py list` 출력. `없음`의 이유가 커밋의 변경과 맞는지 보게 한다. 이름을 적은 테스트의 기대값은 맡기지 않는다.
 - 루브릭: `.claude/rubrics/code.md`. 어느 항목에도 들지 않는 지적은 `item`을 `"new"`로 적게 한다.
 - 금지: 산출물 수정, findings 경로 밖 쓰기, 같은 파일 다시 읽기.
 
 ## PR 전 검토 부르기
 
-`pr-reviewer`는 `git`을 돌리지 못한다. 볼 것 나누기 절의 `rest.diff` 경로를 지시문에 넣는다. 지시문에는 라운드, 이미 확인한 사실(돌린 검사와 결과, 2라운드면 앞 라운드의 평가 findings 경로)을 함께 둔다. 2라운드는 그때 만든 diff(수정 커밋의 diff)와 직전 지적만 넘긴다. 표시한 테스트가 있으면 `test_marks.py list` 출력과 findings 폴더 아래 `<작업>/expectations-r<N>.json`의 절대 경로를 준다. 2라운드에는 새로 표시했거나 사례를 더했거나 기대값이 바뀐 테스트만 넘긴다. 검토 결과는 답 메시지로 받는다. 평가와 검토의 라운드별 판정, 지적 수와 주요 지적, 반영 커밋을 PR 첫 댓글 하나에 함께 남긴다.
+`pr-reviewer`는 `git`을 돌리지 못한다. 볼 것 나누기 절의 `rest.diff` 경로를 지시문에 넣는다. 지시문에는 라운드, 이미 확인한 사실(돌린 검사와 결과, 2라운드면 앞 라운드의 평가 findings 경로)을 함께 둔다. 2라운드는 그때 만든 diff(수정 커밋의 diff)와 직전 지적만 넘긴다. 검토 결과는 답 메시지로 받는다. 평가와 검토의 라운드별 판정, 지적 수와 주요 지적, 반영 커밋을 PR 첫 댓글 하나에 함께 남긴다.
 
-PR 본문을 쓰기 전에 `node .claude/harness/scripts/signals.mjs pending --task <작업> --markdown`을 돌리고, 출력이 있으면 그 절을 본문에 넣는다. PR은 작업 브랜치를 원격에 올린 뒤 `uv run --no-sync python .claude/harness/open_pr.py --head <작업> --title <제목> --body-file <파일>`로 만든다. 클라우드 세션에서는 `gh pr`이 막히므로 댓글은 `gh api repos/<소유자>/<저장소>/issues/<번호>/comments`로, 본문 고치기는 `gh api -X PATCH`로 한다.
+PR은 작업 브랜치를 원격에 올린 뒤 `uv run --no-sync python .claude/harness/open_pr.py --head <작업> --title <제목> --body-file <파일>`로 만든다. 클라우드 세션에서는 `gh pr`이 막히므로 댓글은 `gh api repos/<소유자>/<저장소>/issues/<번호>/comments`로, 본문 고치기는 `gh api -X PATCH`로 한다.
 
 ## 멈춤
 
@@ -78,9 +71,9 @@ PR 본문을 쓰기 전에 `node .claude/harness/scripts/signals.mjs pending --t
 
 1. 1라운드의 지적은 must와 should를 모두 고친다.
 2. 2라운드부터는 must가 있을 때만 고치고, 그때 should도 함께 고친다. must가 없으면 멈추고, 남은 should는 PR 본문과 `handoff.md`에 적어 다음 작업 PR에서 반영한다.
-3. 고친 라운드에 must가 있었거나 고친 것 가운데 다시 평가할 산출물이 있으면 다음 라운드를 돌고, 둘 다 아니면 멈춘다. 다시 평가할 산출물은 `.claude/harness/config.json`의 `outputs`에서 `no_reevaluation`과 `CLAUDE.md`를 뺀 것이다. PR 검사(`pr-stale`)가 같은 기준으로 막는다.
+3. 고친 라운드에 must가 있었거나 고친 것 가운데 다시 평가할 산출물이 있으면 다음 라운드를 돌고, 둘 다 아니면 멈춘다. PR 검사(`pr-stale`)가 같은 기준으로 막는다.
 4. 3라운드 뒤에도 must가 남으면 사용자에게 묻는다.
 
 ### PR 전 검토 라운드
 
-검토는 한 번이 기본이다. must가 있었거나, 표시한 테스트를 새로 더했거나(이미 표시한 테스트에 사례를 더한 것도 든다), 그 기대값이 바뀌었을 때만 수정 diff로 2라운드를 받는다. 평가의 다음 라운드도 돌아야 하면 같은 커밋에서 병렬로 부른다. 2라운드 뒤에도 must가 남으면 사용자에게 묻는다. 검토의 should는 고치고 다시 검토받지 않는다. 고친 문장은 바꾼 규칙이 같은 대상을 정하는 다른 정본과 어긋나지 않는지 메인이 검색해 확인한다.
+검토는 한 번이 기본이다. must가 있었을 때만 수정 diff로 2라운드를 받는다. 평가의 다음 라운드도 돌아야 하면 같은 커밋에서 병렬로 부른다. 2라운드 뒤에도 must가 남으면 사용자에게 묻는다. 검토의 should는 고치고 다시 검토받지 않는다. 고친 문장은 바꾼 규칙이 같은 대상을 정하는 다른 정본과 어긋나지 않는지 메인이 검색해 확인한다.

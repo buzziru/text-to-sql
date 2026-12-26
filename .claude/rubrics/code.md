@@ -1,6 +1,6 @@
 # 코드 루브릭
 
-> 항목 번호는 한 번 쓰면 바꾸지 않는다. 대기 목록이 `.claude/rubrics/code.md#R<번호>`로 같은 항목을 센다. `new`는 번호로 쓰지 않는다(solo-harness `docs/formats.md` 6-2절).
+> 항목 번호는 한 번 쓰면 바꾸지 않는다. 지난 findings의 `item`이 이 번호를 가리킨다. `new`는 번호로 쓰지 않는다(solo-harness `docs/formats.md` 6-2절).
 
 항목은 같은 지적이 두 작업에서 나올 때 더한다.
 

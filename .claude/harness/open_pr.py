@@ -15,7 +15,6 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 CHECKS = (
     ["node", str(ROOT / ".claude/harness/scripts/guard.mjs")],
-    [sys.executable, str(ROOT / ".claude/hooks/test_marks.py")],
 )
 
 

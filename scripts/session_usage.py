@@ -4,15 +4,31 @@ uv run --no-sync python scripts/session_usage.py <세션 기록 jsonl> ...
 """
 
 import json
+import re
 import sys
 from collections import Counter, defaultdict
 from collections.abc import Iterable
 from pathlib import Path
 from typing import Any, NamedTuple
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / ".claude" / "hooks"))
+MAX_CHARS = 12_000
+SHELL_LOOKUP = re.compile(
+    r"python \S*look\.py|(?:^|[;&(\n]|\bdo\b)\s*"
+    r"(?:grep|rg|sed -n|cat|head|tail|Get-Content|Select-String|git(?: -[Cc] \S+| -\S+)* (?:show|diff|log|blame))\b"
+)
+ENDS_RUN = {"Edit", "Write", "NotebookEdit", "Agent", "AskUserQuestion"}
 
-from lookup_total import ENDS_RUN, MAX_CHARS, is_lookup, shown_chars
+
+def is_lookup(call: dict[str, Any]) -> bool:
+    if call["tool_name"] in ("Bash", "PowerShell"):
+        return SHELL_LOOKUP.search(call["tool_input"]["command"]) is not None
+    return call["tool_name"] in ("Read", "Grep", "Glob")
+
+
+def shown_chars(response: str | list[dict[str, Any]]) -> int:
+    if isinstance(response, str):
+        return len(response)
+    return sum(len(block.get("text", "")) for block in response)
 
 
 class Result(NamedTuple):

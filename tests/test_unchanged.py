@@ -19,7 +19,7 @@ FILES = {
     "tests/test_db.py": "from text_to_sql.config import DB_PATH\nimport helper\n",
     "tests/test_answers.py": "from text_to_sql.config import DB_PATH\nimport eval_set\nimport ir_checks\n",
     "tests/test_terms.py": "from text_to_sql.config import DB_PATH\nimport text_to_sql.ontology\n",
-    "tests/test_setting.py": "import read_limit\n",
+    "tests/test_hook_settings.py": "import guard\n",
     "tests/test_shell_guard.py": "import guard\n",
     "tests/eval_set.py": "",
     "tests/ir_checks.py": "",
@@ -34,7 +34,6 @@ FILES = {
     "src/text_to_sql/ir.py": "",
     "src/text_to_sql/ontology.py": "",
     ".claude/hooks/guard.py": "",
-    ".claude/hooks/read_limit.py": "",
     ".claude/githooks/pre-commit": "",
     ".claude/harness/check.py": "import text_to_sql.ir\n",
     ".claude/settings.json": "{}",
@@ -57,7 +56,7 @@ def write(file: Path, text: str) -> None:
 
 
 DATABASE_TESTS = {"test_db", "test_answers", "test_terms"}
-HOOK_TESTS = {"test_hook", "test_setting", "test_shell_guard"}
+HOOK_TESTS = {"test_hook", "test_hook_settings", "test_shell_guard"}
 SKIPPABLE = {"test_sql", *DATABASE_TESTS, *HOOK_TESTS}
 
 
@@ -85,8 +84,8 @@ def fingerprints(project: Path) -> dict[str, str]:
     Change("src/text_to_sql/build.py", {"test_sql"}),
     Change("src/text_to_sql/database.py", {"test_sql"}),
     Change("src/text_to_sql/ir.py", set()),
-    Change(".claude/hooks/guard.py", {"test_hook", "test_shell_guard"}),
-    Change(".claude/settings.json", {"test_setting"}),
+    Change(".claude/hooks/guard.py", HOOK_TESTS),
+    Change(".claude/settings.json", {"test_hook_settings"}),
     Change(".claude/githooks/pre-commit", {"test_shell_guard"}),
     Change(".claude/rules/a.md", set()),
     Change("tests/test_hook.py", {"test_hook"}),

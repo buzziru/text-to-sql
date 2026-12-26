@@ -1,10 +1,9 @@
 #!/usr/bin/env node
-// 대기 목록을 읽어 알림, 세션 맥락, 측정값을 낸다(formats 3-5·3-6·7-2·8절).
-import { execFileSync } from 'node:child_process';
+// 대기 목록을 읽어 알림, 세션 맥락, 측정값을 낸다(formats 3-6·7-2·8절).
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { projectRoot, queuePath, findingsDir, readQueue, pending, pendingMarkdown, parseArgs, normPath, readRounds, findingObservations } from './lib.mjs';
+import { projectRoot, queuePath, findingsDir, readQueue, parseArgs, normPath } from './lib.mjs';
 
 // 3-6 회고 알림: 마지막 retro 뒤의 작업 PR(harness false)을 작업마다 한 번 센다.
 const RETRO_EVERY = 5;
@@ -34,35 +33,15 @@ const root = projectRoot();
 const scriptsDir = normPath(path.dirname(fileURLToPath(import.meta.url)));
 const entries = () => readQueue(queuePath(root));
 
-if (cmd === 'pending') {
-  // --task: 그 작업의 findings 지적을 PR 생성 때처럼 관찰로 더해 센다(guard 5·6단계와 같은 결과).
-  let es = entries();
-  if (a.task && a.task !== true) {
-    const have = new Set(es.filter((e) => e.kind === 'observation').map((e) => e.id));
-    es = es.concat(findingObservations(root, readRounds(root, a.task), a.task).filter((e) => !have.has(e.id)));
-  }
-  const list = pending(es);
-  if (a.markdown) { const md = pendingMarkdown(list); if (md) console.log(md); }
-  else for (const p of list) console.log([p.type, p.target, p.count, p.tasks.join(',')].join('\t'));
-} else if (cmd === 'session') {
+if (cmd === 'session') {
   // 5절: 운영 원칙을 앞에 붙인다.
   const principles = fs.readFileSync(path.join(scriptsDir, '..', 'context', 'session.md'), 'utf8').trim() + '\n\n';
-  let ctx = principles + 'solo-harness 스크립트 폴더: ' + scriptsDir + '. findings 폴더: ' + normPath(findingsDir(root)) + '. 관찰 기록: node "' + scriptsDir + '/record.mjs' + '" observe --type <유형> --target <대상> --source conversation --summary "<한 문장>".';
+  let ctx = principles + 'solo-harness 스크립트 폴더: ' + scriptsDir + '. findings 폴더: ' + normPath(findingsDir(root)) + '.';
   try {
-    const md = pendingMarkdown(pending(entries()));
-    if (md) ctx += '\n\n' + md + '\n\n위 후보는 같은 키가 서로 다른 작업 두 곳에서 나온 것이다. 사용자에게 반영, 관찰 유지, 버림 가운데 하나를 물어 record.mjs decide로 남긴다.';
     const due = retroDue(entries());
-    if (due) ctx += '\n\n## solo-harness 회고 시점\n\n마지막 회고 뒤 작업 PR이 ' + due + '개 쌓였다. 사용자에게 회고 시점임을 알리고, signals.mjs time과 ratio 결과를 보인다. 회고를 마치면 node "' + scriptsDir + '/record.mjs" retro --ref "<회고를 남긴 곳>"으로 남긴다.';
+    if (due) ctx += '\n\n## solo-harness 회고 시점\n\n마지막 회고 뒤 작업 PR이 ' + due + '개 쌓였다. 사용자에게 회고 시점임을 알리고, signals.mjs time 결과를 보인다. 회고를 마치면 node "' + scriptsDir + '/record.mjs" retro --ref "<회고를 남긴 곳>"으로 남긴다.';
   } catch { /* 대기 목록을 못 읽어도 경로 안내는 낸다 */ }
   console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: ctx } }));
-} else if (cmd === 'ratio') {
-  // 하네스 변경 PR: 변경 이력 파일을 바꾼 PR(formats 4절). --input은 시험용 gh 출력 JSON.
-  const raw = a.input && a.input !== true
-    ? fs.readFileSync(a.input, 'utf8')
-    : execFileSync('gh', ['pr', 'list', '--state', 'merged', '--limit', '1000', '--json', 'number,files'], { cwd: root, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
-  const prs = JSON.parse(raw);
-  const harness = prs.filter((p) => (p.files || []).some((f) => f.path === '.claude/harness/CHANGELOG.md')).length;
-  console.log('harness\t' + harness + '\nwork\t' + (prs.length - harness));
 } else if (cmd === 'rounds') {
   for (const [task, rs] of roundsOf(entries())) console.log(task + '\t' + rs.map((e) => (e.counts ? e.counts[0] + e.counts[1] : '?')).join(','));
 } else if (cmd === 'time') {
@@ -85,6 +64,6 @@ if (cmd === 'pending') {
     console.log([task, work, ev, rs.length, reviews, p.harness ?? '-'].join('\t'));
   }
 } else {
-  process.stderr.write('사용법: signals.mjs pending [--task <작업>] [--markdown] | session | ratio [--input <json>] | rounds | time\n');
+  process.stderr.write('사용법: signals.mjs session | rounds | time\n');
   process.exit(1);
 }

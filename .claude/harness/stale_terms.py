@@ -15,7 +15,6 @@ RECORDS = (
     "docs/retrospectives/",
     "docs/question_checks/",
     "eval/measured/",
-    ".claude/harness/CHANGELOG.md",
 )
 MAX_LINES = 10
 
