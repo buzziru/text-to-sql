@@ -5,7 +5,7 @@ from dataclasses import dataclass, field, replace
 
 from pydantic import TypeAdapter
 
-from text_to_sql.confirm import points_to_confirm
+from text_to_sql.confirm import changes_not_asked, points_to_confirm
 from text_to_sql.llm import LLM, InvalidResponse, Message, StoppedEarly
 from text_to_sql.ontology import Ontology
 from text_to_sql.response import Response, response_problems
@@ -46,6 +46,7 @@ def ask(question: str, system: str, llm: LLM, ontology: Ontology) -> Reply[Respo
         _RESPONSE,
         lambda response: response_problems(response, ontology),
         lambda response: points_to_confirm(response, ontology),
+        lambda before, after, doubts: changes_not_asked(before, after, doubts, ontology),
     )
 
 
@@ -56,12 +57,13 @@ def ask_checked[T](
     schema: TypeAdapter[T],
     check: Callable[[T], list[str]],
     confirm: Callable[[T], list[str]] = lambda _: [],
+    compare: Callable[[T, T, list[str]], list[str]] = lambda *_: [],
 ) -> Reply[T]:
     """`check`의 문제나 `confirm`의 되짚을 점이 있으면 알려 주고 다시 받는다.
 
     검증에 걸린 응답은 한 번만 다시 받는다. 다시 받아 통과한 응답에 새로 되짚을 점이 있으면 한 번 더
     받는다.
-    검증을 통과한 응답을 되짚다가 응답이 끊기면 통과한 응답을 쓴다.
+    검증을 통과한 응답을 되짚다가 응답이 끊기거나, 되짚은 응답이 `compare`에 걸리면 통과한 응답을 쓴다.
     """
     messages = [Message("system", system), Message("user", question)]
     attempts = [_attempt(messages, llm, schema, check)]
@@ -78,11 +80,14 @@ def ask_checked[T](
         turns = [Message("assistant", last.text)] if last.text else []
         messages = [*messages, *turns, Message("user", _again(last.problems, doubts))]
         try:
-            attempts.append(_attempt(messages, llm, schema, check))
+            again = _attempt(messages, llm, schema, check)
         except StoppedEarly:
             if last.problems:
                 raise
             return Reply(attempts)
+        if not last.problems and last.response is not None and again.response is not None:
+            again = replace(again, problems=[*again.problems, *compare(last.response, again.response, doubts)])
+        attempts.append(again)
 
 
 def _again(problems: list[str], doubts: list[str]) -> str:

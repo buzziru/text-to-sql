@@ -32,14 +32,39 @@ def points_to_confirm(response: Response, ontology: Ontology) -> list[str]:
     if not isinstance(response, Answer):
         return []
     ir = response.ir
-    return [*_ranges_left_out(ir), *_places_left_out(ir, ontology), *_wholes_left_out(ir), *_values_left_out(ir),
-            *_percents_written_whole(ir), *_top_not_chosen(ir), *_graded_before_choosing(ir),
+    return [*_ranges_left_out(ir, ontology), *_places_left_out(ir, ontology), *_wholes_left_out(ir),
+            *_values_left_out(ir), *_percents_written_whole(ir), *_top_not_chosen(ir), *_graded_before_choosing(ir),
             *_ranked_before_having(ir), *_last_place_first(ir), *_off_the_default_date(ir, ontology),
             *_later_orders_of_new_customers(ir, ontology)]
 
 
-def _ranges_left_out(ir: IR) -> Iterator[str]:
-    """바깥에 기간이 있는데 개체별 집계의 `filters`에는 기간이 없는 것. `[]`로 적은 것은 전체 기간을 고른 것이다."""
+def changes_not_asked(before: Response, after: Response, doubts: list[str], ontology: Ontology) -> list[str]:
+    """`doubts`로 되짚은 답이 묻지 않은 것까지 바꾼 것. 기간만 물었거나 값의 열만 물었을 때 본다."""
+    if not isinstance(before, Answer) or not isinstance(after, Answer) or not doubts:
+        return []
+    if set(doubts) <= set(_ranges_left_out(before.ir, ontology)):
+        if _without_inner_ranges(before.ir) != _without_inner_ranges(after.ir):
+            return ["개체별 집계의 기간을 물었는데 다른 것을 바꿨다"]
+    elif set(doubts) <= set(_values_left_out(before.ir)):
+        kept = [metric.model_dump(exclude={"name"}) for metric in after.ir.metrics]
+        if any(metric.model_dump(exclude={"name"}) not in kept for metric in before.ir.metrics):
+            return ["값의 열을 물었는데 있던 지표를 바꿨다"]
+    return []
+
+
+def _without_inner_ranges(ir: IR) -> str:
+    """개체별 집계의 `filters`에서 기간을 뺀 IR."""
+    copied = ir.model_copy(deep=True)
+    for item, _ in copied.entities():
+        item.filters[:] = [inside for inside in item.filters if not isinstance(inside, TimeRangeFilter)]
+    return copied.model_dump_json()
+
+
+def _ranges_left_out(ir: IR, ontology: Ontology) -> Iterator[str]:
+    """바깥에 기간이 있는데 개체별 집계의 `filters`에는 기간이 없는 것. `[]`로 적은 것은 전체 기간을 고른 것이다.
+
+    개체마다 날짜가 하나로 정해지면(주문의 구매 시점) 바깥 기간과 늘 같으므로 뺀다.
+    """
     for scope in (ir.filters, *(metric.filters for metric in ir.metrics)):
         around = [*ir.filters, *scope]
         ranges = sorted({item.dimension for item in around if isinstance(item, TimeRangeFilter)})
@@ -51,10 +76,15 @@ def _ranges_left_out(ir: IR) -> Iterator[str]:
         for item, per in inner:
             written = "filters" in item.model_fields_set
             has_range = any(isinstance(inside, TimeRangeFilter) for inside in item.filters)
+            loose = [used for used in ranges if all(
+                ontology.graph.fan_outs(concept, ontology.dimension_concept(used)) for concept in per_concepts(per)
+            )]
+            if not loose:
+                continue
             if not written or (item.filters and not has_range):
                 yield (
                     f"per {per}, metric {item.metric}의 filters에 기간이 없어 전체 기간으로 집계한다. "
-                    f"바깥의 {', '.join(ranges)} 범위는 여기에 걸리지 않는다. 같은 기간으로 집계하려면 이미 "
+                    f"바깥의 {', '.join(loose)} 범위는 여기에 걸리지 않는다. 같은 기간으로 집계하려면 이미 "
                     "적은 조건은 그대로 두고 그 time_range를 이 filters에 더한다. 전체 기간이 맞으면 "
                     f"{'그대로 답한다' if written else 'filters를 []로 적는다'}"
                 )
