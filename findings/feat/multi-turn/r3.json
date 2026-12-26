@@ -1,0 +1,7 @@
+{"task": "feat/multi-turn", "round": 3, "commit": "39e11db7c7b82fc701fb6776a1ab94a2d94472a4", "date": "2026-12-26",
+ "evaluator": "code-evaluator", "rubric": ".claude/rubrics/code.md",
+ "inputs": ["ontology/calculation_rules.yaml", "src/text_to_sql/compiler.py", "tests/test_compiler_results_db.py"],
+ "findings": [
+  {"id": "F1", "item": "new", "severity": "must", "file": "src/text_to_sql/compiler.py", "line": 695, "summary": "이동평균 지표의 filters가 IR보다 늦게 시작하는 범위를 걸면, 다른 지표가 만든 앞선 기간의 행에 넓힌 범위에 든 기간만 실제 값으로, 그보다 앞은 0으로 넣은 평균이 나온다(2017-11은 (0+0+11월)/3)."},
+  {"id": "F2", "item": "R4", "severity": "should", "file": "tests/test_compiler_results_db.py", "line": 658, "summary": "wrong 조건이 AND FALSE라 모든 행이 빈 결과가 되고 1395줄도 HAVING FALSE라 0행이 되어, 규칙을 틀리게 읽었을 때의 값과 기대값이 다른지 확인하지 못한다(tests/CLAUDE.md)."}
+ ]}

@@ -2,6 +2,14 @@
 
 진행 상태와 다음 할 일만 둔다. 무엇을 어디에 두는지는 `.claude/rules/docs.md`에 있다.
 
+
+## 지금 멈춘 곳: 준비 PR(`feat/multi-turn`, `39e11db`)
+
+- PR은 아직 열지 않았다. 검토는 2라운드에서 `ready`. 평가는 3라운드에도 must가 하나 남아 사용자에게 물었다(`_workspace/findings/feat/multi-turn/r3.json`).
+- 남은 must: 이동평균 지표의 `filters`가 표보다 늦은 기간에서 시작하면 그 앞의 행에 0을 섞은 평균이 나온다(재현함. 2017-11이 2429.7). 저장된 이동평균 응답 60개에는 이런 IR이 없다. 제안: 지표가 세는 기간보다 앞선 행은 비운다. 테스트부터 쓰고 고친 뒤 그 수정만 평가한다.
+- 남은 should: `tests/test_compiler_results_db.py`의 두 사례(`..._days_without_orders_before_the_range`, `empty_city_...`)의 `wrong`이 틀린 해석의 값을 만들지 않는다.
+- 이어서: PR 열기 → 핸드오프 정리 → 작업 방식과 결과에 대한 회고 대화(사용자 요청).
+
 ## 지금 상태
 
 - `feat/test-measurement`: 코드 리뷰와 #66의 남은 should를 고쳤고(`e91cd5a`), 평가는 3라운드, PR 전 검토는 2라운드에서 마쳤다(must 0, 마지막 산출물 커밋 `44d2aeb`). 개발용은 IR을 세 번으로 맞춰 마무리했다(A 10.3, B 59.7, IR 62.3). 테스트용 최종 측정을 마쳤다(`1f8e645`, 정답을 고친 점수로 A 14.3, B 64.0, IR 67.0/80. 해석은 `docs/evaluation_notes.md`의 마지막 절). 평가셋을 합쳐 개발용 하나로 125문항이 됐다. 평가 4라운드와 검토 3라운드를 마치고 [buzziru/text-to-sql#67](https://github.com/buzziru/text-to-sql/pull/67)은 병합됐고(`5e9b91c`) 브랜치를 정리했다. 다음 작업은 `main`에서 새 브랜치로 시작한다. 지금은 `feat/ir-grades`에서 다중 턴 전에 고칠 것을 한다(사용자 승인 2026-12-26). 이름으로 나누기와 빼기, 누적·이동평균의 되짚기, 집계한 값으로 등급 나누기, 앞 PR의 should를 마치고 걸리는 문항만 쟀다(`docs/evaluation_notes.md` 끝). 묶음에 이름 붙이기(`labels`), 캐시 규약(`src/CLAUDE.md`), `docs/plan.md`의 두 문장도 넣었다(`efd8260`). 평가와 PR 전 검토는 2라운드에서 막는 지적 없이 끝났다(`465be8f`). 사용자가 IR 전체 측정은 하지 않기로 했고, 이름을 쓰는 임시 질문 넷으로 `labels`와 캐시를 확인했다. 규칙을 "값이 빈 묶음"에 넣었고, [buzziru/text-to-sql#68](https://github.com/buzziru/text-to-sql/pull/68)은 병합됐다(`d0c8645`). 브랜치와 임시 폴더를 정리했다. 다음 작업은 `main`에서 새 브랜치로 시작하고, 다음 단계는 다중 턴이다. 브랜치 `feat/multi-turn`을 만들어 PR 과정을 고쳤다(must의 뜻, 재평가 조건, 평가 뒤에 더한 일, 결함을 고치는 방법. `run-evaluation` 스킬과 `.claude/rubrics/code.md`). 다중 턴은 PR 넷(준비, 평가셋, 구현, 마무리)으로 나눈다(사용자 결정). 지금 브랜치는 준비 PR이다: 이름으로 고른 상품 없는 주문, having의 is_null, 이동평균의 앞 기간을 고치고 IR을 한 번 쟀다(112/125, `c6ee4b7`). 남은 일은 평가와 PR 전 검토, PR이다. 다음 PR은 다중 턴 평가셋이며 결정은 `docs/plan.md`에 있다. 측정은 문항 범위와 비용을 알리고 지시를 받은 뒤 시작한다. PR은 다중 턴 작업과 함께 연다. 순위, 상위 몇 개, 결과 조건에서도 상품 없는 주문을 빼고, 계산 규칙을 `ontology/calculation_rules.yaml`로 옮기고, 지시문에서 제외 컬럼 목록을 뺐다(`de51c22`, 평가 5라운드 must 0). 다음 작업 PR에서 고칠 것: `compiler.py`의 `_is_chosen`이 이름이나 `bins`를 붙인 차원, 지표의 `filters`, `group_with`로 붙은 차원(도시와 주)에서 고른 행을 알아보지 못해 그 행이 빠짐(findings `feat/ir-grades/r5.json`), 펼친 차원의 순위 테스트. 바뀐 지시문은 다음에 IR을 잴 때 함께 본다. 바뀐 D56과 T82의 기준선은 다음에 IR을 잴 때 만든다. T84(판매자의 주문 차수 정의)와 T79는 미뤘다.
