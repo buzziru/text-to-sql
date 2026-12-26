@@ -232,6 +232,10 @@ INVALID = {
         **SPREAD, "metrics": [{"id": "order_count"}, {"id": "customer_count"}]}),
     "limit이 있는 교차표": Invalid("limit이나 totals와", {
         **SPREAD, "order_by": [{"by": "purchase_date"}], "limit": {"n": 3}}),
+    "합계가 있는 교차표": Invalid("limit이나 totals와", {**SPREAD, "totals": "all"}),
+    "행에 짝이 남는 교차표": Invalid("짝으로 나누지 않아야", {**SPREAD, "dimensions": [*SPREAD["dimensions"], PAIR]}),
+    "열로 놓은 차원으로 정렬한 교차표": Invalid("행에 남은 차원으로만", {
+        **SPREAD, "order_by": [{"by": "customer_state"}]}),
     "지표로 정렬한 교차표": Invalid("행에 남은 차원으로만", {**SPREAD, "order_by": [{"by": "order_count"}]}),
     "열로 놓을 차원을 묶은 교차표": Invalid("split_by를 쓰지 않는다", {
         **SPREAD, "metrics": [

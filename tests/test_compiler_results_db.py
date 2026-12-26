@@ -75,7 +75,6 @@ n AS (SELECT product_id, COUNT(DISTINCT order_id) AS c, SUM(price) AS p FROM a
 FIRST, SECOND = (
     {"kind": "dimension", "dimension": "purchase_number", "op": "=", "value": n} for n in (1, 2)
 )
-IN_2017 = {"kind": "time_range", "dimension": "purchase_date", "start": "2017-01-01", "end": "2018-01-01"}
 IN_2018 = {"kind": "time_range", "dimension": "purchase_date", "start": "2018-01-01", "end": "2019-01-01"}
 ENTITY_CASES = [
     Case(
@@ -128,7 +127,7 @@ ENTITY_CASES = [
     Case(
         "entity_on_one_side_only_counts_as_zero_on_the_other",
         {"metrics": [{"id": "seller_count"}], "dimensions": [{
-            "metric": "order_count", "filters": [IN_2018], "minus": {"metric": "order_count", "filters": [IN_2017]},
+            "metric": "order_count", "filters": [IN_2018], "minus": {"metric": "order_count", "filters": [YEAR]},
             "per": "seller", "bins": [0, 10], "name": "growth",
         }]},
         """, n AS (SELECT seller_id, COUNT(DISTINCT order_id) FILTER (YEAR(purchased_at) = 2018) AS now,
@@ -1183,7 +1182,7 @@ EMPTY_ITEMS = (
     "SELECT COUNT(*) FROM silver.order_items JOIN silver.orders USING (order_id)"
     " JOIN silver.products USING (product_id) WHERE product_category_name IS NULL AND order_status = 'delivered'"
 )
-IN_2017 = " AND purchased_at >= '2017-01-01' AND purchased_at < '2018-01-01'"
+AND_IN_2017 = " AND purchased_at >= '2017-01-01' AND purchased_at < '2018-01-01'"
 BY_ITEM = counted("product_category", "order_item")
 OF_ITEMS = {"type": "divide", "metric": {key: value for key, value in BY_ITEM.items() if key != "name"}}
 YEARLY = {**CHANGE, "unit": "year"}
@@ -1199,7 +1198,7 @@ EMPTY_CASES = [
             "metrics": [BY_ITEM], "dimensions": [{"id": "purchase_date", "grain": "month"}],
             "filters": [during("2017-01-01", "2018-01-01")],
         },
-        "order_item", EMPTY_ITEMS + IN_2017,
+        "order_item", EMPTY_ITEMS + AND_IN_2017,
     ),
     EmptyCase(
         "달마다 나눈 상품은 팔린 것만",
@@ -1603,6 +1602,20 @@ ORDERS_BY_MONTH: dict[str, Any] = {
 }
 
 
+REVIEWS_BY_STATE: dict[str, Any] = {
+    "metrics": [{"id": "order_count"}], "dimensions": [STATE, {"id": "review_score"}],
+    "filters": [HALF, {
+        "kind": "dimension", "dimension": "review_score", "op": "not_in", "value": [1.5, 2.5, 10 / 3, 3.5, 4.5]}],
+    "order_by": [{"by": "customer_state"}],
+}
+
+
+def by_review(*scores: str | None) -> str:
+    """리뷰 점수를 열로 놓은 표. `None`은 리뷰가 없는 주문의 열이다."""
+    counts = [f"COUNT(*) FILTER (review_score {f'= {score}' if score else 'IS NULL'})" for score in scores]
+    return f"SELECT customer_state, {', '.join(counts)} FROM d WHERE {IN_HALF} GROUP BY 1 ORDER BY 1"
+
+
 @pytest.mark.parametrize("case", [
     SpreadCase({**ORDERS_BY_MONTH, "spread": {"dimension": "customer_state", "n": 2}}, TOP_STATES,
                ["purchase_date", "SP", "RJ"]),
@@ -1618,9 +1631,9 @@ ORDERS_BY_MONTH: dict[str, Any] = {
         FROM d WHERE purchased_at >= '2018-01-01' AND purchased_at < '2018-03-01' GROUP BY 1 ORDER BY 1""",
         ["customer_state", "2018-01-01", "2018-02-01"]),
     SpreadCase(
-        {**ORDERS_BY_MONTH, "having": [{"metric": "order_count", "op": ">=", "value": 700}],
+        {**ORDERS_BY_MONTH, "having": [{"metric": "order_count", "op": ">=", "value": 850}],
          "spread": {"dimension": "customer_state", "n": 2}},
-        f"""SELECT mon, CASE WHEN sp >= 700 THEN sp END, CASE WHEN rj >= 700 THEN rj END
+        f"""SELECT mon, CASE WHEN sp >= 850 THEN sp END, CASE WHEN rj >= 850 THEN rj END
         FROM ({TOP_STATES.replace("SP')", "SP') AS sp").replace("RJ')", "RJ') AS rj")}) ORDER BY 1""",
         ["purchase_date", "SP", "RJ"]),
     SpreadCase(
@@ -1635,9 +1648,23 @@ ORDERS_BY_MONTH: dict[str, Any] = {
             VALUES (DATE '2016-10-01'), (DATE '2016-11-01'), (DATE '2016-12-01'), (DATE '2017-01-01')
         ) AS m(mon) LEFT JOIN d ON d.mon = m.mon AND d.customer_state = 'SP' GROUP BY 1 ORDER BY 1""",
         ["purchase_date", "SP"]),
+    SpreadCase(
+        {**ORDERS_BY_MONTH, "filters": [during("2016-10-01", "2017-02-01")], "metrics": [
+            {"id": "order_count", "calc": [{**SHARE, "within": ["purchase_date"]}]}],
+         "spread": {"dimension": "customer_state", "n": 1}},
+        """SELECT m.mon, COUNT(*) FILTER (d.customer_state = 'SP') / NULLIF(COUNT(d.mon), 0) FROM (
+            VALUES (DATE '2016-10-01'), (DATE '2016-11-01'), (DATE '2016-12-01'), (DATE '2017-01-01')
+        ) AS m(mon) LEFT JOIN d ON d.mon = m.mon GROUP BY 1 ORDER BY 1""",
+        ["purchase_date", "SP"]),
+    SpreadCase(REVIEWS_BY_STATE | {"spread": {"dimension": "review_score", "n": 9}},
+               by_review("5", "4", "1", "3", "2"), ["customer_state", "5.0", "4.0", "1.0", "3.0", "2.0"]),
+    SpreadCase(REVIEWS_BY_STATE | {"spread": {"dimension": "review_score"}},
+               by_review("1", "2", "3", "4", "5", None),
+               ["customer_state", "1.0", "2.0", "3.0", "4.0", "5.0", "리뷰 없음"]),
 ], ids=[
     "top_values", "share_before_choosing_columns", "every_value", "cells_cut_by_a_condition_are_blank",
     "columns_are_chosen_after_a_condition_on_them", "periods_without_rows",
+    "share_is_zero_when_only_other_columns_have_rows", "blank_is_never_chosen", "blank_has_its_name",
 ])
 def test_spread_puts_values_in_columns(con: duckdb.DuckDBPyConnection, case: SpreadCase) -> None:
     result = compiled(case.ir)
@@ -1687,12 +1714,11 @@ class SameDayCase(NamedTuple):
     noted: bool
 
 
-FIRST_PURCHASE = {"kind": "dimension", "dimension": "purchase_number", "op": "=", "value": 1}
 SAME_DAY_CASES = [
     SameDayCase({"metrics": [{"id": "repeat_customer_rate"}]}, True),
     SameDayCase({"metrics": [{"id": "median_days_to_second_purchase"}]}, True),
     SameDayCase({"metrics": [{"id": "customer_count"}], "dimensions": [{"id": "purchase_date_count"}]}, True),
-    SameDayCase({"metrics": [{"id": "product_amount"}], "filters": [FIRST_PURCHASE]}, True),
+    SameDayCase({"metrics": [{"id": "product_amount"}], "filters": [FIRST]}, True),
     SameDayCase(
         {"metrics": [{"id": "customer_count"}], "dimensions": [{"id": "first_purchase_date", "grain": "month"}]}, False
     ),

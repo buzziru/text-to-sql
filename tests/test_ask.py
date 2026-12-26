@@ -4,13 +4,11 @@ from typing import Any, NamedTuple
 
 import pytest
 from pydantic import TypeAdapter
+from rule_sql import LOADED as ONTOLOGY
 
 from text_to_sql.ask import ask
 from text_to_sql.llm import InvalidResponse, Message, StoppedEarly, parse
-from text_to_sql.ontology import load_ontology
 from text_to_sql.response import Answer
-
-ONTOLOGY = load_ontology()
 
 GOOD = '{"kind": "answer", "ir": {"metrics": [{"id": "order_count"}]}}'
 UNKNOWN_ID = '{"kind": "answer", "ir": {"metrics": [{"id": "orders"}]}}'
@@ -111,6 +109,14 @@ REVISIONS = {
         {"metrics": [CUSTOMERS], "filters": [{**REPEAT, "filters": [YEAR]}, SP, YEAR]}, True),
     "값을 물어 감춘 열을 보임": Revised(
         {**BY_TYPE, "metrics": [SHARE, {**AMOUNT, "hidden": True}]}, {**BY_TYPE, "metrics": [SHARE, AMOUNT]}, True),
+    "기간을 물었는데 정렬을 뒤집음": Revised(
+        {"metrics": [CUSTOMERS], "filters": [YEAR, REPEAT], "dimensions": [{"id": "customer_state"}],
+         "order_by": [{"by": "customer_count", "direction": "desc"}]},
+        {"metrics": [CUSTOMERS], "filters": [YEAR, {**REPEAT, "filters": [YEAR]}],
+         "dimensions": [{"id": "customer_state"}], "order_by": [{"by": "customer_count"}]}, False),
+    "값을 물었는데 비중을 감춤": Revised(
+        {**BY_TYPE, "metrics": [SHARE]}, {**BY_TYPE, "metrics": [AMOUNT, {**SHARE, "hidden": True}],
+                                          "order_by": [{"by": "share"}]}, False),
     "값을 물었는데 비중을 지움": Revised({**BY_TYPE, "metrics": [SHARE]}, {**BY_TYPE, "metrics": [AMOUNT]}, False),
 }
 

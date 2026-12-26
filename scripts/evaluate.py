@@ -28,7 +28,7 @@ from text_to_sql.catalog import dimension_values, schema_prompt, sql_prompt, sys
 from text_to_sql.config import DB_PATH
 from text_to_sql.evaluate import Grade, Question, Run, confidence, grade, load_questions
 from text_to_sql.ir_forms import ir_forms
-from text_to_sql.llm import PRICES, AnthropicLLM, Effort, OpenAICompatibleLLM, StoppedEarly, connect
+from text_to_sql.llm import PRICES, AnthropicLLM, Effort, OpenAICompatibleLLM, connect
 from text_to_sql.ontology import Ontology, load_ontology
 from text_to_sql.response import Answer, Clarification, Rejection, Response
 
@@ -93,9 +93,9 @@ def main(
             else:
                 check = sql_check(cursor, ontology if method == "sql" else None)
                 reply = ask_checked(sentence, prompts[method], llm, SQL_RESPONSE, check)
-        except StoppedEarly as error:
+        except Exception as error:
             reply = Reply([])
-            stopped = str(error)
+            stopped = f"{type(error).__name__}: {error}"
         else:
             stopped = None
         seconds = time.monotonic() - started
@@ -153,6 +153,9 @@ def main(
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
     print(path)
+    missed = [f"{row['method']} {row['round']}회 {row['id']}" for row in records if not row["attempts"]]
+    if missed:
+        print(f"응답을 받지 못해 틀린 것으로 적은 것: {', '.join(missed)}")
     print(summary(records + kept))
     for baseline in baselines if len(baselines) > 1 else []:
         ids_in_it = {row["id"] for row in read_rows([baseline])}
@@ -211,8 +214,8 @@ def grade_or_error(
     """
     try:
         return grade(question, response, run, ontology), None
-    except duckdb.Error as error:
-        return Grade(False), str(error)
+    except Exception as error:
+        return Grade(False), f"{type(error).__name__}: {error}"
 
 
 def read_rows(paths: list[Path]) -> list[Record]:

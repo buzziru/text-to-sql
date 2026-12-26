@@ -75,6 +75,22 @@ def test_answer_columns_are_matched_by_value(reply: Reply) -> None:
 def test_answer_order_counts_only_when_asked() -> None:
     assert same_answer(BY_STATE, BY_STATE[::-1], 1)
     assert not same_answer(BY_STATE, BY_STATE[::-1], 1, [1])
+    tied: list[Row] = [("SP", 3), ("RJ", 2), ("MG", 2)]
+    assert same_answer(tied, [("SP", 3), ("MG", 2), ("RJ", 2)], 1, [1])
+
+
+def test_answers_without_rows_are_the_same() -> None:
+    assert same_answer([], [], 1)
+    assert not same_answer([], [("SP", 1)], 1)
+
+
+def test_columns_with_the_same_values_are_matched_quickly() -> None:
+    size = 30
+    table: list[Row] = [(f"r{i}", *(int(i == j) for j in range(size))) for i in range(size)]
+    turned: list[Row] = [(row[0], *row[:0:-1]) for row in table]
+    assert same_answer(table, turned, 1)
+    zeros: list[Row] = [(f"r{i}", *[0] * size) for i in range(3)]
+    assert not same_answer(zeros, [(*row[:-1], 1) for row in zeros], 1)
 
 
 def test_dimension_with_one_value_can_be_left_out() -> None:

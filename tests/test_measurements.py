@@ -5,6 +5,7 @@ from typing import Any, NamedTuple
 
 import duckdb
 import pytest
+from eval_set import EVAL
 from evaluate import (
     add_cost,
     grade_or_error,
@@ -17,11 +18,11 @@ from evaluate import (
     trial_path,
     unused,
 )
+from rule_sql import LOADED as ONTOLOGY
 
 from text_to_sql.ask import Attempt, Reply
 from text_to_sql.baseline import SqlAnswer
 from text_to_sql.evaluate import load_questions
-from text_to_sql.ontology import load_ontology
 
 Row = dict[str, object]
 
@@ -97,21 +98,22 @@ def test_kept_rows_need_every_sentence_asked_now(tmp_path: Path) -> None:
 
 
 def test_only_new_or_reworded_questions_are_asked() -> None:
-    questions = load_questions(Path("eval/dev.jsonl"))[:3]
+    questions = load_questions(EVAL / "dev.jsonl")[:3]
     now, changed = questions[1], questions[2]
     rows = [row("schema", now.id, 1, False, now.sentences[0]), row("schema", changed.id, 1, False, "바꾸기 전 문장")]
     assert not_asked(questions, rows) == [questions[0], changed]
 
 
-def test_an_answer_that_cannot_run_is_wrong_and_its_error_is_kept() -> None:
-    question = next(item for item in load_questions(Path("eval/dev.jsonl")) if item.kind == "normal")
+@pytest.mark.parametrize("error", [duckdb.InterruptException, KeyError])
+def test_an_answer_that_cannot_run_is_wrong_and_its_error_is_kept(error: type[Exception]) -> None:
+    question = next(item for item in load_questions(EVAL / "dev.jsonl") if item.kind == "normal")
 
     def run(sql: str) -> list[tuple[object, ...]]:
-        raise duckdb.InterruptException(sql)
+        raise error("시간이 넘음")
 
-    graded, failed = grade_or_error(question, SqlAnswer(kind="answer", sql="SELECT 1"), run, load_ontology())
+    graded, failed = grade_or_error(question, SqlAnswer(kind="answer", sql="SELECT 1"), run, ONTOLOGY)
     assert not graded.result
-    assert failed == "SELECT 1"
+    assert failed is not None and failed.startswith(error.__name__) and "시간이 넘음" in failed
 
 
 def test_an_earlier_record_is_not_overwritten(tmp_path: Path) -> None:

@@ -556,6 +556,10 @@ DELIVERED_RULE = "valid_order"
 ORDER_STATUS = "order_status"
 DELIVERED = "delivered"
 ORDER_ITEM = "order_item"
+ORDER_CUSTOMER = "order_customer"
+CUSTOMER = "customer"
+PURCHASE_NUMBER = "purchase_number"
+FIRST_PURCHASE_DATE = "first_purchase_date"
 PRODUCT = "product"
 AS_OF_DATE = "as_of_date"
 
@@ -811,8 +815,8 @@ def _missing_in_terms(ontology: Ontology) -> Iterator[str]:
 def _missing_in_code(ontology: Ontology) -> Iterator[str]:
     """코드가 이름으로 가리키는 항목이 있고, 배송 완료 규칙의 조건이 그 상태를 고르는지 본다."""
     yield from _missing("코드", [DELIVERED_RULE], ontology.rules)
-    yield from _missing("코드", [ORDER_STATUS], ontology.dimensions)
-    yield from _missing("코드", [ORDER_ITEM], ontology.concepts)
+    yield from _missing("코드", [ORDER_STATUS, PURCHASE_NUMBER, FIRST_PURCHASE_DATE], ontology.dimensions)
+    yield from _missing("코드", [ORDER_ITEM, ORDER_CUSTOMER, CUSTOMER], ontology.concepts)
     yield from _missing("코드", [AS_OF_DATE], ontology.reference_dates)
     rule = ontology.rules.get(DELIVERED_RULE)
     if rule is not None and f"'{DELIVERED}'" not in rule.condition:
