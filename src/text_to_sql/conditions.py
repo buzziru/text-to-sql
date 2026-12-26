@@ -55,6 +55,7 @@ def conditions_of(ir: IR, ontology: Ontology) -> list[str]:
         *_common_conditions(ir, ontology),
         *_column_conditions(ir, ontology),
         *(_entity_group(ref, ontology) for ref in ir.dimensions if isinstance(ref, EntityDimension)),
+        *(_named_ranges(ref, ontology) for ref in ir.dimensions if isinstance(ref, DimensionRef) and ref.labels),
         *_row_conditions(ir, ontology),
     ]
 
@@ -103,7 +104,16 @@ def _entity_group(ref: EntityDimension, ontology: Ontology) -> str:
         group = f"{entity} 중 {metric} 상위 {ref.top_percent:g}%"
     elif ref.ntile is not None:
         group += f"에 따라 나눈 1~{ref.ntile}등급(1등급이 가장 {'작음' if ref.smallest_first else '큼'})"
+    if ref.labels:
+        group += f", 이름은 {'작은' if ref.bins or ref.smallest_first else '큰'} 쪽부터 {', '.join(ref.labels)}"
+    if ref.labels and ref.bins:
+        group += f"(경계 {', '.join(f'{edge:g}' for edge in ref.bins)})"
     return f"{ref.name}: {group}{_in_brackets(inside)}"
+
+
+def _named_ranges(ref: DimensionRef, ontology: Ontology) -> str:
+    edges = ", ".join(f"{edge:g}" for edge in ref.bins or [])
+    return f"{ref.ref}: {_dimension(ref, ontology)}의 구간, 이름은 작은 쪽부터 {', '.join(ref.labels)}(경계 {edges})"
 
 
 def _row_conditions(ir: IR, ontology: Ontology) -> Iterator[str]:

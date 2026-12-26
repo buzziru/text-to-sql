@@ -93,6 +93,15 @@ def _check_value(op: Op, value: Scalar | Sequence[Scalar] | None) -> None:
         raise ValueError(f"{op}의 value는 값 하나다")
 
 
+def _check_labels(labels: list[str], groups: int | None) -> None:
+    if not labels:
+        return
+    if groups is None:
+        raise ValueError("labels는 bins, cumulative_share, top_percent, ntile로 나눈 묶음에만 쓴다")
+    if len(labels) != groups or len(set(labels)) != groups:
+        raise ValueError(f"labels에는 묶음 {groups}개의 이름을 서로 다르게 모두 적는다")
+
+
 def _check_bins(bins: list[float]) -> None:
     if not bins or any(a >= b for a, b in pairwise(bins)):
         raise ValueError("bins는 비어 있지 않은 오름차순 경계 목록이다")
@@ -133,13 +142,15 @@ class DimensionRef(_Model):
     `id`는 온톨로지 차원이고, `elapsed`는 두 시간 차원 사이의 기간이다. 둘 중 하나만 쓴다.
     `grain`은 시간 차원에만, `bins`는 수치 차원과 `elapsed`에만 쓴다. `bins`는 구간의 경계를
     오름차순으로 적고, 각 구간은 아래 경계를 포함하고 위 경계를 포함하지 않는다. 첫 경계보다
-    작은 값과 마지막 경계 이상의 값도 각각 한 구간이 된다.
+    작은 값과 마지막 경계 이상의 값도 각각 한 구간이 된다. 질문이 구간을 부를 이름을 정했으면 `labels`에 작은
+    구간부터 모두 적는다. 경계가 둘이면 이름은 셋이다.
     """
 
     id: str | None = None
     elapsed: Elapsed | None = None
     grain: Grain | None = None
     bins: list[float] | None = None
+    labels: list[str] = []
     name: str | None = None
 
     @model_validator(mode="before")
@@ -164,6 +175,7 @@ class DimensionRef(_Model):
             if self.grain is not None:
                 raise ValueError("grain과 bins를 함께 쓰지 않는다")
             _check_bins(self.bins)
+        _check_labels(self.labels, None if self.bins is None else len(self.bins) + 1)
         return self
 
     @property
@@ -545,6 +557,8 @@ class EntityDimension(Counted):
     `cumulative_share`는 값이 큰 개체부터 더한 비중(%)으로 등급을 나누고 A, B, C로 적는다. ABC 분석은 [80, 95]이고, 자기
     값까지 더한 비중이 80% 이하면 A, 95% 이하면 B, 나머지는 C다. 조건의 값에도 "A"처럼 적는다. 다른 셋과 함께 쓰지
     않고, 비율이나 `minus`, `divide`를 붙인 값에는 쓰지 않는다.
+    질문이 묶음을 부를 이름을 정했으면 `labels`에 1등급이나 값이 큰 쪽부터 모두 적는다. `bins`는 작은 구간부터 적는다.
+    `top_percent` 하나로 나누면 상위와 나머지의 이름 둘이다. `bins`가 아니면 조건의 값에도 이 이름을 적는다.
     개체를 고르기만 할 때는 IR의 `filters`에 `MetricFilter`를 쓴다. 지표로 고른 개체끼리 등급을 매기려면 `per`가
     같은 `MetricFilter`를 이 `filters`에 적는다. 고르지 않은 개체는 결과에서도 빠지므로 IR의 `filters`에
     되풀이하지 않는다. IR의 `filters`에만 적으면 등급은 모든 개체에서 매긴다.
@@ -568,6 +582,7 @@ class EntityDimension(Counted):
     top_percent: float | list[float] | None = None
     ntile: int | None = Field(default=None, ge=2)
     smallest_first: bool = False
+    labels: list[str] = []
     name: str
 
     @model_validator(mode="after")
@@ -591,6 +606,9 @@ class EntityDimension(Counted):
             raise ValueError("smallest_first는 ntile과 함께만 쓴다")
         if self.ntile is not None and (self.bins is not None or self.top_percent is not None):
             raise ValueError("ntile은 bins, top_percent와 함께 쓰지 않는다")
+        edges_of = self.bins or self.cumulative_share or self.top_percent
+        groups = len(edges_of) + 1 if isinstance(edges_of, list) else 2 if edges_of is not None else self.ntile
+        _check_labels(self.labels, groups)
         _check_operand(self.minus, self.divide)
         _check_one_step([item for item in self.filters if item not in self.chosen_by], self.minus, self.divide)
         _check_conflict(self.filters)
@@ -606,7 +624,9 @@ class EntityDimension(Counted):
 
     @property
     def grades(self) -> list[str]:
-        """`cumulative_share`나 `top_percent`의 목록으로 나눈 등급의 이름. 값이 큰 쪽부터 놓는다."""
+        """값의 순서로 나눈 등급의 이름. 1등급이나 값이 큰 쪽부터 놓는다. 번호나 참·거짓으로 나누면 비어 있다."""
+        if self.labels and self.bins is None:
+            return self.labels
         if isinstance(self.top_percent, list):
             edges = [f"{edge:g}" for edge in self.top_percent]
             between = [f"상위 {low}~{high}%" for low, high in zip(edges[:-1], edges[1:], strict=True)]

@@ -367,6 +367,8 @@ def _entity_values(ref: EntityDimension, scope: _Scope, ontology: Ontology) -> t
         order = exp.Order(expressions=[by_value, *(exp.column(name) for name in ids)])
         if ref.ntile is not None:
             rank: exp.Expr = exp.Window(this=exp.Ntile(this=exp.Literal.number(ref.ntile)), order=order)
+            if ref.labels:
+                rank = exp.Case(ifs=named_numbers(rank, ref.labels))
         elif ref.cumulative_share is not None:
             frame = exp.WindowSpec(kind="ROWS", start=exp.var("UNBOUNDED"), start_side="PRECEDING", end="CURRENT ROW")
             added = exp.Window(this=exp.Sum(this=value), order=order, spec=frame)
@@ -575,7 +577,7 @@ def ordered_names(ref: Dimension) -> Sequence[str]:
     if isinstance(ref, PairDimension):
         return ()
     if ref.bins:
-        return bin_labels(ref.bins)
+        return ref.labels or bin_labels(ref.bins)
     if isinstance(ref, EntityDimension) and ref.grades:
         return ref.grades
     return ref.grain.number_names if isinstance(ref, DimensionRef) and ref.grain is not None else ()
@@ -609,7 +611,7 @@ def _shown(ref: Dimension, scope: _Scope, ontology: Ontology, renamed: list[str]
     value = _value(ref, scope, ontology)
     ifs: list[exp.If] = []
     if not isinstance(ref, PairDimension) and ref.bins:
-        labels = [exp.Literal.string(label) for label in bin_labels(ref.bins)]
+        labels = [exp.Literal.string(label) for label in ordered_names(ref)]
         below = zip(ref.bins, labels[:-1], strict=True)
         ifs = [exp.If(this=value < exp.convert(edge), true=label) for edge, label in below]
         ifs.append(exp.If(this=value >= exp.convert(ref.bins[-1]), true=labels[-1]))

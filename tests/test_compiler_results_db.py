@@ -1955,3 +1955,40 @@ def test_total_of_a_single_row_is_dropped(case: Totaled) -> None:
         "totals": case.totals,
     })
     assert result.has_total == case.is_kept
+
+
+class Labeled(NamedTuple):
+    dimension: dict[str, Any]
+    plain: list[Any]
+    labels: list[str]
+
+
+BY_SALES = {"metric": "product_amount", "per": "seller", "name": "group"}
+LABELED = {
+    "같은 수의 등급": Labeled({**BY_SALES, "ntile": 3}, [1, 2, 3], ["큼", "중간", "작음"]),
+    "작은 쪽이 1등급": Labeled({**BY_SALES, "ntile": 2, "smallest_first": True}, [1, 2], ["작음", "큼"]),
+    "상위 비율 하나": Labeled({**BY_SALES, "top_percent": 10}, [True, False], ["우수", "일반"]),
+    "비율 구간": Labeled({**BY_SALES, "top_percent": [5, 20]}, ["상위 5%", "상위 5~20%", "나머지"], ["다", "나", "가"]),
+    "누적 비중": Labeled({**BY_SALES, "cumulative_share": [50, 80]}, ["A", "B", "C"], ["다", "나", "가"]),
+    "개체의 구간": Labeled({**BY_SALES, "bins": [100, 1000]}, ["100 미만", "100 이상 1000 미만", "1000 이상"],
+                          ["다", "나", "가"]),
+}
+
+
+@pytest.mark.parametrize("case", LABELED.values(), ids=LABELED)
+def test_labels_rename_the_groups_and_keep_their_order(con: duckdb.DuckDBPyConnection, case: Labeled) -> None:
+    def rows(dimension: dict[str, Any], **parts: object) -> list[tuple[Any, ...]]:
+        ir = IR.model_validate({"metrics": [{"id": "seller_count"}, {"id": "product_amount"}],
+                                "dimensions": [dimension], "order_by": [{"by": "group"}], **parts})
+        assert validate(ir, ONTOLOGY) == Problems(missing=[], rejected=[])
+        return con.execute(compile_ir(ir, ONTOLOGY).sql()).fetchall()
+
+    names = dict(zip(case.plain, case.labels, strict=True))
+    labeled = {**case.dimension, "labels": case.labels}
+    by_name = {row[0]: row[1:] for row in rows(labeled)}
+    assert by_name == {names.get(row[0], row[0]): row[1:] for row in rows(case.dimension)}
+    assert [name for name in by_name if name in case.labels] == case.labels
+    if "bins" not in case.dimension:
+        first = case.labels[0]
+        chosen = rows(labeled, having=[{"dimension": "group", "op": "=", "value": first}])
+        assert chosen == [(first, *by_name[first])]

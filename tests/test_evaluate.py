@@ -104,6 +104,10 @@ ANSWERED = {
     "구간의 이름이 다름": Answered(
         TOP_SELLERS, SELLERS + "SELECT IF(top, '상위 5%', '나머지'), SUM(p) FROM r GROUP BY 1",
         SELLERS + "SELECT top, SUM(p) FROM r GROUP BY 1", True),
+    "질문이 정한 구간의 이름이 다름": Answered(
+        {**TOP_SELLERS, "dimensions": [{**TOP_SELLERS["dimensions"][0], "labels": ["우수", "일반"]}]},
+        SELLERS + "SELECT IF(top, '우수', '일반'), SUM(p) FROM r GROUP BY 1",
+        SELLERS + "SELECT IF(top, '상위 5%', '나머지'), SUM(p) FROM r GROUP BY 1", False),
     "구간의 값이 다름": Answered(
         TOP_SELLERS, SELLERS + "SELECT IF(top, '상위 5%', '나머지'), SUM(p) FROM r GROUP BY 1",
         SELLERS + "SELECT top, SUM(p) + 1 FROM r GROUP BY 1", False),

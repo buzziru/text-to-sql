@@ -809,6 +809,16 @@ INVALID = {
     "차원값의 합계": Invalid(
         ".aggregate\n  Input should be 'avg', 'median', 'min', 'max', 'count_distinct' or 'percentile'",
         {"metrics": [AVERAGE_DAYS | {"aggregate": "sum"}]}),
+    "묶음보다 적은 이름": Invalid(
+        "labels에는 묶음 3개의 이름", {"metrics": [{"id": "order_count"}], "dimensions": [
+            {"metric": "product_amount", "per": "product", "name": "g", "top_percent": [5, 20],
+             "labels": ["a", "b"]}]}),
+    "이름이 같은 두 묶음": Invalid(
+        "labels에는 묶음 2개의 이름", {"metrics": [{"id": "order_count"}], "dimensions": [
+            {"id": "freight_value", "bins": [10], "labels": ["a", "a"]}]}),
+    "나누지 않은 차원의 이름": Invalid(
+        "labels는 bins", {"metrics": [{"id": "order_count"}], "dimensions": [
+            {"id": "customer_state", "labels": ["a", "b"]}]}),
     "누적 비중 등급과 구간을 함께 씀": Invalid(
         "cumulative_share는 bins", {"metrics": [{"id": "order_count"}], "dimensions": [
             {"metric": "product_amount", "per": "product", "name": "g", "bins": [10], "cumulative_share": [80]}]}),

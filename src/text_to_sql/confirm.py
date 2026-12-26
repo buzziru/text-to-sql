@@ -196,8 +196,9 @@ def _top_not_chosen(ir: IR) -> Iterator[str]:
     """상위와 나머지를 나누고 어느 쪽을 볼지 적지 않은 차원."""
     chosen = {having.dimension for having in ir.having if isinstance(having, DimensionHaving)}
     for dimension in ir.dimensions:
-        is_top = isinstance(dimension, EntityDimension) and isinstance(dimension.top_percent, float)
-        if is_top and dimension.ref not in chosen:
+        if not isinstance(dimension, EntityDimension) or dimension.labels:
+            continue
+        if isinstance(dimension.top_percent, float) and dimension.ref not in chosen:
             yield (
                 f"{dimension.ref}: 상위와 나머지가 모두 행으로 나온다. 질문이 상위만 물었으면 having에 "
                 f"{dimension.ref} = true를 적고, 둘을 견주는 질문이면 그대로 답한다"

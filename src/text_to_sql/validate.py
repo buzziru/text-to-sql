@@ -320,7 +320,7 @@ def _condition_problems(
         return
     values = value if isinstance(value, list) else [value]
     if isinstance(ref, EntityDimension) or ref.id is None:
-        is_flag = isinstance(ref, EntityDimension) and isinstance(ref.top_percent, float)
+        is_flag = isinstance(ref, EntityDimension) and isinstance(ref.top_percent, float) and not ref.labels
         name = ref.name if isinstance(ref, EntityDimension) else "elapsed"
         grades = ref.grades if isinstance(ref, EntityDimension) else []
         if (is_flag or grades) and not op.is_matching:
