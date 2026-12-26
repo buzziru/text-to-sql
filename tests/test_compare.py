@@ -94,6 +94,16 @@ def test_unnamed_column_is_not_compared() -> None:
     assert not same_answer(expected, [("1개", 1), ("2개 이상", 2)], 1, unnamed=[0])
 
 
+def test_step_to_the_next_number_equals_its_start() -> None:
+    expected: list[Row] = [(1, 0.02), (2, 0.07)]
+    assert same_answer(expected, [("1→2", 0.02), ("2→3", 0.07)], 1)
+    assert same_answer(expected, [("1차 → 2차", 0.02), ("2차 → 3차", 0.07)], 1)
+    assert not same_answer(expected, [("1→2", 0.07), ("2→3", 0.02)], 1)
+    assert not same_answer(expected, [("1→3", 0.02), ("2→4", 0.07)], 1)
+    assert not same_answer(expected, [("1~2", 0.02), ("2~3", 0.07)], 1)
+    assert not same_answer([("a", 1), ("b", 2)], [("a", "1→2"), ("b", "2→3")], 1)
+
+
 def test_name_of_a_blank_equals_null() -> None:
     assert same_answer([("카테고리 없음", 3), ("a", 1)], [(None, 3), ("a", 1)], 1, blanks={"카테고리 없음"})
     assert not same_answer([("카테고리 없음", 3), ("a", 1)], [(None, 3), ("a", 1)], 1)
