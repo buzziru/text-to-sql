@@ -21,6 +21,8 @@ class Asked(NamedTuple):
     points: int
 
 
+SHARE = {"id": "customer_count", "name": "share", "calc": [{"type": "share"}]}
+
 CASES = {
     "바깥 기간이 걸리지 않는 상위 비율": Asked(
         {"metrics": [{"id": "product_amount"}], "dimensions": [TOP], "filters": [YEAR]}, 1),
@@ -40,6 +42,15 @@ CASES = {
     "분모만 나누지 않은 비율": Asked(
         {"metrics": [{**PER_SELLER, "calc": [{**PER_SELLER["calc"][0], "split_by": {"product_category": None}}]}],
          "dimensions": [{"id": "product_category"}]}, 0),
+    "이름으로 적은 분모의 판매자 수를 고객의 주로 나눔": Asked(
+        {"metrics": [{"id": "order_count", "calc": [{"type": "divide", "metric": "sellers"}]},
+                     {"id": "seller_count", "name": "sellers", "hidden": True}],
+         "dimensions": STATE}, 1),
+    "비중만 있고 값이 없음": Asked({"metrics": [SHARE], "dimensions": STATE}, 1),
+    "비중 옆에 값이 있음": Asked({"metrics": [SHARE, *CUSTOMERS], "dimensions": STATE}, 0),
+    "비중 옆의 값을 숨김": Asked(
+        {"metrics": [SHARE, {"id": "customer_count", "hidden": True}], "dimensions": STATE,
+         "order_by": [{"by": "customer_count"}]}, 1),
     "고객 수를 고객의 주로 나눔": Asked({"metrics": CUSTOMERS, "dimensions": STATE}, 0),
 }
 

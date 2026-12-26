@@ -11,6 +11,7 @@ from text_to_sql.ir import (
     Minus,
     Per,
     PerEntity,
+    Share,
     TimeRangeFilter,
 )
 from text_to_sql.ontology import Ontology
@@ -22,7 +23,7 @@ def points_to_confirm(response: Response, ontology: Ontology) -> list[str]:
     if not isinstance(response, Answer):
         return []
     ir = response.ir
-    return [*_ranges_left_out(ir), *_places_left_out(ir, ontology), *_wholes_left_out(ir)]
+    return [*_ranges_left_out(ir), *_places_left_out(ir, ontology), *_wholes_left_out(ir), *_values_left_out(ir)]
 
 
 def _ranges_left_out(ir: IR) -> Iterator[str]:
@@ -57,6 +58,18 @@ def _wholes_left_out(ir: IR) -> Iterator[str]:
                     "행마다의 값으로 나눈다. 전체의 비율이면 divide의 split_by에도 null을 적고, "
                     "지금 계산이 맞으면 그대로 답한다"
                 )
+
+
+def _values_left_out(ir: IR) -> Iterator[str]:
+    """비중 열만 있고 비중을 구한 값의 열은 없는 지표."""
+    shown = [metric for metric in ir.shown_metrics if isinstance(metric, MetricRef)]
+    plain = {metric.id for metric in shown if not metric.calc}
+    for id_ in dict.fromkeys(metric.id for metric in shown if metric.calc and isinstance(metric.calc[0], Share)):
+        if id_ not in plain:
+            yield (
+                f"{id_}: 비중만 결과에 나오고 {id_} 값은 나오지 않는다. 질문이 값도 물었으면 calc 없는 {id_}를 "
+                "metrics에 더하고, 누적 비중과 비중을 함께 물었으면 열을 따로 적는다. 비중만 물었으면 그대로 답한다"
+            )
 
 
 def _places_left_out(ir: IR, ontology: Ontology) -> Iterator[str]:

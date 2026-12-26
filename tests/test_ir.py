@@ -9,6 +9,7 @@ from rule_sql import LOADED
 
 from text_to_sql.ir import (
     IR,
+    MetricRef,
     Scalar,
 )
 from text_to_sql.ir_forms import BASIC, ir_forms
@@ -989,3 +990,42 @@ def test_ir_forms_match_section_2() -> None:
     for example in EXAMPLES:
         forms = ir_forms(IR.model_validate(example["ir"])) - {BASIC}
         assert forms == listed.get(example["id"], set()), example["id"]
+
+
+EVERY_ORDER = {"id": "order_count", "name": "every_order", "orders": "all", "filters": [YEARS]}
+BUYERS = {"id": "customer_count", "name": "buyers", "orders": "all", "filters": [YEARS]}
+RATIO = {"id": "customer_count", "name": "ratio", "calc": [{"type": "share"}]}
+
+
+class Divisor(NamedTuple):
+    metrics: list[Item]
+    resolved: list[Item]
+
+
+DIVISORS = {
+    "보이는 지표의 이름": Divisor(
+        [{**BUYERS, "calc": [divide("every_order")]}, EVERY_ORDER],
+        [{**BUYERS, "calc": [divide("order_count", orders="all", filters=[YEARS])]}, EVERY_ORDER]),
+    "나누는 데만 쓴 숨긴 지표는 뺌": Divisor(
+        [{**BUYERS, "calc": [divide("every_order")]}, {**EVERY_ORDER, "hidden": True}],
+        [{**BUYERS, "calc": [divide("order_count", orders="all", filters=[YEARS])]}]),
+    "같은 조건을 다시 적음": Divisor(
+        [{**BUYERS, "calc": [divide("every_order", orders="all")]}, EVERY_ORDER],
+        [{**BUYERS, "calc": [divide("order_count", orders="all", filters=[YEARS])]}, EVERY_ORDER]),
+    "다른 조건을 적으면 풀지 않음": Divisor(
+        [{**BUYERS, "calc": [divide("every_order", orders="all", split_by={"customer_state": None})]}, EVERY_ORDER],
+        [{**BUYERS, "calc": [divide("every_order", orders="all", split_by={"customer_state": None})]}, EVERY_ORDER]),
+    "계산이 붙은 지표는 풀지 않음": Divisor(
+        [{**BUYERS, "calc": [divide("ratio", orders="all")]}, RATIO],
+        [{**BUYERS, "calc": [divide("ratio", orders="all")]}, RATIO]),
+    "지표 id와 같은 이름은 id로 읽음": Divisor(
+        [{**BUYERS, "calc": [divide("order_count", orders="all")]}, {**EVERY_ORDER, "name": "order_count"}],
+        [{**BUYERS, "calc": [divide("order_count", orders="all")]}, {**EVERY_ORDER, "name": "order_count"}]),
+}
+
+
+@pytest.mark.parametrize("case", DIVISORS.values(), ids=DIVISORS.keys())
+def test_divisor_named_in_the_ir_becomes_that_metric(case: Divisor) -> None:
+    ir = IR.model_validate({"metrics": case.metrics, "dimensions": [STATE]})
+    resolved = [MetricRef.model_validate(metric) for metric in case.resolved]
+    assert ir.metrics == resolved

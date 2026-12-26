@@ -841,6 +841,9 @@ class Divide(Measure):
     한 곳당 판매 개수는 지표가 order_item_count이고 `metric`이 aggregate count_distinct, of seller_city, per
     order_item이다.
 
+    `metric`에는 IR의 `metrics`에서 `calc` 없이 `name`을 붙인 지표의 이름도 적을 수 있다. 그러면 그 지표의
+    `orders`, `filters` 같은 조건까지 그대로 나눌 지표가 되므로 여기에 다시 적지 않는다.
+
     `filters`, `split_by`, `each`는 `Minus`처럼 나눌 지표에만 걸린다(그날 판매 수를 앞 기간의
     하루 평균으로 나눔). 두 지표의 `filters`와 `split_by`가
     같고 온톨로지에 그 비율 지표가 있으면 그 지표를 쓴다.
@@ -1106,6 +1109,14 @@ class MetricUse:
     per: Per | None = None
 
 
+def _adds_nothing(divide: Divide, named: MetricRef) -> bool:
+    """`divide`에 적은 조건이 비었거나 이름이 가리킨 지표의 것과 같은지."""
+    return all(
+        getattr(divide, name) in (field.get_default(call_default_factory=True), getattr(named, name))
+        for name, field in Measure.model_fields.items()
+    )
+
+
 class IR(_Model):
     """질문 하나를 적은 IR.
 
@@ -1133,6 +1144,7 @@ class IR(_Model):
 
     @model_validator(mode="after")
     def _check(self) -> Self:
+        object.__setattr__(self, "metrics", self._with_divisors_resolved())
         dimension_refs = [d.ref for d in self.dimensions]
         refs = [m.ref for m in self.metrics] + dimension_refs
         duplicated = {r for r in refs if refs.count(r) > 1}
@@ -1289,12 +1301,41 @@ class IR(_Model):
         """결과 열로 내는 지표."""
         return [metric for metric in self.metrics if not metric.hidden]
 
-    def _check_hidden(self) -> None:
-        if not self.shown_metrics:
-            raise ValueError("모든 지표가 hidden이라 결과에 낼 지표가 없다")
+    def _with_divisors_resolved(self) -> list[ResultMetric]:
+        """`divide`에 적은 지표 이름을 그 지표의 id와 조건으로 바꾸고, 나누는 데만 쓴 `hidden` 지표를 뺀다."""
+        ids = {metric.id for metric in self.metrics if isinstance(metric, MetricRef)}
+        named = {
+            metric.name: metric
+            for metric in self.metrics
+            if isinstance(metric, MetricRef) and metric.name and metric.name not in ids and not metric.calc
+        }
+        divided: set[str] = set()
+        metrics: list[ResultMetric] = []
+        for metric in self.metrics:
+            calcs: list[Calc] = []
+            for calc in metric.calc:
+                target = named.get(calc.metric) if isinstance(calc, Divide) and isinstance(calc.metric, str) else None
+                if isinstance(calc, Divide) and target and _adds_nothing(calc, target):
+                    divided.add(target.ref)
+                    written = Measure.model_fields.keys() & target.model_fields_set
+                    fields = {name: getattr(target, name) for name in written}
+                    calcs.append(calc.model_copy(update={"metric": target.id, **fields}))
+                else:
+                    calcs.append(calc)
+            metrics.append(metric.model_copy(update={"calc": calcs}) if calcs != metric.calc else metric)
+        only_divided = divided - self._used_to_order_or_filter()
+        return [metric for metric in metrics if not (metric.hidden and metric.ref in only_divided)]
+
+    def _used_to_order_or_filter(self) -> set[str]:
         used = {order.by for order in self.order_by}
         used |= {having.column for having in self.having if isinstance(having, ColumnHaving)}
         used |= {having.metric for having in self.having if isinstance(having, Having)}
+        return used
+
+    def _check_hidden(self) -> None:
+        if not self.shown_metrics:
+            raise ValueError("모든 지표가 hidden이라 결과에 낼 지표가 없다")
+        used = self._used_to_order_or_filter()
         unused = [metric.ref for metric in self.metrics if metric.hidden and metric.ref not in used]
         if unused:
             raise ValueError(f"hidden인 지표를 order_by나 having에 쓰지 않았다: {unused}. 보일 지표면 hidden을 지운다")
