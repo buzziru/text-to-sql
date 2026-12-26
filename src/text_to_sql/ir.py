@@ -1409,8 +1409,9 @@ class IR(_Model):
         if any(calc.within and chosen - set(calc.within) for calc in shares):
             raise ValueError(
                 "spread에서는 share의 분모가 되는 행을 having으로 고르지 않는다. 값 하나만 보려면 그 차원을 "
-                "dimensions에서 빼고, 그 값을 filters에 건 지표를 조건이 없는 지표로 divide한다. 값이 여럿이면 "
-                "having을 지우고 모든 값을 낸다"
+                "dimensions에서 빼고, 그 값을 filters에 건 지표를 조건이 없는 지표로 divide한다. within에 열로 놓을 "
+                "차원이 없었으면 divide의 split_by에 그 차원을 null로 적는다. 값이 여럿이면 having을 지우고 "
+                "모든 값을 낸다"
             )
         if any(order.by not in dimensions or order.by == spread.dimension for order in self.order_by):
             raise ValueError("spread를 쓰면 행에 남은 차원으로만 정렬한다")
