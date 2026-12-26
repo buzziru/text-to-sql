@@ -97,9 +97,9 @@ CHANGED = [
 
 def test_only_outputs_that_need_another_evaluation_are_stale() -> None:
     script = (
-        f"import {{ staleOutputs, readConfig }} from '{(ROOT / '.claude/harness/scripts/lib.mjs').as_uri()}';"
+        f"import {{ evaluatedOutputs, readConfig }} from '{(ROOT / '.claude/harness/scripts/lib.mjs').as_uri()}';"
         f"const root = {json.dumps(str(ROOT))};"
-        f"console.log(JSON.stringify(staleOutputs(root, {json.dumps(CHANGED)}, readConfig(root))));"
+        f"console.log(JSON.stringify(evaluatedOutputs(root, {json.dumps(CHANGED)}, readConfig(root))));"
     )
     command = ["node", "--input-type=module", "-e", script]
     result = subprocess.run(command, capture_output=True, text=True, encoding="utf-8", check=True)

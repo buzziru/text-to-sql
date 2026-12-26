@@ -13,10 +13,10 @@ READ_BY = {
     "tests/eval_set.py": ("eval/*.jsonl",),
     "tests/ir_checks.py": ("docs/ir_questions.md",),
     ".claude/harness/open_pr.py": (".claude/harness/scripts/*.mjs",),
-    ".claude/hooks/read_limit.py": (".claude/settings.json",),
     "tests/test_agent_reads.py": (".claude/agents/*.md", ".claude/harness/scripts/*.mjs"),
     "tests/test_evaluator_shell.py": (".claude/agents/*.md", ".claude/settings.json"),
-    "tests/test_shell_guard.py": (".claude/githooks/*", ".claude/harness/scripts/*.mjs"),
+    "tests/test_hook_settings.py": (".claude/settings.json",),
+    "tests/test_shell_guard.py": (".claude/githooks/*",),
 }
 DATABASE_MODULES = ("src/text_to_sql/build.py", "src/text_to_sql/config.py", "src/text_to_sql/database.py")
 DATABASE = "data/database.duckdb"
