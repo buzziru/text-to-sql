@@ -48,6 +48,7 @@ from text_to_sql.joins import (
     groups_by_value,
     in_one_order,
     meet_in_one_row,
+    per_dimensions,
     plan_joins,
     releases_orders,
     releases_values,
@@ -61,6 +62,7 @@ from text_to_sql.ontology import (
     CategoryDimension,
     NumberDimension,
     Ontology,
+    RatioMetric,
     TimeDimension,
     params_problems,
 )
@@ -360,9 +362,9 @@ def ir_order_problems(ir: IR, ontology: Ontology) -> Iterator[str]:
                 releasable = releases_values(use.metric, ontology)
             if not releasable:
                 yield f"{use.name}: 배송 완료 주문으로만 정의된 지표라 orders에 all을 쓰지 못한다"
-        elif any(isinstance(ref, DimensionRef) and ref.id == ORDER_STATUS for ref in _read_dimensions(use)) or any(
-            looks_beyond_delivered(item, ontology) and not _removes_other_status(item) for item in use.filters
-        ):
+        elif any(
+            isinstance(ref, DimensionRef) and ref.id == ORDER_STATUS for ref in _read_dimensions(use, ontology)
+        ) or any(looks_beyond_delivered(item, ontology) and not _removes_other_status(item) for item in use.filters):
             yield f"{use.name}: 배송 완료 주문만 세므로 다른 주문 상태를 보려면 orders를 all로 둔다"
     for metric in ir.metrics:
         if not isinstance(metric, ValueAggregate) or not isinstance(metric.of, EntityMetric):
@@ -438,11 +440,12 @@ def ir_per_problems(ir: IR, ontology: Ontology) -> Iterator[str]:
             yield f"{name}: 한 행에서 짝지어지지 않아 조합마다 집계하지 못한다({', '.join(concepts)})"
 
 
-def _read_dimensions(use: MetricUse) -> list[Dimension]:
-    """결과를 나누는 차원과, 차원값의 집계면 집계할 값."""
+def _read_dimensions(use: MetricUse, ontology: Ontology) -> list[Dimension]:
+    """결과를 나누거나 묶는 차원과, 차원값의 집계면 집계할 값."""
+    grouped = [*use.dimensions, *(per_dimensions(use.per, ontology) if use.per is not None else [])]
     if isinstance(use.metric, str) or isinstance(use.metric.of, EntityMetric):
-        return use.dimensions
-    return [*use.dimensions, use.metric.of]
+        return grouped
+    return [*grouped, use.metric.of]
 
 
 def picks_status(item: Filter, ontology: Ontology) -> bool:
@@ -488,9 +491,20 @@ def ir_calc_problems(ir: IR, ontology: Ontology) -> Iterator[str]:
                     yield f"{metric.ref}: {calc.along}은 순서가 있는 차원이 아니라 {calc.type}을 쓰지 못한다"
             if isinstance(calc, Change):
                 yield from _change_problems(metric, calc, ir, ontology)
+            if isinstance(calc, Minus) and isinstance(metric.calc[0], Divide) and isinstance(metric, MetricRef):
+                if _is_ratio(calc.metric, ontology) and not _is_ratio(metric.id, ontology):
+                    yield (
+                        f"{metric.ref}: divide 뒤의 minus는 뺄 지표도 같은 지표로 나눈다. "
+                        f"{calc.metric}은 이미 비율이라 두 번 나누게 된다. "
+                        "minus에 비율의 분자인 지표를 적거나, divide 없이 비율 지표끼리 뺀다"
+                    )
         blank = metric.hidden or any(isinstance(calc, BLANK_IN_TOTALS) for calc in metric.calc)
         if ir.totals == "shown" and not blank:
             yield from _shown_total_problems(metric, ontology)
+
+
+def _is_ratio(metric: str, ontology: Ontology) -> bool:
+    return isinstance(ontology.metrics[metric], RatioMetric)
 
 
 def _change_problems(metric: ResultMetric, change: Change, ir: IR, ontology: Ontology) -> Iterator[str]:

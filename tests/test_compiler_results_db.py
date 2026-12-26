@@ -1066,6 +1066,18 @@ BY_VALUE_CASES = [
         "", "NOT",
     ),
     Case(
+        "named_tiers_of_categories",
+        {"metrics": [{"id": "product_amount"}], "dimensions": [
+            {"metric": "product_amount", "per": "product_category", "top_percent": [10, 30], "name": "tier",
+             "labels": ["주력", "보조", "기타"]}]},
+        ROW_CATEGORY + """, m AS (
+            SELECT category, SUM(price) AS v, ROW_NUMBER() OVER (ORDER BY SUM(price) DESC) AS k,
+                COUNT(*) OVER () AS n FROM c GROUP BY 1)
+        SELECT CASE WHEN k <= CEIL(n * 0.1) THEN '주력' WHEN k <= CEIL(n * {}) THEN '보조' ELSE '기타' END, SUM(v)
+        FROM m GROUP BY 1""",
+        "0.3", "0.2",
+    ),
+    Case(
         "city_is_chosen_together_with_its_state",
         {"metrics": [{"id": "order_count"}], "filters": [
             {"kind": "metric", "metric": "order_count", "per": "customer_city", "op": "between", "value": [20, 60]}]},
@@ -1085,18 +1097,30 @@ BY_VALUE_CASES = [
         "TRUE", "category <> '-'",
     ),
     Case(
-        "orders_without_products_are_apart_from_products_without_a_category",
+        "orders_without_products_are_not_graded_as_a_category",
         {"metrics": [{"id": "order_count", "orders": "all"}], "dimensions": [
             {"metric": "order_count", "orders": "all", "per": "product_category", "ntile": 20, "name": "grade"}]},
         """, k AS (
-            SELECT order_id, COALESCE(p.product_category_name_english, {}) AS category
+            SELECT order_id, IF(i.order_id IS NULL, {}, COALESCE(p.product_category_name_english, '-')) AS category
             FROM silver.orders LEFT JOIN silver.order_items i USING (order_id)
             LEFT JOIN gold.dim_products p ON p.product_id = i.product_id),
         g AS (
             SELECT category, NTILE(20) OVER (ORDER BY COUNT(DISTINCT order_id) DESC, category) AS grade
-            FROM k GROUP BY 1)
-        SELECT grade, COUNT(DISTINCT order_id) FROM k JOIN g USING (category) GROUP BY 1""",
-        "IF(i.order_id IS NULL, '상품 없는 주문', '카테고리 없음')", "'카테고리 없음'",
+            FROM k WHERE category IS NOT NULL GROUP BY 1)
+        SELECT grade, COUNT(DISTINCT order_id) FROM k LEFT JOIN g USING (category) GROUP BY 1""",
+        "NULL", "'-'",
+    ),
+    Case(
+        "categories_chosen_by_count_leave_out_orders_without_products",
+        {"metrics": [{"id": "order_count", "orders": "all"}], "dimensions": [{"id": "product_category"}], "filters": [
+            {"kind": "metric", "metric": "order_count", "orders": "all", "per": "product_category", "op": "<",
+             "value": 1000}]},
+        """, k AS (
+            SELECT order_id, IF(i.order_id IS NULL, {}, COALESCE(p.product_category_name_english, '카테고리 없음')) AS c
+            FROM silver.orders LEFT JOIN silver.order_items i USING (order_id)
+            LEFT JOIN gold.dim_products p ON p.product_id = i.product_id)
+        SELECT c, COUNT(DISTINCT order_id) AS n FROM k WHERE c IS NOT NULL GROUP BY 1 HAVING n < 1000""",
+        "NULL", "'상품 없는 주문'",
     ),
     Case(
         "sellers_graded_from_the_shortest_average_hours",

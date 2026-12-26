@@ -272,12 +272,22 @@ def _id_names(per: Per | None, ontology: Ontology) -> list[str]:
 
 
 def _per_keys(per: Per | None, scope: _Scope, ontology: Ontology) -> list[exp.Expr]:
-    """행이 어느 `per`에 드는지 정하는 값. 개체면 식별자이고, 차원이면 빈 값의 이름까지 붙인 차원값이다."""
+    """행이 어느 `per`에 드는지 정하는 값. 개체면 식별자이고, 차원이면 빈 값의 이름까지 붙인 차원값이다.
+
+    이어진 개체가 없는 행(상품 없는 주문의 카테고리)은 둘 다 빈다.
+    """
     if per is None:
         return []
     if refs := per_dimensions(per, ontology):
-        return [_shown(ref, scope, ontology, None) for ref in refs]
+        return [_linked_value(ref, scope, ontology) for ref in refs]
     return [scope.column(node, column) for node in per_nodes(per, ontology) for column in _identity(node, ontology)]
+
+
+def _linked_value(ref: DimensionRef, scope: _Scope, ontology: Ontology) -> exp.Expr:
+    assert ref.id is not None
+    shown = _shown(ref, scope, ontology, None)
+    unlinked = [missing for missing, _ in scope.unlinked(dimension_node(ref.id, ontology), ontology)]
+    return exp.Case(ifs=[exp.If(this=exp.or_(*unlinked), true=exp.null())], default=shown) if unlinked else shown
 
 
 def _entity_alias(ref: EntityDimension) -> str:
@@ -302,7 +312,7 @@ def _counts(metric: Aggregated, ontology: Ontology) -> bool:
     return isinstance(item, BaseMetric) and item.aggregation.counts_items
 
 
-def _per_entity(entity: EntityDimension | EntityMetric, per: Per, ontology: Ontology) -> exp.Select:
+def _per_entity(entity: EntityDimension | EntityMetric | MetricFilter, per: Per, ontology: Ontology) -> exp.Select:
     """개체마다 구한 값. 결과 열은 식별자와 값이다. 뺄 지표나 나눌 지표가 있으면 한쪽에만 있는 개체도 낸다.
 
     나눌 지표가 있으면 나누어질 지표의 원본 행이 없는 개체에서 비는 `HAS_ROWS` 열을 더한다.
@@ -428,10 +438,10 @@ def _pairs(
     return query.subquery(_PAIR), on
 
 
-def _counts_missing_as_zero(ref: EntityDimension, ontology: Ontology) -> bool:
+def _counts_missing_as_zero(ref: EntityDimension | MetricFilter, ontology: Ontology) -> bool:
     """집계할 행이 없는 개체의 값을 0으로 보는지."""
     counted = _counts(ref.metric, ontology) and (ref.minus is None or _counts(ref.minus.metric, ontology))
-    return counted and ref.divide is None and not ref.is_ranked
+    return counted and ref.divide is None and not (isinstance(ref, EntityDimension) and ref.is_ranked)
 
 
 _AGGREGATES = {
@@ -762,8 +772,23 @@ def _accepts_unlinked(item: ExistsFilter, ontology: Ontology) -> bool:
     )
 
 
+def _value_of_group(condition: MetricFilter, scope: _Scope, ontology: Ontology) -> exp.Expr:
+    """`scope`의 행이 든 차원값에서 집계한 지표값. 이어진 개체가 없는 행은 빈다."""
+    keys = _per_keys(condition.per, scope, ontology)
+    groups = _per_entity(condition, condition.per, ontology).subquery("v")
+    ids = _id_names(condition.per, ontology)
+    same = [exp.column(name, table="v").eq(key) for name, key in zip(ids, keys, strict=True)]
+    value: exp.Expr = exp.select(exp.column(VALUE, table="v", quoted=True)).from_(groups).where(*same).subquery()
+    if not _counts_missing_as_zero(condition, ontology):
+        return value
+    linked = exp.and_(*(exp.not_(key.is_(exp.null())) for key in keys))
+    return exp.Case(ifs=[exp.If(this=linked, true=exp.Coalesce(this=value, expressions=[exp.Literal.number(0)]))])
+
+
 def _entity_value(condition: MetricFilter, scope: _Scope, ontology: Ontology) -> exp.Expr:
     """`scope`의 행이 가리키는 개체에서 집계한 지표값. 집계할 행이 없으면 개수는 0이고 그 밖에는 빈다."""
+    if per_dimensions(condition.per, ontology):
+        return _value_of_group(condition, scope, ontology)
 
     def value(metric: str, params: Params, filters: list[Filter]) -> exp.Expr:
         item = ontology.metrics[metric]

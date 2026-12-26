@@ -227,6 +227,11 @@ def per_order(outer: str, inner: str) -> dict[str, Any]:
     return {"metrics": [{"aggregate": "avg", "per": "order", "name": "x", "orders": outer, "of": of}]}
 
 
+def chosen_status(orders: str) -> dict[str, Any]:
+    chosen = {"kind": "metric", "metric": "order_count", "orders": orders, "per": "order_status", "op": ">", "value": 9}
+    return {"metrics": [{"id": "order_count", "orders": "all"}], "filters": [chosen]}
+
+
 WHOLES = {
     "합에 top": Whole({"metrics": [{"id": "product_amount", "top": {"per": "seller", "n": 3}}]}, None),
     "겹쳐 세는 개수에 top": Whole({"metrics": [{"id": "customer_count", "top": {"per": "seller", "n": 3}}]}, "top"),
@@ -238,6 +243,14 @@ WHOLES = {
     "없는 등급": Whole(graded("=", "D"), "있는 값"),
     "등급을 숫자로 적음": Whole(graded("=", 1), "있는 값"),
     "등급의 크기를 견줌": Whole(graded(">=", "B"), "순서가 없는"),
+    "나눈 값에서 비율 지표를 뺌": Whole({"metrics": [{"id": "late_order_count", "name": "gap", "calc": [
+        {"type": "divide", "metric": "order_count"}, {"type": "minus", "metric": "late_delivery_rate"}]}]},
+        "이미 비율"),
+    "비율 지표끼리 뺌": Whole({"metrics": [{"id": "late_delivery_rate", "name": "gap", "calc": [
+        {"type": "minus", "metric": "late_delivery_rate", "split_by": {"customer_state": None}}]}],
+        "dimensions": [{"id": "customer_state"}]}, None),
+    "주문 상태마다 배송 완료 주문만 셈": Whole(chosen_status("delivered"), "orders를 all로"),
+    "주문 상태마다 모든 주문을 셈": Whole(chosen_status("all"), None),
     "안팎의 주문 상태가 같음": Whole(per_order("all", "all"), None),
     "안쪽만 배송 완료": Whole(per_order("all", "delivered"), "orders"),
     "안쪽만 모든 상태": Whole(per_order("delivered", "all"), "orders"),
