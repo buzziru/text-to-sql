@@ -9,6 +9,7 @@ if [ "$CLAUDE_CODE_REMOTE" = true ]; then
   git config core.hooksPath .claude/githooks
   [ "$(git rev-parse --is-shallow-repository)" = true ] && git fetch -q --unshallow 2>>"$log"
   printf '%s' "$input" | python3 .claude/harness/resume_branch.py
+  git fetch -q origin +refs/notes/commits:refs/notes/commits 2>>"$log"
   [ -d data ] || [ ! -d /opt/text-to-sql/data ] || cp -r /opt/text-to-sql/data data
   if ! bash .claude/cloud/prepare.sh >>"$log" 2>&1; then
     echo "클라우드 환경을 갖추지 못했다. 아래 오류를 고치고 .claude/cloud/prepare.sh를 다시 돌린다."

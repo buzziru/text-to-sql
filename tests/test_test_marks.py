@@ -110,6 +110,22 @@ def test_missing_mark_is_reported_after_commit_and_can_be_amended(repo: Repo) ->
     assert not send(repo, "PreToolUse", "Bash", command="git commit --amend -m a")
 
 
+class Note(NamedTuple):
+    text: str
+    blocked: bool
+
+
+@pytest.mark.parametrize("case", [
+    Note("테스트: 없음(이름만 바꿈)", False),
+    Note("테스트: test_absent", True),
+    Note("이름만 바꿈", True),
+])
+def test_mark_of_a_pushed_commit_is_read_from_its_note(repo: Repo, case: Note) -> None:
+    commit = repo("src/a.py", "feat: a" + CLAUDE)
+    hook.git("notes", "add", "-m", case.text, commit, cwd=repo.cwd)
+    assert bool(send(repo, "Stop")) is case.blocked
+
+
 def test_stop_does_not_block_twice(repo: Repo) -> None:
     repo("src/a.py", "feat: a" + CLAUDE)
     assert not hook.check({"hook_event_name": "Stop", "stop_hook_active": True, "cwd": repo.cwd})

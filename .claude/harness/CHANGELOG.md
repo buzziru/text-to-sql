@@ -169,3 +169,4 @@
 | 2026-12-25 | 추가 | domain-fact | `.claude/rules/docs.md` | 기록 층에 `docs/evaluation_notes.md`를 더함 | 측정 결과의 해석과 외부 자료 비교를 둘 자리가 없었음 | 다음 측정 보고 | 요청: 2026-12-25(정리해서 기록) |
 | 2026-12-26 | 추가 | workflow | `CLAUDE.md`, `scripts/with_llm_keys.sh` | 키를 Doppler에서 받는다고 적고, 스크립트가 Claude 키도 넘기게 함 | 키를 받는 방법이 핸드오프에만 있어 세션이 환경 변수에서 키를 찾았음 | `scripts/with_llm_keys.sh` | 요청: 2026-12-26 |
 | 2026-12-26 | 추가 | workflow | `.claude/harness/resume_branch.py`, `.claude/cloud/start.sh`, `.claude/rules/workflow.md` | 클라우드 세션을 시작할 때 환경을 갖추기 전에 남은 작업 브랜치로 옮김 | 세션이 `main`에서 새 브랜치를 만들어 앞 작업이 이어지지 않고, DB도 `main` 기준으로 만들어졌음 | `tests/test_resume_branch.py` | 요청: 2026-12-26 |
+| 2026-12-26 | 보완 | workflow | `.claude/hooks/test_marks.py`, `.claude/cloud/start.sh`, `run-evaluation` 스킬 | push한 커밋의 `테스트:` 줄을 git note로도 받고, 세션을 시작할 때 note를 받아 옴 | 빠뜨린 채 push하면 force push 없이 고칠 수 없는데 그것이 막혀 있어 새 커밋을 모두 막았음 | `tests/test_test_marks.py` | 요청: 2026-12-26 |

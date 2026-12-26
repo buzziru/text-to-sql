@@ -26,7 +26,7 @@ LLM이 받는 글에 대한 should는 바로 고치지 않고 `handoff.md`에 �
 
 ## 테스트 표시
 
-Claude가 `src/`, `sql/`, `ontology/`를 바꾼 커밋의 메시지에는 `테스트:` 줄을 적는다. 정본을 해석해 기대값을 정한 테스트가 있으면 `테스트: test_a, test_b`처럼 이름을, 없으면 `테스트: 없음(이유)`을 적는다. 어떤 테스트가 드는지와 쓰는 방법은 `tests/CLAUDE.md`가 정한다. 폴더 `CLAUDE.md`만 바꾼 커밋과 사용자가 바꾼 것을 대신 커밋할 때는 적지 않는다. `eval/`은 정답을 만들고 확인하는 절차가 `eval/CLAUDE.md`에 따로 있어 넣지 않는다. 줄이 없거나 적은 테스트가 없으면 `.claude/hooks/test_marks.py`가 다음 커밋, 평가와 검토 호출, 답을 마치는 것을 막는다.
+Claude가 `src/`, `sql/`, `ontology/`를 바꾼 커밋의 메시지에는 `테스트:` 줄을 적는다. 정본을 해석해 기대값을 정한 테스트가 있으면 `테스트: test_a, test_b`처럼 이름을, 없으면 `테스트: 없음(이유)`을 적는다. 빠뜨린 채 push했으면 메시지를 고치지 않고 같은 줄을 git note로 더해 `refs/notes/commits`를 push한다. 어떤 테스트가 드는지와 쓰는 방법은 `tests/CLAUDE.md`가 정한다. 폴더 `CLAUDE.md`만 바꾼 커밋과 사용자가 바꾼 것을 대신 커밋할 때는 적지 않는다. `eval/`은 정답을 만들고 확인하는 절차가 `eval/CLAUDE.md`에 따로 있어 넣지 않는다. 줄이 없거나 적은 테스트가 없으면 `.claude/hooks/test_marks.py`가 다음 커밋, 평가와 검토 호출, 답을 마치는 것을 막는다.
 
 적은 테스트의 기대값은 `pr-reviewer`가 정본에서 따로 구해 `expectations-r<N>.json`에 쓴다. 빠진 테스트가 있으면 같은 hook이 그 파일을 쓰는 것과 PR 생성을 막는다.
 
