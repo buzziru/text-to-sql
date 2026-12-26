@@ -26,7 +26,7 @@
 
 ## 하네스 다이어트 PR
 
-[buzziru/text-to-sql#70](https://github.com/buzziru/text-to-sql/pull/70)(`chore/harness-diet`)을 열었고 병합을 기다린다. 파일 여는 방법을 막는 hook, 테스트 표시, 변경 이력, 후보 알림을 지웠고 `look.py`가 `.jsonl`을 읽는다. `test_run_guard.py`는 사용자 결정으로 남겼다. `rules/common/`은 전역 규칙의 사본이라 고치지 않았다.
+[buzziru/text-to-sql#70](https://github.com/buzziru/text-to-sql/pull/70)(`chore/harness-diet`)은 병합됐고 브랜치와 임시 폴더를 정리했다. 고친 `start.sh`가 새 클라우드 세션에서 오류 없이 도는지 본다. 파일 여는 방법을 막는 hook, 테스트 표시, 변경 이력, 후보 알림을 지웠고 `look.py`가 `.jsonl`을 읽는다. `test_run_guard.py`는 사용자 결정으로 남겼다. `rules/common/`은 전역 규칙의 사본이라 고치지 않았다.
 
 다음 작업을 마칠 때 `scripts/session_usage.py`로 읽은 양을 재서 이 세션과 비교해 보고한다. 이 세션(1,625번 가운데)은 파이썬 코드를 직접 출력한 것 153번 574,246자, `look.py`만 쓴 것 82번 247,077자였다.
 
