@@ -13,7 +13,9 @@ READ_BY = {
     "tests/eval_set.py": ("eval/*.jsonl",),
     "tests/ir_checks.py": ("docs/ir_questions.md",),
     ".claude/harness/open_pr.py": (".claude/harness/scripts/*.mjs",),
-    "tests/test_agent_reads.py": (".claude/agents/*.md", ".claude/harness/scripts/*.mjs"),
+    "tests/test_agent_reads.py": (
+        ".claude/agents/*.md", ".claude/harness/scripts/*.mjs", ".claude/harness/config.json",
+    ),
     "tests/test_evaluator_shell.py": (".claude/agents/*.md", ".claude/settings.json"),
     "tests/test_hook_settings.py": (".claude/settings.json",),
     "tests/test_shell_guard.py": (".claude/githooks/*",),

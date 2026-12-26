@@ -12,7 +12,7 @@ disallowedTools: advisor
 
 ## 읽기
 
-- 파이썬, 온톨로지 YAML, 노트북은 `uv run --no-sync python .claude/harness/look.py <경로> --find <정규식>`로 자리를 찾고 `--show <이름이나 셀 번호>`로 고른 것만 본다. 노트북을 푸는 코드를 새로 쓰지 않는다.
+- 파이썬, 온톨로지 YAML, 노트북, 평가셋과 측정 결과(`.jsonl`)는 `uv run --no-sync python .claude/harness/look.py <경로> --find <정규식>`로 자리를 찾고 `--show <이름이나 셀 번호>`로 고른 것만 본다. 노트북을 푸는 코드를 새로 쓰지 않는다.
 - 다른 파일은 검색으로 자리를 찾고 그 둘레만 읽는다. 세거나 추리는 일은 명령이나 스크립트로 한다.
 - 지시문의 볼 범위 밖은 찾지 않는다. 범위 안에 없으면 찾지 못했다고 적고 끝낸다.
 - advisor를 부르지 않는다. 판단은 메인이 한다.
