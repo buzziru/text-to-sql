@@ -1492,6 +1492,10 @@ class IR(_Model):
                 raise ValueError("running_total은 결과를 차원으로 나눌 때만 쓴다")
             if undivided:
                 raise ValueError("split_by로 나누지 않은 차원이 있는 지표에는 running_total을 쓰지 않는다")
+            if any(isinstance(item, Share) and item.within for item in metric.calc):
+                raise ValueError("largest_first는 결과 전체에서 더하므로 within을 적은 share 뒤에 쓰지 않는다")
+            if any(isinstance(item, Minus) for item in metric.calc[metric.calc.index(calc):]):
+                raise ValueError("뺄 지표는 다른 순서로 쌓이므로 largest_first 뒤에 minus를 쓰지 않고 먼저 뺀다")
         else:
             along = dimensions.get(calc.along)
             if along is None or isinstance(along, PairDimension):

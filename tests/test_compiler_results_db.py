@@ -1,6 +1,7 @@
 """결과 표를 만드는 규칙(개체별 집계 차원, `split_by`, `each`, 계산, 합계)을 직접 쓴 SQL과 대조한다."""
 
 from collections.abc import Iterator
+from datetime import date
 from typing import Any, NamedTuple
 
 import duckdb
@@ -189,6 +190,27 @@ ENTITY_CASES = [
         SELECT CASE WHEN amount < 100 THEN '100 미만' WHEN amount >= 100 THEN '100 이상' ELSE '값 없음' END, AVG(sold)
         FROM gold.dim_products {} JOIN p USING (product_id) GROUP BY 1""",
         "INNER", "LEFT",
+    ),
+    Case(
+        "rank_does_not_keep_the_row_of_unsold_products",
+        {"metrics": [{"id": "order_item_count"}, {"id": "order_item_count", "name": "place", "calc": [
+            {"type": "rank"}]}],
+         "dimensions": [{"metric": "product_amount", "per": "product", "bins": [100], "name": "amount"}]},
+        """, p AS (SELECT product_id, SUM(price) AS amount, COUNT(*) AS sold FROM i GROUP BY 1),
+        g AS (SELECT CASE WHEN amount < 100 THEN '100 미만' WHEN amount >= 100 THEN '100 이상' ELSE '값 없음' END AS a,
+        COALESCE(SUM(sold), 0) AS c FROM gold.dim_products {} JOIN p USING (product_id) GROUP BY 1)
+        SELECT a, c::BIGINT, RANK() OVER (ORDER BY c DESC) FROM g""",
+        "INNER", "LEFT",
+    ),
+    Case(
+        "last_group_has_no_next_even_with_unsold_products",
+        {"metrics": [{"id": "product_count", "calc": [{"type": "step", "along": "amount", "to": "next"}]}],
+         "dimensions": [{"metric": "product_amount", "per": "product", "bins": [100], "name": "amount"}]},
+        """, p AS (SELECT product_id, SUM(price) AS amount FROM i GROUP BY 1),
+        n AS (SELECT COUNT(*) FILTER (amount < 100) AS low, COUNT(*) FILTER (amount >= 100) AS high,
+        COUNT(*) FILTER (amount IS NULL) AS unsold FROM gold.dim_products LEFT JOIN p USING (product_id))
+        SELECT '100 미만', high / low FROM n UNION ALL SELECT '100 이상', {} FROM n UNION ALL SELECT '값 없음', NULL""",
+        "NULL", "unsold / high",
     ),
     Case(
         "running_total_from_the_largest",
@@ -1470,3 +1492,13 @@ def test_rows_keep_the_order_of_a_hidden_metric(con: duckdb.DuckDBPyConnection) 
     expected = con.sql(FACTS + f"""SELECT mon, COUNT(DISTINCT customer_unique_id) FROM d WHERE {IN_YEAR}
         GROUP BY 1 ORDER BY COUNT(*) DESC, mon LIMIT 3""").fetchall()
     assert con.sql(hidden.sql()).fetchall() == expected
+
+
+def test_month_without_orders_stays_when_split_by_entity_groups(con: duckdb.DuckDBPyConnection) -> None:
+    raw = {"metrics": [{"id": "order_count"}], "filters": [during("2016-09-01", "2017-02-01")],
+           "dimensions": [{"id": "purchase_date", "grain": "month"}, per_seller("product_amount", {"ntile": 2})]}
+    rows = con.sql(compiled(raw).sql()).fetchall()
+    november = date(2016, 11, 1)
+    assert con.sql("SELECT COUNT(*) FROM gold.fact_orders WHERE order_status = 'delivered' "
+                   "AND DATE_TRUNC('month', purchased_at) = DATE '2016-11-01'").fetchall() == [(0,)]
+    assert [row for row in rows if row[0] == november] == [(november, None, 0)]

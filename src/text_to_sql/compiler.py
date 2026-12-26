@@ -127,7 +127,10 @@ def compile_ir(ir: IR, ontology: Ontology) -> Compiled:
         else:
             tests.append(table.dimension_test(having))
     asked = {having.dimension for having in ir.having if isinstance(having, DimensionHaving)}
-    has_value = exp.or_(*(_is_filled(metric, metrics[metric.ref]) for metric in ir.shown_metrics))
+    kept = [table.has_value(metric, metrics[metric.ref]) for metric in ir.shown_metrics]
+    if len(table.dimensions) > 1 and table.time_to_fill() is not None:
+        kept.append(_output(_IS_EMPTY, _KEYS))
+    has_value = exp.or_(*kept)
     tests += [
         exp.or_(table.dimension_test(DimensionHaving(dimension=ref.ref, op=Op.IS_NOT_NULL)), has_value.copy())
         for ref in table.dimensions
@@ -220,6 +223,14 @@ class _Table:
         self.without_values += _without_values(metric.ref, self._counts, self._ontology)
         return value
 
+    def has_value(self, metric: ResultMetric, calculated: exp.Expr) -> exp.Expr:
+        """행에 지표 값이 있는지. 값이 없는 행에도 수가 나오는 순위와 누적은 계산하기 전의 값만 본다."""
+        source = metric if isinstance(metric, ValueAggregate) else metric.id
+        values = [self.value(source, metric)]
+        if not any(isinstance(calc, (Rank, RunningTotal, MovingAverage)) for calc in metric.calc):
+            values.append(calculated)
+        return exp.or_(*(_is_filled(metric, value) for value in values))
+
     def value(
         self, metric: Aggregated, measure: Measure, before: _Before | None = None,
         within: list[str] | None = None,
@@ -297,7 +308,7 @@ class _Table:
     def query(self, metrics: dict[str, exp.Expr], tests: list[exp.Expr]) -> exp.Select:
         """지표 식에 쓴 집계를 결합하고 `tests`를 만족하는 행만 남긴 결과."""
         first, *others = self._ir.metrics
-        time = self._time_to_fill()
+        time = self.time_to_fill()
         is_plain = not (others or tests or first.calc or self._is_total or time)
         if is_plain and len(self._parts) == 1:
             query = self._parts[0].query.copy()
@@ -308,7 +319,7 @@ class _Table:
             return query
         return self._with_empty_periods(query, time)
 
-    def _time_to_fill(self) -> DimensionRef | None:
+    def time_to_fill(self) -> DimensionRef | None:
         """결과를 나누는 차원 가운데 이어지는 기간이 하나면 그 차원.
 
         다른 차원과 함께 나누면서 결과 행을 고르는 IR이면 None이다. 데이터가 없다는 행이 고른 행에 섞이기 때문이다.
@@ -438,7 +449,7 @@ class _Table:
         ])
         if isinstance(calc, Step):
             shifted = (exp.Lead if calc.to == "next" else exp.Lag)(this=value)
-            no_place = _output(calc.along, _KEYS).is_(exp.null())
+            no_place = self.dimension_test(DimensionHaving(dimension=calc.along, op=Op.IS_NULL))
             neighbor = exp.Window(this=shifted, partition_by=[*others, no_place], order=order)
             return ratio(neighbor, value.copy()) if calc.to == "next" else ratio(value.copy(), neighbor)
         kind, start = "ROWS", exp.var("UNBOUNDED")

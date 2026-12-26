@@ -188,6 +188,16 @@ class Invalid(NamedTuple):
 
 PAIR = {"pair": "product_category", "name": "category"}
 INVALID = {
+    "묶음마다 구한 비중을 전체에서 누적": Invalid(
+        "within을 적은 share 뒤에 쓰지 않는다",
+        {"metrics": [{"id": "order_count", "calc": [
+            {"type": "share", "within": ["purchase_date"]}, {"type": "running_total", "largest_first": True}]}],
+         "dimensions": [STATE, {"id": "purchase_date", "grain": "month"}]}),
+    "서로 다른 순서로 쌓은 값을 뺌": Invalid(
+        "largest_first 뒤에 minus를 쓰지 않고 먼저 뺀다",
+        {"metrics": [{"id": "product_amount", "calc": [
+            {"type": "running_total", "largest_first": True}, {"type": "minus", "metric": "freight_amount"}]}],
+         "dimensions": [STATE]}),
     "누적의 차원과 큰 순서를 함께 적음": Invalid(
         "running_total에는 along과 largest_first 가운데 하나만 적는다",
         {"metrics": [{"id": "order_count", "calc": [
