@@ -59,8 +59,8 @@ def ask_checked[T](
 ) -> Reply[T]:
     """`check`의 문제나 `confirm`의 되짚을 점이 있으면 알려 주고 다시 받는다.
 
-    검증에 걸린 응답은 한 번만 다시 받는다. 다시 받은 응답이 처음으로 검증을 통과했거나 종류가 달라졌고 새로 되짚을
-    점이 있으면 한 번 더 받는다.
+    검증에 걸린 응답은 한 번만 다시 받는다. 다시 받아 통과한 응답에 새로 되짚을 점이 있으면 한 번 더
+    받는다.
     검증을 통과한 응답을 되짚다가 응답이 끊기면 통과한 응답을 쓴다.
     """
     messages = [Message("system", system), Message("user", question)]
@@ -70,7 +70,7 @@ def ask_checked[T](
         asked = {doubt for attempt in attempts for doubt in attempt.doubts}
         found = confirm(last.response) if last.response is not None else []
         doubts = [doubt for doubt in found if doubt not in asked]
-        if len(attempts) > 2 or (len(attempts) > 1 and (last.problems or _looked_at(attempts[0], last))):
+        if len(attempts) > 2 or (len(attempts) > 1 and (last.problems or not attempts[0].problems)):
             return Reply(attempts)
         if not last.problems and not doubts:
             return Reply(attempts)
@@ -83,11 +83,6 @@ def ask_checked[T](
             if last.problems:
                 raise
             return Reply(attempts)
-
-
-def _looked_at[T](first: Attempt[T], last: Attempt[T]) -> bool:
-    """`last`와 같은 종류의 응답을 이미 되짚었는지."""
-    return not first.problems and type(first.response) is type(last.response)
 
 
 def _again(problems: list[str], doubts: list[str]) -> str:

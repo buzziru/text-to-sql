@@ -21,30 +21,19 @@ from text_to_sql.ir import (
     per_concepts,
 )
 from text_to_sql.ontology import Ontology
-from text_to_sql.response import Answer, Clarification, NewTerm, Response
+from text_to_sql.response import Answer, Response
 
 _LEAST_PERCENT = 5
 
 
 def points_to_confirm(response: Response, ontology: Ontology) -> list[str]:
-    """답의 IR에서 적지 않고 넘어간 선택과, 묻지 않아도 될 수 있는 되묻기. 형식에는 맞아 검증에는 걸리지 않는다."""
-    if isinstance(response, Clarification):
-        return list(_asked_without_need(response))
+    """답의 IR에서 적지 않고 넘어갔거나 잘못 골랐을 수 있는 것. 형식에는 맞아 검증에는 걸리지 않는다."""
     if not isinstance(response, Answer):
         return []
     ir = response.ir
     return [*_ranges_left_out(ir), *_places_left_out(ir, ontology), *_wholes_left_out(ir), *_values_left_out(ir),
             *_percents_written_whole(ir), *_top_not_chosen(ir), *_graded_before_choosing(ir),
             *_ranked_before_having(ir), *_last_place_first(ir), *_off_the_default_date(ir, ontology)]
-
-
-def _asked_without_need(response: Clarification) -> Iterator[str]:
-    """온톨로지가 되물으라고 정하지 않은 말만 되묻는 것."""
-    if all(isinstance(term, NewTerm) for term in response.terms):
-        yield (
-            f"{', '.join(term.term for term in response.terms)}의 뜻을 되물었다. 온톨로지의 정의나 질문의 다른 말로 "
-            "뜻이 하나로 정해지면 답하고, 아니면 그대로 되묻는다"
-        )
 
 
 def _ranges_left_out(ir: IR) -> Iterator[str]:
