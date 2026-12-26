@@ -5,3 +5,4 @@
 | src/text_to_sql/ir.py | 새 칸과 검사, 기존 검사와의 충돌 | LLM이 읽는 설명까지 함께 고침 |
 | src/text_to_sql/validate.py | 짝과 개체 조건을 거절하는 규칙 | 풀 규칙만 골라 고쳐야 함 |
 | src/text_to_sql/compare.py | 펼친 결과를 어떻게 맞출지 | 열을 맞추는 순서가 채점을 바꿈 |
+| `src/text_to_sql/compiler.py` | 조건에 걸려 빠진 칸을 0과 가리고 열을 고르는 순서를 바꾸는 방법 | 고칠 줄과 그 앞뒤 순서가 필요함 |
