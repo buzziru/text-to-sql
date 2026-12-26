@@ -76,3 +76,4 @@ at,model,commit,set,methods,questions,rounds,calls,cost,note
 2026-12-26T11:55Z,claude-haiku-5-5,44d2aeb,dev,ir,65,2,157,0.2625,
 2026-12-26T11:59Z,claude-haiku-5-5,1f8e645,test,schema,80,3,243,0.1962,
 2026-12-26T12:01Z,claude-haiku-5-5,1f8e645,test,sql,80,3,240,0.3460,
+2026-12-26T12:05Z,claude-haiku-5-5,1f8e645,test,ir,80,3,292,0.4540,
