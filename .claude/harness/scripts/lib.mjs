@@ -51,7 +51,6 @@ const commonDir = (root) => path.resolve(root, git(['rev-parse', '--git-common-d
 export const queuePath = (root) => path.join(commonDir(root), 'solo-harness', 'queue.jsonl');
 // findings는 기본 작업 트리(공통 디렉터리의 부모)의 _workspace/findings/에 둔다(formats 1절). 어느 worktree에서 쓰고 읽어도 같은 곳이다.
 export const findingsDir = (root) => path.join(path.dirname(commonDir(root)), '_workspace', 'findings');
-// 나눈 diff도 같은 기본 작업 트리의 _workspace/review/에 둔다(formats 1절).
 
 export function currentTask(root) {
   return git(['rev-parse', '--abbrev-ref', 'HEAD'], root);

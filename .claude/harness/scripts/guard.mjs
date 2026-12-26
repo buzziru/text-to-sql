@@ -5,7 +5,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { projectRoot, readConfig, queuePath, findingsDir, readQueue, appendQueue, addTree, removeTree, currentTask, normPath, relPath, reasonOf, git, pending, pendingMarkdown, harnessRange, sides, staleOutputs, readRounds, findingObservations } from './lib.mjs';
+import { projectRoot, readConfig, queuePath, findingsDir, readQueue, appendQueue, addTree, removeTree, currentTask, normPath, reasonOf, git, pending, pendingMarkdown, harnessRange, sides, staleOutputs, readRounds, findingObservations } from './lib.mjs';
 
 const SCRIPTS = path.dirname(fileURLToPath(import.meta.url));
 

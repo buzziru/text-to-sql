@@ -56,7 +56,7 @@ Claude가 `src/`, `sql/`, `ontology/`를 바꾼 커밋의 메시지에는 `테�
 
 ## PR 전 검토 부르기
 
-`pr-reviewer`는 `git`을 돌리지 못한다. 볼 것 나누기 절의 `rest.diff` 경로를 지시문에 넣는다. 지시문에는 라운드, 이미 확인한 사실(돌린 검사와 결과, 2라운드면 앞 라운드의 평가 findings 경로)을 함께 둔다. 2라운드는 그때 만든 diff(수정 커밋의 diff)와 직전 지적만 넘긴다. 표시한 테스트가 있으면 `test_marks.py list` 출력과 findings 폴더 아래 `<작업>/expectations-r<N>.json`의 절대 경로를 준다. 2라운드에는 새로 표시했거나 기대값이 바뀐 테스트만 넘긴다. 검토 결과는 답 메시지로 받는다. 평가와 검토의 라운드별 판정, 지적 수와 주요 지적, 반영 커밋을 PR 첫 댓글 하나에 함께 남긴다.
+`pr-reviewer`는 `git`을 돌리지 못한다. 볼 것 나누기 절의 `rest.diff` 경로를 지시문에 넣는다. 지시문에는 라운드, 이미 확인한 사실(돌린 검사와 결과, 2라운드면 앞 라운드의 평가 findings 경로)을 함께 둔다. 2라운드는 그때 만든 diff(수정 커밋의 diff)와 직전 지적만 넘긴다. 표시한 테스트가 있으면 `test_marks.py list` 출력과 findings 폴더 아래 `<작업>/expectations-r<N>.json`의 절대 경로를 준다. 2라운드에는 새로 표시했거나 사례를 더했거나 기대값이 바뀐 테스트만 넘긴다. 검토 결과는 답 메시지로 받는다. 평가와 검토의 라운드별 판정, 지적 수와 주요 지적, 반영 커밋을 PR 첫 댓글 하나에 함께 남긴다.
 
 PR 본문을 쓰기 전에 `node .claude/harness/scripts/signals.mjs pending --task <작업> --markdown`을 돌리고, 출력이 있으면 그 절을 본문에 넣는다. PR은 작업 브랜치를 원격에 올린 뒤 `uv run --no-sync python .claude/harness/open_pr.py --head <작업> --title <제목> --body-file <파일>`로 만든다. 클라우드 세션에서는 `gh pr`이 막히므로 댓글은 `gh api repos/<소유자>/<저장소>/issues/<번호>/comments`로, 본문 고치기는 `gh api -X PATCH`로 한다.
 
@@ -78,9 +78,9 @@ PR 본문을 쓰기 전에 `node .claude/harness/scripts/signals.mjs pending --t
 
 1. 1라운드의 지적은 must와 should를 모두 고친다.
 2. 2라운드부터는 must가 있을 때만 고치고, 그때 should도 함께 고친다. must가 없으면 멈추고, 남은 should는 PR 본문과 `handoff.md`에 적어 다음 작업 PR에서 반영한다.
-3. 고친 것 가운데 다시 평가할 산출물이 있으면 다음 라운드를 돌고, 없으면 멈춘다. 다시 평가할 산출물은 `.claude/harness/config.json`의 `outputs`에서 `no_reevaluation`과 `CLAUDE.md`를 뺀 것이다. PR 검사(`pr-stale`)가 같은 기준으로 막는다.
+3. 고친 라운드에 must가 있었거나 고친 것 가운데 다시 평가할 산출물이 있으면 다음 라운드를 돌고, 둘 다 아니면 멈춘다. 다시 평가할 산출물은 `.claude/harness/config.json`의 `outputs`에서 `no_reevaluation`과 `CLAUDE.md`를 뺀 것이다. PR 검사(`pr-stale`)가 같은 기준으로 막는다.
 4. 3라운드 뒤에도 must가 남으면 사용자에게 묻는다.
 
 ### PR 전 검토 라운드
 
-검토는 한 번이 기본이다. must가 있었거나 표시한 테스트의 기대값이 바뀌었을 때만 수정 diff로 2라운드를 받는다. 평가의 다음 라운드도 돌아야 하면 같은 커밋에서 병렬로 부른다. 2라운드 뒤에도 must가 남으면 사용자에게 묻는다. 검토의 should는 고치고 다시 검토받지 않는다. 고친 문장은 바꾼 규칙이 같은 대상을 정하는 다른 정본과 어긋나지 않는지 메인이 검색해 확인한다.
+검토는 한 번이 기본이다. must가 있었거나, 표시한 테스트를 새로 더했거나(이미 표시한 테스트에 사례를 더한 것도 든다), 그 기대값이 바뀌었을 때만 수정 diff로 2라운드를 받는다. 평가의 다음 라운드도 돌아야 하면 같은 커밋에서 병렬로 부른다. 2라운드 뒤에도 must가 남으면 사용자에게 묻는다. 검토의 should는 고치고 다시 검토받지 않는다. 고친 문장은 바꾼 규칙이 같은 대상을 정하는 다른 정본과 어긋나지 않는지 메인이 검색해 확인한다.
