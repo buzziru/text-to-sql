@@ -46,11 +46,13 @@ function agentReason(root, name) {
 }
 
 // eval-write(7-3): 검증·권한 에이전트는 findings 폴더(기본 작업 트리의 _workspace/findings/) 아래에만 쓴다.
+// 질문 작성 에이전트는 테스트용 질문이 records로 공유되지 않게 _workspace/questions/ 아래에만 쓴다.
+const writeDir = (root, agent) => (agent === 'question-writer' ? path.join(root, '_workspace', 'questions') : findingsDir(root));
 function evalWrite(root, cwd, agent, filePath) {
   const reason = agentReason(root, agent);
   if (reason !== '검증' && reason !== '권한') return;
   const p = normPath(path.resolve(cwd, String(filePath)));
-  const dir = normPath(findingsDir(root));
+  const dir = normPath(writeDir(root, agent));
   if (p.startsWith(dir + '/')) return;
   deny('[guard#eval-write] 사유가 ' + reason + '인 에이전트(' + agent + ')는 ' + dir + '/ 아래에만 쓸 수 있다: ' + filePath);
 }

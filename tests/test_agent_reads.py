@@ -1,9 +1,15 @@
+import json
+import os
+import subprocess
+import sys
 from pathlib import Path
 from typing import Any, NamedTuple
 
 import agent_reads
 import pytest
 from evaluator_shell import LOOK
+
+ROOT = Path(__file__).resolve().parent.parent
 
 
 class ToolCall(NamedTuple):
@@ -81,3 +87,38 @@ def test_other_sessions_are_not_checked(tmp_path: Path) -> None:
     event = {"tool_name": "Read", "tool_input": {"file_path": "docs/plan.md"}}
     assert agent_reads.refusal(event, tmp_path) is None
     assert agent_reads.refusal({**event, "agent_type": "reader"}, tmp_path) is None
+
+
+class AgentWrite(NamedTuple):
+    agent: str
+    path: str
+    allowed: bool
+
+
+def write_is_allowed(agent: str, path: str) -> bool:
+    event = json.dumps({
+        "agent_type": agent, "tool_name": "Write", "cwd": str(ROOT), "tool_input": {"file_path": path, "content": ""},
+    })
+    env = {**os.environ, "CLAUDE_PROJECT_DIR": str(ROOT)}
+    guard, reads = (
+        subprocess.run(command, input=event, env=env, capture_output=True, text=True, encoding="utf-8")
+        for command in (
+            ["node", str(ROOT / ".claude/harness/scripts/guard.mjs")],
+            [sys.executable, str(ROOT / ".claude/hooks/agent_reads.py")],
+        )
+    )
+    assert guard.returncode == 0, guard.stderr
+    return not guard.stdout and reads.returncode == 0
+
+
+@pytest.mark.parametrize("case", [
+    AgentWrite("question-writer", "_workspace/questions/feat/a/test.jsonl", True),
+    AgentWrite("question-writer", "_workspace/questions/../findings/a.json", False),
+    AgentWrite("question-writer", "_workspace/findings/a.json", False),
+    AgentWrite("question-writer", "eval/test.jsonl", False),
+    AgentWrite("code-reviewer", "_workspace/findings/code_review/a.md", True),
+    AgentWrite("code-reviewer", "_workspace/questions/a.md", False),
+    AgentWrite("pr-reviewer", "_workspace/questions/a.json", False),
+], ids=lambda case: f"{case.agent}-{case.path}")
+def test_registered_hooks_agree_on_where_agents_write(case: AgentWrite) -> None:
+    assert write_is_allowed(case.agent, case.path) is case.allowed

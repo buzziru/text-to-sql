@@ -178,3 +178,4 @@
 | 2026-12-26 | 보완 | domain-fact | `ontology/CLAUDE.md` | 뜻을 정한 말에 여러 항목에 걸친 계산 기준도 둔다고 적음 | 일수를 세는 뜻을 더했는데 기준은 비율만 허용했음 | 장치 없음: 뜻의 종류는 코드로 가리지 못함 | 평가: PR 전 검토 1라운드 |
 | 2026-12-26 | 보완 | workflow | `eval/CLAUDE.md` | 고정한 점수를 다시 재는 조건을 `run-evaluation` 스킬에만 두고 가리킴 | 같은 조건이 계획, 폴더 규약, 스킬 세 곳에 있었음 | 장치 없음: 문장의 중복은 검토가 봄 | 평가: PR 전 검토 2라운드 |
 | 2026-12-26 | 보완 | boundary | `.claude/agents/question-writer.md`, `.claude/hooks/agent_reads.py`, `.claude/settings.json`, `.claude/skills/extend-ontology-ir/SKILL.md` | 질문 작성 에이전트가 질문을 답 메시지 대신 `_workspace/questions/`에 쓰게 하고, 다른 곳에 쓰면 막음 | 도구가 없어 테스트용 질문이 메인에게 돌아와, 설계할 때 개발용만 본다는 원칙을 지킬 수 없었음 | `.claude/hooks/agent_reads.py` | 요청: 2026-12-26 |
+| 2026-12-26 | 보완 | boundary | `.claude/harness/scripts/guard.mjs` | eval-write에 `question-writer`만 `_workspace/questions/`에 쓰는 예외를 둠 | `guard.mjs`는 findings만, `agent_reads.py`는 questions만 허용해 이 에이전트가 어디에도 쓰지 못했음 | `tests/test_agent_reads.py` | 요청: 2026-12-26 |
