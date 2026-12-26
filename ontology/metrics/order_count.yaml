@@ -18,5 +18,7 @@ metrics:
       table: gold.fact_orders
       column: order_id
 
+    default_time_dimension: purchase_date
+
     default_filters:
       - rule: valid_order

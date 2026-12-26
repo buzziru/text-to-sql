@@ -29,5 +29,7 @@ metrics:
         - freight_value
       operation: add
 
+    default_time_dimension: purchase_date
+
     default_filters:
       - rule: valid_order

@@ -18,6 +18,8 @@ metrics:
       table: gold.dim_customers
       column: customer_unique_id
 
+    default_time_dimension: first_purchase_date
+
     default_filters:
       - rule: observable
 
@@ -38,6 +40,8 @@ metrics:
     source:
       table: gold.dim_customers
       column: customer_unique_id
+
+    default_time_dimension: first_purchase_date
 
     default_filters:
       - rule: observable

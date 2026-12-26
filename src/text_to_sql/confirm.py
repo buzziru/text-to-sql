@@ -33,7 +33,7 @@ def points_to_confirm(response: Response, ontology: Ontology) -> list[str]:
     ir = response.ir
     return [*_ranges_left_out(ir), *_places_left_out(ir, ontology), *_wholes_left_out(ir), *_values_left_out(ir),
             *_percents_written_whole(ir), *_top_not_chosen(ir), *_graded_before_choosing(ir),
-            *_ranked_before_having(ir), *_last_place_first(ir)]
+            *_ranked_before_having(ir), *_last_place_first(ir), *_off_the_default_date(ir, ontology)]
 
 
 def _ranges_left_out(ir: IR) -> Iterator[str]:
@@ -172,4 +172,19 @@ def _last_place_first(ir: IR) -> Iterator[str]:
         if order.by in ranks and order.direction == "desc":
             yield (
                 f"{order.by}: 값이 순위라 desc로 정렬하면 순위가 낮은 행부터 놓인다. 1위부터 놓으려면 asc로 적는다"
+            )
+
+
+def _off_the_default_date(ir: IR, ontology: Ontology) -> Iterator[str]:
+    """기간을 지표의 기준 날짜가 아닌 날짜에만 건 지표."""
+    for metric in ir.metrics:
+        if not isinstance(metric, MetricRef) or metric.id not in ontology.metrics:
+            continue
+        defaults = {base.default_time_dimension for base in ontology.base_metrics(metric.id)} - {None}
+        ranges = {item.dimension for item in (*ir.filters, *metric.filters) if isinstance(item, TimeRangeFilter)}
+        if defaults and ranges and not defaults & ranges:
+            yield (
+                f"{metric.ref}: 기간을 {', '.join(sorted(ranges))}에 걸었는데 이 지표의 기준 날짜는 "
+                f"{', '.join(sorted(d for d in defaults if d))}다. 질문이 그 날짜를 직접 말했으면 그대로 답하고, "
+                "말하지 않았으면 기준 날짜에 건다"
             )

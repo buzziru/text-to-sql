@@ -1122,3 +1122,47 @@ NAMED_HAVINGS = {
 def test_having_on_a_name_applies_to_that_column(case: NamedHaving) -> None:
     ir = IR.model_validate({"metrics": [BUYERS, RATIO], "dimensions": [STATE], "having": [case.having]})
     assert ir.having[0].model_dump(exclude_defaults=True) == case.resolved
+
+
+TOP_SELLER = {"metric": "product_amount", "per": "seller", "top_percent": 10, "name": "top"}
+ONLY_TOP = {"dimension": "top", "op": "=", "value": True}
+
+
+def test_condition_on_a_result_dimension_moves_to_having() -> None:
+    written = {"metrics": METRIC, "dimensions": [TOP_SELLER], "filters": [dimension_filter({"name": "top"}, "=", True)]}
+    ir = IR.model_validate(written)
+    assert ir.filters == []
+    assert ir == IR.model_validate({"metrics": METRIC, "dimensions": [TOP_SELLER], "having": [ONLY_TOP]})
+
+
+PLACE_MATTERS: dict[str, dict[str, Any]] = {
+    "합계": {"totals": "all"},
+    "비중": {"metrics": [{"id": "order_count", "name": "share", "calc": [{"type": "share"}]}]},
+}
+
+
+@pytest.mark.parametrize("changed", PLACE_MATTERS.values(), ids=PLACE_MATTERS.keys())
+def test_condition_stays_when_the_place_changes_the_value(changed: dict[str, Any]) -> None:
+    filters = [dimension_filter({"name": "top"}, "=", True)]
+    with pytest.raises(ValueError, match="고르는 조건은 having에 적는다"):
+        IR.model_validate({"metrics": METRIC, "dimensions": [TOP_SELLER], "filters": filters} | changed)
+
+
+class Totaled(NamedTuple):
+    totals: str
+    op: str
+    kept: str | None
+
+
+TOTALED = {
+    "보이는 한 행의 합계": Totaled("shown", "=", None),
+    "전체의 합계": Totaled("all", "=", "all"),
+    "여러 행일 수 있음": Totaled("shown", "!=", "shown"),
+}
+
+
+@pytest.mark.parametrize("case", TOTALED.values(), ids=TOTALED.keys())
+def test_total_of_a_single_row_is_dropped(case: Totaled) -> None:
+    having = [ONLY_TOP | {"op": case.op}]
+    ir = IR.model_validate({"metrics": METRIC, "dimensions": [TOP_SELLER], "having": having, "totals": case.totals})
+    assert ir.totals == case.kept

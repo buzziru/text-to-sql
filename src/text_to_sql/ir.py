@@ -1180,6 +1180,14 @@ def _adds_nothing(divide: Divide, named: MetricRef) -> bool:
     )
 
 
+def _named_dimension(item: object) -> str | None:
+    """차원 자리에 이름만 적은 조건의 그 이름."""
+    if not isinstance(item, dict) or item.get("kind") != "dimension":
+        return None
+    dimension = item.get("dimension")
+    return dimension["name"] if isinstance(dimension, dict) and dimension.keys() == {"name"} else None
+
+
 class IR(_Model):
     """질문 하나를 적은 IR.
 
@@ -1206,10 +1214,36 @@ class IR(_Model):
     totals: Literal["all", "shown"] | None = None
     spread: Spread | None = None
 
+    @model_validator(mode="before")
+    @classmethod
+    def _move_named_filters(cls, data: object) -> object:
+        """`filters`에 결과 차원의 이름으로 적은 조건을 `having`으로 옮긴다.
+
+        `calc`, `totals`, `spread`가 있으면 어디에 거느냐에 따라 값이 달라지므로 옮기지 않는다.
+        """
+        if not isinstance(data, dict) or data.get("totals") or data.get("spread"):
+            return data
+        metrics, dimensions, filters = (data.get(key) or [] for key in ("metrics", "dimensions", "filters"))
+        if not all(isinstance(items, list) for items in (metrics, dimensions, filters)):
+            return data
+        if any(isinstance(item, dict) and item.get("calc") for item in metrics):
+            return data
+        names = {item["name"] for item in dimensions if isinstance(item, dict) and isinstance(item.get("name"), str)}
+        moved = [item for item in filters if _named_dimension(item) in names]
+        if not moved:
+            return data
+        having = [
+            {**{key: value for key, value in item.items() if key != "kind"}, "dimension": _named_dimension(item)}
+            for item in moved
+        ]
+        kept = [item for item in filters if item not in moved]
+        return {**data, "filters": kept, "having": [*(data.get("having") or []), *having]}
+
     @model_validator(mode="after")
     def _check(self) -> Self:
         object.__setattr__(self, "filters", self._with_chosen_entities())
         object.__setattr__(self, "having", self._with_columns_resolved())
+        object.__setattr__(self, "totals", self._with_needed_totals())
         self._check_divisor_names()
         object.__setattr__(self, "metrics", self._with_divisors_resolved())
         dimension_refs = [d.ref for d in self.dimensions]
@@ -1394,6 +1428,12 @@ class IR(_Model):
         """등급을 매길 개체를 고른 조건을 결과 전체에도 건다."""
         chosen = [item for ref in self.dimensions if isinstance(ref, EntityDimension) for item in ref.chosen_by]
         return [*self.filters, *(item for i, item in enumerate(chosen) if item not in [*self.filters, *chosen[:i]])]
+
+    def _with_needed_totals(self) -> Literal["all", "shown"] | None:
+        """차원마다 값 하나만 남긴 결과는 한 행이라, 보이는 행의 합계가 그 행과 같으므로 뺀다."""
+        fixed = {item.dimension for item in self.having if isinstance(item, DimensionHaving) and item.op == "="}
+        one_row = bool(self.dimensions) and {d.ref for d in self.dimensions} <= fixed
+        return None if self.totals == "shown" and one_row else self.totals
 
     def _with_columns_resolved(self) -> list[Having | ColumnHaving | DimensionHaving]:
         """`Having.metric`에 적은 지표 이름을 그 열에 거는 조건으로 바꾼다."""

@@ -182,3 +182,4 @@
 | 2026-12-26 | 보완 | method | `.claude/skills/run-evaluation/SKILL.md`, `scripts/evaluate.py`, `eval/CLAUDE.md` | 고치는 동안에는 걸리는 문항과 반대쪽 문항만 재고, 수정을 마치면 전체를 한 번 잼. `--ids`로 잰 응답도 저장함 | 문장을 고칠 때마다 전체를 쟀고, 골라 잰 응답이 남지 않아 틀린 이유를 보려고 다시 쟀음 | `tests/test_measurements.py` | 요청: 2026-12-26 |
 | 2026-12-26 | 보완 | quality | `src/CLAUDE.md` | IR 설명의 예시에 평가셋 문항과 같은 계산을 쓰지 않게 함 | IR 설명의 예시 열여섯 개가 개발용 문항과 거의 같아 IR의 점수가 부풀 수 있었음 | 장치 없음: 같은 계산인지는 사람이 판단함 | 요청: 2026-12-26 |
 | 2026-12-26 | 보완 | method | `eval/CLAUDE.md`, `.claude/skills/run-evaluation/SKILL.md` | 오역 평가셋을 없애고 틀린 적이 있는 두 문항만 개발용에 넣음 | 열 문항 가운데 여덟이 모든 측정에서 늘 맞아 따로 잴 이유가 없었음 | 장치 없음: 평가셋의 구성 | 요청: 2026-12-26 |
+| 2026-12-26 | 보완 | domain-fact | `ontology/CLAUDE.md` | `default_time_dimension`에 무엇을 적고 언제 비우는지 적음 | 지표마다 기준 날짜가 없어 같은 질문의 기간을 주문일과 수령일로 오가며 셈 | `tests/test_ontology.py`가 비운 지표를 대조 | 요청: 2026-12-26 |

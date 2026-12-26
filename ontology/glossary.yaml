@@ -39,8 +39,6 @@ defined_terms:
   - term: 두 시점 사이의 일수
     description: 시각을 버리고 날짜끼리 뺀 값. 같은 날이면 0일이다.
   - term: 기간의 기준
-    description: >
-      어느 날짜인지 밝히지 않은 기간은 주문일(purchase_date)로 본다. 배송 완료나 배송 지연처럼 주문의 상태를 이르는 말에 붙은
-      기간도 같다. 언제 도착했거나 받았는지를 물으면 수령일(delivered_date)로 본다.
+    description: 질문이 어느 날짜인지 직접 말하면 그 날짜로 세고, 말하지 않으면 지표의 기준 날짜(default_time_dimension)로 센다. 지표나 상태의 이름에 든 말(배송 완료, 지연)은 날짜를 말한 것이 아니다.
   - term: 상위 n%
     description: 전체 수에 비율을 곱해 올림한 수만큼 고른다. 값이 같으면 식별자 순서로 고른다.

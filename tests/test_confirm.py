@@ -87,6 +87,14 @@ CASES = {
     "비중 옆의 값을 숨김": Asked(
         {"metrics": [SHARE, {"id": "customer_count", "hidden": True}], "dimensions": STATE,
          "order_by": [{"by": "customer_count"}]}, 1),
+    "지연 일수의 기간을 수령일에 걺": Asked(
+        {"metrics": [{"id": "average_delay_days"}], "filters": [YEAR | {"dimension": "delivered_date"}]}, 1),
+    "지연 일수의 기간을 주문일에 걺": Asked({"metrics": [{"id": "average_delay_days"}], "filters": [YEAR]}, 0),
+    "기준 날짜와 다른 날짜에 함께 걺": Asked(
+        {"metrics": CUSTOMERS, "filters": [YEAR, YEAR | {"dimension": "first_purchase_date"}]}, 0),
+    "기준 날짜가 없는 지표": Asked({"metrics": [{"id": "product_count"}], "filters": [YEAR]}, 0),
+    "비율 지표의 기간을 분모의 기준이 아닌 날짜에 걺": Asked(
+        {"metrics": [{"id": "late_delivery_rate"}], "filters": [YEAR | {"dimension": "delivered_date"}]}, 1),
     "고객 수를 고객의 주로 나눔": Asked({"metrics": CUSTOMERS, "dimensions": STATE}, 0),
 }
 

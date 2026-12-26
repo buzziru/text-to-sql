@@ -545,3 +545,7 @@ def test_ratio_numerator_counts_within_denominator(
     key = ", ".join(keys)
     outside = f"SELECT COUNT(*) FROM ({population(numerator, key)} EXCEPT {population(denominator, key)})"
     assert fetch_row(con, outside)[0] == 0
+
+
+def test_only_the_product_catalog_has_no_default_date() -> None:
+    assert {id_ for id_, item in BASE_METRICS.items() if item.default_time_dimension is None} == {"product_count"}

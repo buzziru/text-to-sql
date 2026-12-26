@@ -158,6 +158,7 @@ class BaseMetric(_Metric):
     ]
     grain: MetricGrain
     source: MetricSource
+    default_time_dimension: Text | None = None
     default_filters: list[RuleRef]
 
 
@@ -728,6 +729,8 @@ def _missing_in_metrics(ontology: Ontology) -> Iterator[str]:
         if isinstance(item, BaseMetric):
             yield from _missing_attributes(id_, item.grain.concept, item.grain.attribute, ontology)
             yield from _missing(id_, [ref.rule for ref in item.default_filters], ontology.rules)
+            times = {ref for ref, dimension in ontology.dimensions.items() if isinstance(dimension, TimeDimension)}
+            yield from _missing(id_, [item.default_time_dimension] if item.default_time_dimension else [], times)
         else:
             yield from _missing(id_, [item.numerator, item.denominator], base_metrics)
 

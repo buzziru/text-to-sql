@@ -20,6 +20,8 @@ metrics:
       table: gold.fact_order_items
       column: seller_id
 
+    default_time_dimension: purchase_date
+
     default_filters:
       - rule: valid_order
 
@@ -43,6 +45,8 @@ metrics:
     source:
       table: gold.fact_order_items
       column: product_id
+
+    default_time_dimension: purchase_date
 
     default_filters:
       - rule: valid_order
