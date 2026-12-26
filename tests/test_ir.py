@@ -1052,6 +1052,8 @@ def test_ir_forms_match_section_2() -> None:
 
 EVERY_ORDER = {"id": "order_count", "name": "every_order", "orders": "all", "filters": [YEARS]}
 BUYERS = {"id": "customer_count", "name": "buyers", "orders": "all", "filters": [YEARS]}
+IN_SP = dimension_filter(STATE, "=", "SP")
+BY_SELLER = {"id": "order_count", "name": "by_seller", "orders": "all", "split_by": {"customer_state": "seller_state"}}
 NAMED_AS_ID = {**EVERY_ORDER, "name": "order_count"}
 RATIO = {"id": "customer_count", "name": "ratio", "calc": [{"type": "share"}]}
 
@@ -1071,9 +1073,16 @@ DIVISORS = {
     "같은 조건을 다시 적음": Divisor(
         [{**BUYERS, "calc": [divide("every_order", orders="all")]}, EVERY_ORDER],
         [{**BUYERS, "calc": [divide("order_count", orders="all", filters=[YEARS])]}, EVERY_ORDER]),
+    "나누지 않을 차원을 더 적음": Divisor(
+        [{**BUYERS, "calc": [divide("every_order", split_by={"customer_state": None})]}, EVERY_ORDER],
+        [{**BUYERS, "calc": [divide(
+            "order_count", orders="all", filters=[YEARS], split_by={"customer_state": None})]}, EVERY_ORDER]),
+    "같은 차원을 다르게 나누면 풀지 않음": Divisor(
+        [{**BUYERS, "calc": [divide("by_seller", orders="all", split_by={"customer_state": None})]}, BY_SELLER],
+        [{**BUYERS, "calc": [divide("by_seller", orders="all", split_by={"customer_state": None})]}, BY_SELLER]),
     "다른 조건을 적으면 풀지 않음": Divisor(
-        [{**BUYERS, "calc": [divide("every_order", orders="all", split_by={"customer_state": None})]}, EVERY_ORDER],
-        [{**BUYERS, "calc": [divide("every_order", orders="all", split_by={"customer_state": None})]}, EVERY_ORDER]),
+        [{**BUYERS, "calc": [divide("every_order", orders="all", filters=[IN_SP])]}, EVERY_ORDER],
+        [{**BUYERS, "calc": [divide("every_order", orders="all", filters=[IN_SP])]}, EVERY_ORDER]),
     "계산이 붙은 지표는 풀지 않음": Divisor(
         [{**BUYERS, "calc": [divide("ratio", orders="all")]}, RATIO],
         [{**BUYERS, "calc": [divide("ratio", orders="all")]}, RATIO]),

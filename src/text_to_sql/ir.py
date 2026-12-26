@@ -889,7 +889,8 @@ class Divide(Measure):
     order_item이다.
 
     `metric`에는 IR의 `metrics`에서 `calc` 없이 `name`을 붙인 지표의 이름도 적을 수 있다. 그러면 그 지표의
-    `orders`, `filters` 같은 조건까지 그대로 나눌 지표가 되므로 여기에 다시 적지 않는다.
+    `orders`, `filters` 같은 조건까지 그대로 나눌 지표가 되므로 여기에 다시 적지 않는다. `split_by`는 그 지표에 없는
+    차원을 더 적을 수 있다.
     `ValueAggregate`에 붙인 이름은 적지 못한다.
 
     `filters`, `split_by`, `each`는 `Minus`처럼 나눌 지표에만 걸린다(그날 판매 수를 앞 기간의
@@ -1177,10 +1178,13 @@ class MetricUse:
 
 
 def _adds_nothing(divide: Divide, named: MetricRef) -> bool:
-    """`divide`에 적은 조건이 비었거나 이름이 가리킨 지표의 것과 같은지."""
+    """`divide`에 적은 조건이 비었거나 이름이 가리킨 지표의 것과 같은지. `split_by`는 서로 다른 차원을 적었으면 된다."""
+    if any(named.split_by.get(key, value) != value for key, value in divide.split_by.items()):
+        return False
     return all(
         getattr(divide, name) in (field.get_default(call_default_factory=True), getattr(named, name))
         for name, field in Measure.model_fields.items()
+        if name != "split_by"
     )
 
 
@@ -1558,6 +1562,8 @@ class IR(_Model):
                     divided.add(target.ref)
                     written = Measure.model_fields.keys() & target.model_fields_set
                     fields = {name: getattr(target, name) for name in written}
+                    if calc.split_by:
+                        fields["split_by"] = target.split_by | calc.split_by
                     calcs.append(calc.model_copy(update={"metric": target.id, **fields}))
                 else:
                     calcs.append(calc)
