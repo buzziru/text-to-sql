@@ -18,6 +18,8 @@ metrics:
       table: gold.fact_orders
       column: customer_unique_id
 
+    default_time_dimension: purchase_date
+
     default_filters:
       - rule: valid_order
       - rule: repeat_customer
@@ -43,6 +45,8 @@ metrics:
         - first_purchase_at
         - second_purchase_at
       operation: days_between
+
+    default_time_dimension: first_purchase_date
 
     default_filters:
       - rule: repeat_customer

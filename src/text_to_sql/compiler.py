@@ -44,10 +44,12 @@ from text_to_sql.ir import (
     MetricUse,
     Minus,
     MovingAverage,
+    PairDimension,
     Rank,
     ResultMetric,
     RunningTotal,
     Share,
+    Spread,
     Step,
     TimeRangeFilter,
     Top,
@@ -69,6 +71,7 @@ _IS_TOTAL = "__is_total"
 TOTAL = "합계"
 _NO_DATA = "(데이터 없음)"
 _IS_EMPTY = "__is_empty"
+_COLUMN = "__column"
 
 
 @dataclass(frozen=True)
@@ -89,6 +92,19 @@ class WithoutValue:
 
 
 @dataclass(frozen=True)
+class SpreadColumn:
+    """열로 놓을 차원의 결과 열 위치, 빈 값의 이름, 집계할 행이 없는 칸의 값.
+
+    `shares_within`은 비중의 분모를 함께 쓰는 칸끼리 값이 같은 차원의 위치이고, 비중이 아니면 None이다.
+    """
+
+    place: int
+    null_label: str
+    missing: int | None
+    shares_within: tuple[int, ...] | None
+
+
+@dataclass(frozen=True)
 class Compiled:
     """`columns`는 결과 열의 이름이고 앞의 `dimensions`개가 차원이다.
 
@@ -98,6 +114,8 @@ class Compiled:
     옮긴 것이다. 둘 다 결과마다 보인다. `notes`는 그 결과에서만 조심할 점을 알리는 안내다.
     `without_values`는 가짓수를 센 값마다 결과와 함께 알릴 빈 값의 수이고, 0이면
     알리지 않는다.
+    `spread`가 있으면 `query`는 열로 펼치기 전의 행을 내고 마지막 열이 열의 순서다. 이 값이 NULL인 행은 열을
+    만들지 않고 행만 남긴다. `shown`으로 펼친다.
     """
 
     query: exp.Select
@@ -109,12 +127,49 @@ class Compiled:
     conditions: list[str]
     notes: list[str]
     without_values: list[WithoutValue]
+    spread: SpreadColumn | None = None
+
+    def shown(self, rows: Sequence[tuple[object, ...]]) -> tuple[list[str], list[tuple[object, ...]]]:
+        """`query`를 실행한 행으로 만든, 보일 열 이름과 행."""
+        if self.spread is None:
+            return self.columns, list(rows)
+        place = self.spread.place
+        placed = sorted((row for row in rows if row[-1] is not None), key=lambda row: int(str(row[-1])))
+        values = list(dict.fromkeys(row[place] for row in placed))
+        filled = {self._shared(row[:self.dimensions]) for row in placed if row[self.dimensions] is not None}
+        cells: dict[tuple[object, ...], dict[object, object]] = {}
+        for row in rows:
+            kept = tuple(value for i, value in enumerate(row[:self.dimensions]) if i != place)
+            cells.setdefault(kept, {})[row[place]] = row[self.dimensions]
+        names = [name for i, name in enumerate(self.columns[:self.dimensions]) if i != place]
+        names += [self.spread.null_label if value is None else str(value) for value in values]
+        return names, [
+            (*kept, *(
+                found.get(value, self.spread.missing if self._shared((*kept[:place], value, *kept[place:])) in filled
+                          else None)
+                for value in values
+            ))
+            for kept, found in cells.items()
+        ]
+
+    def _shared(self, values: Sequence[object]) -> tuple[object, ...]:
+        """비중의 분모를 함께 쓰는 칸끼리 같은 값. 이 값의 칸이 모두 비었으면 분모가 0이다."""
+        assert self.spread is not None
+        return tuple(values[i] for i in self.spread.shares_within or ())
 
     def sql(self, dialect: str = DIALECT) -> str:
         return self.query.sql(dialect=dialect, pretty=True)
 
 
+def _without_needless_total(ir: IR, ontology: Ontology) -> IR:
+    """차원마다 값 하나만 남긴 결과는 한 행이라, 보이는 행의 합계가 그 행과 같으므로 뺀다."""
+    fixed = {item.dimension for item in ir.having if isinstance(item, DimensionHaving) and item.op is Op.EQ}
+    names = {ref.ref for ref in with_grouped(ir.dimensions, ontology)}
+    return ir.model_copy(update={"totals": None}) if ir.totals == "shown" and names and names <= fixed else ir
+
+
 def compile_ir(ir: IR, ontology: Ontology) -> Compiled:
+    ir = _without_needless_total(ir, ontology)
     table = _Table(ir, ontology)
     metrics = {metric.ref: table.metric(metric) for metric in ir.metrics}
     tests: list[exp.Expr] = []
@@ -135,6 +190,18 @@ def compile_ir(ir: IR, ontology: Ontology) -> Compiled:
         )
         for ref in table.drops_empty
     ]
+    for metric in ir.metrics:
+        if tests and any(isinstance(calc, Rank) and calc.after_having for calc in metric.calc):
+            for window in metrics[metric.ref].find_all(exp.Window):
+                window.set("partition_by", [*(window.args.get("partition_by") or []), exp.and_(*tests)])
+    if ir.spread is not None:
+        place, chosen = table.column_places(ir.spread)
+        if table.time_to_fill() is None:
+            metrics[_COLUMN] = place
+            tests += chosen
+        else:
+            has_column = exp.and_(exp.not_(_output(_IS_EMPTY, _KEYS)), *chosen)
+            metrics[_COLUMN] = exp.case().when(has_column, place)
     query = table.query(metrics, tests)
 
     ordered = [
@@ -154,7 +221,9 @@ def compile_ir(ir: IR, ontology: Ontology) -> Compiled:
     elif ir.limit:
         query = query.order_by(*ordered).limit(ir.limit.n)
     columns = [*table.names, *(metric.ref for metric in ir.shown_metrics)]
-    if ir.totals:
+    if ir.spread is not None:
+        query = exp.select(*map(_output, [*columns, _COLUMN])).from_(query.subquery("result"))
+    elif ir.totals:
         query = _with_total(query, _total(ir, table, ontology), columns)
         ordered = [exp.Ordered(this=_output(_IS_TOTAL)), *ordered]
     elif len(ir.shown_metrics) < len(ir.metrics):
@@ -171,6 +240,7 @@ def compile_ir(ir: IR, ontology: Ontology) -> Compiled:
         conditions=conditions_of(ir, ontology),
         notes=notes_of(ir, ontology),
         without_values=table.without_values,
+        spread=table.spread_column(),
     )
 
 
@@ -269,13 +339,14 @@ class _Table:
             filters = [self._moved(item, time, before.change) for item in filters]
             if before.column is not None:
                 moved = {before.column: _interval(before.change.shift, before.change.unit)}
+        pair = next((ref for ref in self.dimensions if isinstance(ref, PairDimension) and ref not in rows), None)
         part = _Part(
             exp.select(), [ref.ref for ref in dimensions],
             adds_rows=len(dimensions) == len(self.dimensions) and not moved, moved_back=moved,
         )
         if part.adds_rows and before is None:
             self._rows_from.append((dimensions, filters))
-        use = MetricUse(VALUE, metric, measure.params, measure.orders, dimensions, filters)
+        use = MetricUse(VALUE, metric, measure.params, measure.orders, dimensions, filters, having_pair=pair)
         is_moved = before is not None and filters != [*self._ir.filters, *measure.filters]
         self._counts.append((use, before.change if before is not None and is_moved else None))
         if measure.each is not None:
@@ -291,6 +362,41 @@ class _Table:
             for base in self._bases(use)
         ]
         return ratio(*values) if len(values) > 1 else values[0]
+
+    def column_places(self, spread: Spread) -> tuple[exp.Expr, list[exp.Expr]]:
+        """열로 놓을 차원값의 순서와, 열이 될 값만 남기는 조건."""
+        order = [exp.Ordered(this=_sort_key(spread.dimension, self.dimensions, _KEYS), nulls_first=False)]
+        if spread.n is None:
+            return _dense_rank(order), []
+        [metric] = self._ir.shown_metrics
+        source = metric if isinstance(metric, ValueAggregate) else metric.id
+        whole = self.value(source, metric, None, [spread.dimension])
+        is_left_out = exp.or_(
+            self.dimension_test(DimensionHaving(dimension=spread.dimension, op=Op.IS_NULL)),
+            *(
+                exp.not_(exp.paren(self.dimension_test(having))) for having in self._ir.having
+                if isinstance(having, DimensionHaving) and having.dimension == spread.dimension
+            ),
+        )
+        place = _dense_rank([
+            exp.Ordered(this=is_left_out), exp.Ordered(this=whole, desc=True, nulls_first=False), *order
+        ])
+        return place, [exp.not_(exp.paren(is_left_out.copy())), place.copy() <= exp.Literal.number(spread.n)]
+
+    def spread_column(self) -> SpreadColumn | None:
+        spread = self._ir.spread
+        if spread is None:
+            return None
+        [metric] = self._ir.shown_metrics
+        [use] = [use for use in self._ir.metric_uses() if use.name == metric.ref and use.per is None][:1]
+        shares = [calc for calc in metric.calc if isinstance(calc, Share)]
+        is_cut = any(not isinstance(having, DimensionHaving) for having in self._ir.having)
+        fills = self._is_filled(use) and metric.each is None and metric.calc in ([], shares[:1]) and not is_cut
+        within = tuple(
+            self.names.index(name) for name in grouped_names(shares[0].within, self._ir.dimensions, self._ontology)
+        ) if shares else None
+        label = next(iter(self._empty_names[spread.dimension]), "값 없음")
+        return SpreadColumn(self.names.index(spread.dimension), label, 0 if fills else None, within)
 
     def dimension_test(self, having: DimensionHaving) -> exp.Expr:
         """결과 행의 차원값에 거는 조건. 빈 값은 그 이름을 값으로 본다."""
@@ -332,7 +438,7 @@ class _Table:
         """지표 식에 쓴 집계를 결합하고 `tests`를 만족하는 행만 남긴 결과."""
         first, *others = self._ir.metrics
         time = self.time_to_fill()
-        is_plain = not (others or tests or first.calc or self._is_total or time)
+        is_plain = not (others or tests or first.calc or self._is_total or time or self._ir.spread)
         if is_plain and len(self._parts) == 1:
             query = self._parts[0].query.copy()
             query.expressions[-1].set("alias", exp.to_identifier(first.ref, quoted=True))
@@ -346,7 +452,9 @@ class _Table:
         """결과를 나누는 차원 가운데 이어지는 기간이 하나면 그 차원.
 
         다른 차원과 함께 나누면서 결과 행을 고르는 IR이면 None이다. 데이터가 없다는 행이 고른 행에 섞이기 때문이다.
+        열로 펼치는 IR은 행에 기간 하나만 남을 때만 채운다.
         """
+        spread = self._ir.spread
         times = [
             ref for ref in self.dimensions
             if isinstance(ref, DimensionRef) and ref.grain is not None and not ref.grain.is_extracted
@@ -354,6 +462,8 @@ class _Table:
         if len(times) != 1:
             return None
         [time] = times
+        if spread is not None and (len(self.dimensions) > 2 or time.ref == spread.dimension):
+            return None
         limit = self._ir.limit
         chooses_rows = bool(self._ir.having) or (limit is not None and time.ref not in (limit.per or []))
         return None if len(self.dimensions) > 1 and chooses_rows else time
@@ -366,7 +476,8 @@ class _Table:
         periods = self._periods(ref)
         if len(self.dimensions) == 1:
             return query.with_(_KEYS, as_=exp.union(shown, *periods, distinct=True))
-        for column, metric in zip(query.expressions[len(self.names):], self._ir.metrics, strict=True):
+        columns = query.expressions[len(self.names):][:len(self._ir.metrics)]
+        for column, metric in zip(columns, self._ir.metrics, strict=True):
             for window in column.find_all(exp.Window):
                 window.set("partition_by", [*(window.args.get("partition_by") or []), _output(_IS_EMPTY, _KEYS)])
             if self._is_blank_without_rows(metric, ref):
@@ -601,6 +712,10 @@ def _without_values(
             query = without_value(metric, use, ontology)
             found[key] = WithoutValue(column, metric.ref, label, row_concept(metric.per, ontology), change, query)
     return list(found.values())
+
+
+def _dense_rank(order: list[exp.Ordered]) -> exp.Expr:
+    return exp.Window(this=exp.Anonymous(this="DENSE_RANK"), order=exp.Order(expressions=order))
 
 
 def _output(name: str, table: str | None = None) -> exp.Column:

@@ -1,4 +1,5 @@
 import json
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, NamedTuple
 
@@ -13,6 +14,7 @@ from evaluate import (
     read_rows,
     right_at_first,
     summary,
+    trial_path,
     unused,
 )
 
@@ -117,6 +119,14 @@ def test_an_earlier_record_is_not_overwritten(tmp_path: Path) -> None:
     (tmp_path / "old.jsonl").touch()
     with pytest.raises(SystemExit, match="이미 쟀다"):
         unused(tmp_path / "old.jsonl")
+
+
+def test_trials_of_one_commit_are_kept_apart(tmp_path: Path) -> None:
+    first, second = (
+        trial_path(tmp_path, "feat/x", "dev-abc", datetime(2026, 12, 26, 9, 0, at, tzinfo=UTC)) for at in (1, 2)
+    )
+    assert first != second
+    assert first.parent == second.parent == tmp_path / "_workspace" / "tmp" / "feat" / "x" / "runs"
 
 
 def test_first_response_counts_even_when_it_was_looked_at_again() -> None:

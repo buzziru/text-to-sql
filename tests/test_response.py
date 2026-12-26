@@ -4,7 +4,7 @@ import pytest
 from pydantic import TypeAdapter, ValidationError
 
 from text_to_sql.ontology import load_ontology
-from text_to_sql.response import Response, validate_response
+from text_to_sql.response import Response, response_problems, validate_response
 
 ONTOLOGY = load_ontology()
 RESPONSE: TypeAdapter[Response] = TypeAdapter(Response)
@@ -70,3 +70,13 @@ def test_clarification_must_match_the_glossary(case: Mismatch) -> None:
 def test_answer_reports_the_problems_of_its_ir() -> None:
     response = RESPONSE.validate_python({"kind": "answer", "ir": {"metrics": [{"id": "없는_지표"}]}})
     assert validate_response(response, ONTOLOGY).missing
+
+
+def test_condition_per_dimension_is_sent_to_having() -> None:
+    busy = {"kind": "metric", "metric": "order_count", "per": "customer_state", "op": ">=", "value": 20}
+    response = RESPONSE.validate_python(
+        {"kind": "answer", "ir": {"metrics": [{"id": "order_count"}], "filters": [busy]}}
+    )
+    problems = response_problems(response, ONTOLOGY)
+    assert len(problems) == 1
+    assert "having에 적고" in problems[0]

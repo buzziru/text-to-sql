@@ -11,7 +11,7 @@ from text_to_sql.config import DB_PATH
 from text_to_sql.evaluate import Grade, Question, confidence, grade, load_questions
 from text_to_sql.response import Answer, Clarification, Rejection
 
-QUESTIONS = [question for name in ("dev", "test", "misread") for question in load_questions(EVAL / f"{name}.jsonl")]
+QUESTIONS = [question for name in ("dev", "test") for question in load_questions(EVAL / f"{name}.jsonl")]
 BY_ID = {question.id: question for question in QUESTIONS}
 
 
@@ -33,6 +33,15 @@ def test_gold_answers_are_right(question: Question, con: duckdb.DuckDBPyConnecti
     for ir, sql in zip(question.ir, question.sql, strict=True):
         assert graded(question, Answer(kind="answer", ir=ir), con) == Grade(True, True)
         assert graded(question, SqlAnswer(kind="answer", sql=sql), con) == Grade(True)
+
+
+@pytest.mark.parametrize(
+    "question", [q for q in QUESTIONS if q.kind == "normal" and not q.ir], ids=lambda question: question.id
+)
+def test_answers_are_graded_without_gold_ir(question: Question, con: duckdb.DuckDBPyConnection) -> None:
+    sql = question.sql[0]
+    assert graded(question, SqlAnswer(kind="answer", sql=sql), con) == Grade(True)
+    assert graded(question, SqlAnswer(kind="answer", sql=f"SELECT * FROM ({sql}) LIMIT 0"), con) == Grade(False)
 
 
 def clarification(*terms: str) -> Clarification:

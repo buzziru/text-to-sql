@@ -19,6 +19,8 @@ metrics:
       table: gold.fact_orders
       column: order_id
 
+    default_time_dimension: purchase_date
+
     default_filters:
       - rule: valid_order
       - rule: late_delivery
@@ -40,6 +42,8 @@ metrics:
     source:
       table: gold.fact_orders
       column: order_id
+
+    default_time_dimension: purchase_date
 
     default_filters:
       - rule: valid_order
@@ -67,6 +71,8 @@ metrics:
         - delivered_at
       operation: days_between
 
+    default_time_dimension: purchase_date
+
     default_filters:
       - rule: valid_order
       - rule: late_delivery
@@ -93,6 +99,8 @@ metrics:
         - purchased_at
         - delivered_at
       operation: days_between
+
+    default_time_dimension: purchase_date
 
     default_filters:
       - rule: valid_order

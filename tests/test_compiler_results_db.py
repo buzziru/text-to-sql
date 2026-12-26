@@ -838,6 +838,7 @@ LINES = """, lines AS (
     SELECT order_id, product_id, seller_id, COALESCE(product_category_name_english, {}) AS category
     FROM silver.order_items JOIN gold.dim_products USING (product_id))"""
 BY_CATEGORY = {"pair": "product_category", "name": "category"}
+DEAR = {"kind": "dimension", "dimension": {"id": "item_price"}, "op": ">=", "value": 100}
 PAIR_CASES = [
     *(
         Case(
@@ -899,6 +900,35 @@ PAIR_CASES = [
         WHERE x.category < y.category AND o.order_status {} GROUP BY 1, 2""",
         "= 'canceled'", "= 'delivered'",
     ),
+    Case(
+        "share_of_orders_with_a_pair",
+        {"metrics": [{"id": "order_count", "calc": [SHARE]}], "dimensions": [BY_CATEGORY]},
+        LINES.format("NULL") + """, pairs AS (
+            SELECT DISTINCT x.order_id, x.category AS a, y.category AS b
+            FROM lines x JOIN lines y ON x.order_id = y.order_id AND x.category < y.category
+            WHERE x.order_id IN (SELECT order_id FROM d))
+        SELECT a, b, COUNT(*) / (SELECT COUNT({} order_id) FROM pairs) FROM pairs GROUP BY 1, 2""",
+        "DISTINCT", "",
+    ),
+    Case(
+        "a_condition_on_items_holds_for_both_sides",
+        {"metrics": [{"id": "order_count"}, {"id": "order_count", "name": "part", "calc": [SHARE]}],
+         "dimensions": [{"pair": "product", "name": "sold"}], "filters": [DEAR]},
+        """, pairs AS (
+            SELECT DISTINCT x.order_id, x.product_id AS a, y.product_id AS b
+            FROM i x JOIN i y ON x.order_id = y.order_id AND x.product_id < y.product_id
+            WHERE x.price >= 100 {} y.price >= 100)
+        SELECT a, b, COUNT(*), COUNT(*) / (SELECT COUNT(DISTINCT order_id) FROM pairs) FROM pairs GROUP BY 1, 2""",
+        "AND", "OR",
+    ),
+    Case(
+        "both_sides_come_from_the_same_seller",
+        {"metrics": [{"id": "order_count"}],
+         "dimensions": [{"pair": "product", "same": ["seller"], "name": "sold"}]},
+        """SELECT x.product_id, y.product_id, COUNT(DISTINCT x.order_id)
+        FROM i x JOIN i y ON x.order_id = y.order_id AND x.product_id < y.product_id {} GROUP BY 1, 2""",
+        "AND x.seller_id = y.seller_id", "",
+    ),
 ]
 TOP_MONTHS = {"order_by": [{"by": "n", "direction": "desc"}], "limit": {"n": 3}}
 HIDDEN_COUNT = {"id": "order_count", "name": "n", "hidden": True}
@@ -942,8 +972,53 @@ HIDDEN_CASES = [
         "g > 0", "TRUE",
     ),
 ]
+BUSY = {"kind": "metric", "per": "seller", "metric": "order_count", "filters": [YEAR], "op": ">=", "value": 50}
+SELLERS_IN_YEAR = f""", s AS (
+    SELECT seller_id, SUM(price) AS amount, COUNT(DISTINCT order_id) AS orders FROM i WHERE {IN_YEAR} GROUP BY 1)"""
+FREIGHT_RANK = {"id": "freight_amount", "name": "place", "calc": [
+    {"type": "divide", "metric": "order_count"}, {"type": "rank", "after_having": True}]}
+CHOSEN_CASES = [
+    Case(
+        "tiers_of_different_sizes_round_up",
+        {"metrics": [{"id": "seller_count"}], "filters": [YEAR],
+         "dimensions": [per_seller("product_amount", {"top_percent": [5, 20], "filters": [YEAR]})]},
+        SELLERS_IN_YEAR + """, r AS (
+            SELECT ROW_NUMBER() OVER (ORDER BY amount DESC, seller_id) AS n, COUNT(*) OVER () AS total FROM s)
+        SELECT CASE WHEN n <= {0}(total * 0.05) THEN '상위 5%' WHEN n <= {0}(total * 0.2) THEN '상위 5~20%'
+            ELSE '나머지' END, COUNT(*) FROM r GROUP BY 1""",
+        "CEIL", "FLOOR",
+    ),
+    Case(
+        "grades_among_chosen_sellers",
+        {"metrics": [{"id": "seller_count"}], "filters": [YEAR],
+         "dimensions": [per_seller("product_amount", {"ntile": 4, "filters": [YEAR, BUSY]})]},
+        SELLERS_IN_YEAR + """, r AS (
+            SELECT orders, NTILE(4) OVER (ORDER BY amount DESC, seller_id) AS grade FROM s WHERE {})
+        SELECT grade, COUNT(*) FROM r WHERE orders >= 50 GROUP BY 1""",
+        "orders >= 50", "TRUE",
+    ),
+    Case(
+        "rank_of_a_ratio_among_rows_kept_by_having",
+        {"metrics": [FREIGHT_RANK], "dimensions": [STATE], "filters": [YEAR],
+         "having": [{"metric": "order_count", "op": ">=", "value": 1000}]},
+        f""", m AS (
+            SELECT customer_state AS s, SUM(freight_value) / COUNT(DISTINCT order_id) AS f,
+                COUNT(DISTINCT order_id) AS n FROM i WHERE {IN_YEAR} GROUP BY 1),
+        r AS (SELECT s, n, RANK() OVER (ORDER BY f DESC) AS place FROM m WHERE {{}})
+        SELECT s, place FROM r WHERE n >= 1000""",
+        "n >= 1000", "TRUE",
+    ),
+    Case(
+        "product_attribute_averaged_over_orders_of_every_status",
+        {"metrics": [{"aggregate": "avg", "of": {"id": "product_photo_count"}, "per": "product", "orders": "all",
+                      "name": "photos"}], "filters": [HALF]},
+        f"""SELECT AVG(product_photos_qty) FROM gold.dim_products WHERE product_id IN (
+            SELECT product_id FROM gold.fact_order_items WHERE {IN_HALF} AND {{}})""",
+        "TRUE", "order_status = 'delivered'",
+    ),
+]
 CASES = [*PAIR_CASES, *ENTITY_CASES, *SPLIT_CASES, *EACH_CASES, *CALC_CASES, *HAVING_CASES, *TOTAL_CASES, *TIME_CASES,
-         *HIDDEN_CASES]
+         *HIDDEN_CASES, *CHOSEN_CASES]
 
 
 @pytest.mark.parametrize("case", CASES, ids=[case.name for case in CASES])
@@ -1513,6 +1588,100 @@ def test_times_recorded_out_of_order_are_noted(case: OrderCase) -> None:
     assert found == ([f"{case.names}: 기록된 순서가 뒤바뀐 경우가 섞여 있을 수 있다."] if case.names else [])
 
 
+class SpreadCase(NamedTuple):
+    ir: dict[str, Any]
+    sql: str
+    names: list[str]
+
+
+TOP_STATES = f"""
+SELECT mon, COUNT(*) FILTER (customer_state = 'SP'), COUNT(*) FILTER (customer_state = 'RJ')
+FROM d WHERE {IN_HALF} GROUP BY 1 ORDER BY 1"""
+ORDERS_BY_MONTH: dict[str, Any] = {
+    "metrics": [{"id": "order_count"}], "dimensions": [MONTH, STATE], "filters": [HALF],
+    "order_by": [{"by": "purchase_date"}],
+}
+
+
+@pytest.mark.parametrize("case", [
+    SpreadCase({**ORDERS_BY_MONTH, "spread": {"dimension": "customer_state", "n": 2}}, TOP_STATES,
+               ["purchase_date", "SP", "RJ"]),
+    SpreadCase(
+        {**ORDERS_BY_MONTH, "metrics": [{"id": "order_count", "calc": [{**SHARE, "within": ["purchase_date"]}]}],
+         "spread": {"dimension": "customer_state", "n": 2}},
+        TOP_STATES.replace("SP')", "SP') / COUNT(*)").replace("RJ')", "RJ') / COUNT(*)"),
+        ["purchase_date", "SP", "RJ"]),
+    SpreadCase(
+        {**ORDERS_BY_MONTH, "dimensions": [STATE, MONTH], "order_by": [{"by": "customer_state"}],
+         "filters": [during("2018-01-01", "2018-03-01")], "spread": {"dimension": "purchase_date"}},
+        """SELECT customer_state, COUNT(*) FILTER (mon = '2018-01-01'), COUNT(*) FILTER (mon = '2018-02-01')
+        FROM d WHERE purchased_at >= '2018-01-01' AND purchased_at < '2018-03-01' GROUP BY 1 ORDER BY 1""",
+        ["customer_state", "2018-01-01", "2018-02-01"]),
+    SpreadCase(
+        {**ORDERS_BY_MONTH, "having": [{"metric": "order_count", "op": ">=", "value": 700}],
+         "spread": {"dimension": "customer_state", "n": 2}},
+        f"""SELECT mon, CASE WHEN sp >= 700 THEN sp END, CASE WHEN rj >= 700 THEN rj END
+        FROM ({TOP_STATES.replace("SP')", "SP') AS sp").replace("RJ')", "RJ') AS rj")}) ORDER BY 1""",
+        ["purchase_date", "SP", "RJ"]),
+    SpreadCase(
+        {**ORDERS_BY_MONTH, "having": [{"dimension": "customer_state", "op": "!=", "value": "SP"}],
+         "spread": {"dimension": "customer_state", "n": 1}},
+        f"SELECT mon, COUNT(*) FILTER (customer_state = 'RJ') FROM d WHERE {IN_HALF} GROUP BY 1 ORDER BY 1",
+        ["purchase_date", "RJ"]),
+    SpreadCase(
+        {**ORDERS_BY_MONTH, "filters": [during("2016-10-01", "2017-02-01")],
+         "spread": {"dimension": "customer_state", "n": 1}},
+        """SELECT m.mon, COUNT(d.mon) FROM (
+            VALUES (DATE '2016-10-01'), (DATE '2016-11-01'), (DATE '2016-12-01'), (DATE '2017-01-01')
+        ) AS m(mon) LEFT JOIN d ON d.mon = m.mon AND d.customer_state = 'SP' GROUP BY 1 ORDER BY 1""",
+        ["purchase_date", "SP"]),
+], ids=[
+    "top_values", "share_before_choosing_columns", "every_value", "cells_cut_by_a_condition_are_blank",
+    "columns_are_chosen_after_a_condition_on_them", "periods_without_rows",
+])
+def test_spread_puts_values_in_columns(con: duckdb.DuckDBPyConnection, case: SpreadCase) -> None:
+    result = compiled(case.ir)
+    names, rows = result.shown(con.sql(result.sql()).fetchall())
+    assert names == case.names
+    assert same_result(con.sql(FACTS + case.sql).fetchall(), rows, 1, [0])
+
+
+class BlankCell(NamedTuple):
+    calc: list[dict[str, Any]]
+    metric: str
+    blank: int | None
+
+
+BLANK_CELLS = {
+    "count": BlankCell([], "payment_count", 0),
+    "sum": BlankCell([], "payment_amount", 0),
+    "share_of_row": BlankCell([{**SHARE, "within": ["customer_state"]}], "payment_amount", 0),
+    "share_of_column": BlankCell([{**SHARE, "within": ["payment_type"]}], "payment_amount", 0),
+    "ratio": BlankCell([{"type": "divide", "metric": "order_count"}], "payment_amount", None),
+}
+
+
+@pytest.mark.parametrize("case", BLANK_CELLS.values(), ids=BLANK_CELLS.keys())
+def test_cells_without_rows_follow_the_metric(con: duckdb.DuckDBPyConnection, case: BlankCell) -> None:
+    result = compiled({
+        "metrics": [{"id": case.metric, "name": "value", "calc": case.calc}],
+        "dimensions": [STATE, {"id": "payment_type"}], "spread": {"dimension": "payment_type"},
+    })
+    names, rows = result.shown(con.sql(result.sql()).fetchall())
+    (roraima,) = [dict(zip(names, row, strict=True)) for row in rows if row[0] == "RR"]
+    assert roraima["voucher"] == case.blank
+    assert roraima["credit_card"]
+
+
+def test_share_is_blank_when_its_denominator_is_zero() -> None:
+    result = compiled({
+        "metrics": [{"id": "payment_amount", "name": "value", "calc": [{**SHARE, "within": ["customer_state"]}]}],
+        "dimensions": [STATE, {"id": "payment_type"}], "spread": {"dimension": "payment_type"},
+    })
+    _, rows = result.shown([("A", "x", None, 1), ("B", "x", 0.4, 1), ("B", "y", 0.6, 2)])
+    assert rows == [("A", None, None), ("B", 0.4, 0.6)]
+
+
 class SameDayCase(NamedTuple):
     query: dict[str, Any]
     noted: bool
@@ -1534,6 +1703,39 @@ SAME_DAY_CASES = [
 @pytest.mark.parametrize("case", SAME_DAY_CASES)
 def test_merging_orders_of_a_day_is_noted(case: SameDayCase) -> None:
     assert (SAME_DAY_NOTE in compiled(case.query).notes) == case.noted
+
+
+class JudgedCase(NamedTuple):
+    query: dict[str, Any]
+    noted: bool
+
+
+JUDGED_CASES = {
+    "rate": JudgedCase({"metrics": [{"id": "repeat_rate_within", "params": {"days": 90}}]}, True),
+    "count": JudgedCase({"metrics": [{"id": "repeat_customer_count_within", "params": {"days": 90}}]}, True),
+    "filter": JudgedCase(
+        {"metrics": [{"id": "product_amount"}],
+         "filters": [{"kind": "segment", "rule": "repeat_within", "params": {"days": 90}}]}, True),
+    "late_orders": JudgedCase({"metrics": [{"id": "late_order_count"}]}, False),
+}
+
+
+@pytest.mark.parametrize("case", JUDGED_CASES.values(), ids=JUDGED_CASES.keys())
+def test_customers_a_rule_can_judge_are_noted(case: JudgedCase) -> None:
+    assert any("관측 종료일" in note for note in compiled(case.query).notes) == case.noted
+
+
+def test_repeat_count_and_rate_use_the_same_customers(con: duckdb.DuckDBPyConnection) -> None:
+    days = {"days": 90}
+    result = compiled({"metrics": [
+        {"id": "repeat_customer_count_within", "params": days}, {"id": "observable_customer_count", "params": days},
+        {"id": "repeat_rate_within", "params": days},
+        {"id": "customer_count", "name": "chosen", "filters": [
+            {"kind": "segment", "rule": "repeat_within", "params": days}]},
+    ]})
+    ((repeated, observable, rate, chosen),) = con.sql(result.sql()).fetchall()
+    assert rate == repeated / observable
+    assert chosen == repeated
 
 
 def test_notes_of_the_dimension_are_shown_once() -> None:
@@ -1583,3 +1785,40 @@ def test_month_without_orders_stays_when_split_by_entity_groups(con: duckdb.Duck
     assert con.sql("SELECT COUNT(*) FROM gold.fact_orders WHERE order_status = 'delivered' "
                    "AND DATE_TRUNC('month', purchased_at) = DATE '2016-11-01'").fetchall() == [(0,)]
     assert [row for row in rows if row[0] == november] == [(november, None, 0)]
+
+
+def test_cell_of_a_share_is_blank_when_its_denominator_has_no_rows() -> None:
+    result = compiled({
+        "metrics": [{"id": "order_count", "calc": [{**SHARE, "within": ["purchase_date", "customer_state"]}]}],
+        "dimensions": [MONTH, {"id": "payment_type"}, STATE], "spread": {"dimension": "customer_state"},
+    })
+    rows = [("1월", "boleto", "SP", 1.0, 1), ("2월", "boleto", "SP", 1.0, 1), ("2월", "voucher", "RJ", 1.0, 2)]
+    assert result.shown(rows)[1] == [
+        ("1월", "boleto", 1.0, None), ("2월", "boleto", 1.0, 0), ("2월", "voucher", 0, 1.0),
+    ]
+
+
+class Totaled(NamedTuple):
+    dimension: dict[str, Any]
+    condition: dict[str, Any]
+    totals: str
+    is_kept: bool
+
+
+TOP_SELLER = {"metric": "product_amount", "per": "seller", "top_percent": 10, "name": "top"}
+TOTALED = {
+    "보이는 한 행의 합계": Totaled(TOP_SELLER, {"dimension": "top", "op": "=", "value": True}, "shown", False),
+    "전체의 합계": Totaled(TOP_SELLER, {"dimension": "top", "op": "=", "value": True}, "all", True),
+    "여러 행일 수 있음": Totaled(TOP_SELLER, {"dimension": "top", "op": "!=", "value": True}, "shown", True),
+    "이름이 같은 도시가 여러 주에 있음": Totaled(
+        {"id": "customer_city"}, {"dimension": "customer_city", "op": "=", "value": "santa rita"}, "shown", True),
+}
+
+
+@pytest.mark.parametrize("case", TOTALED.values(), ids=TOTALED.keys())
+def test_total_of_a_single_row_is_dropped(case: Totaled) -> None:
+    result = compiled({
+        "metrics": [{"id": "order_count"}], "dimensions": [case.dimension], "having": [case.condition],
+        "totals": case.totals,
+    })
+    assert result.has_total == case.is_kept

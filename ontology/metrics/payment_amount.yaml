@@ -22,5 +22,7 @@ metrics:
       table: gold.fact_payments
       column: payment_value
 
+    default_time_dimension: purchase_date
+
     default_filters:
       - rule: valid_order

@@ -33,7 +33,9 @@ def main(question: str, model: str, effort: Effort) -> None:
         if isinstance(reply.response, Answer):
             compiled = compile_ir(reply.response.ir, ontology)
             print("SQL:", compiled.sql())
-            for row in con.execute(compiled.sql()).fetchmany(SHOWN_ROWS):
+            columns, rows = compiled.shown(con.execute(compiled.sql()).fetchall())
+            print("열:", ", ".join(columns))
+            for row in rows[:SHOWN_ROWS]:
                 print(row)
             print("기준:", ", ".join(compiled.basis))
             print("조건:", " / ".join(compiled.conditions))

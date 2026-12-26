@@ -15,6 +15,7 @@ READABLE = {
 }
 WRITABLE = {
     "code-reviewer": ("_workspace/findings/code_review",),
+    "question-writer": ("_workspace/questions",),
 }
 
 

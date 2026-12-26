@@ -26,16 +26,40 @@ DROP = {"id": "product_amount", "name": "drop", "calc": [
     {"type": "change", "time_dimension": "purchase_date", "shift": 1, "unit": "month", "output": "pct_change"}]}
 SHARE = {"id": "customer_count", "name": "share", "calc": [{"type": "share"}]}
 
+GRADES = {"metric": "product_amount", "per": "seller", "ntile": 4, "name": "grade"}
+BUSY = {"kind": "metric", "metric": "order_count", "per": "seller", "op": ">=", "value": 50}
+PLACE = {"id": "order_count", "name": "place"}
+RANKED = {"dimensions": STATE, "having": [{"metric": "order_count", "op": ">=", "value": 300}]}
+NEW = YEAR | {"dimension": "first_purchase_date"}
+FIRST_ORDER = {"kind": "dimension", "dimension": {"id": "purchase_number"}, "op": "=", "value": 1}
+
 CASES = {
     "바깥 기간이 걸리지 않는 상위 비율": Asked(
         {"metrics": [{"id": "product_amount"}], "dimensions": [TOP], "filters": [YEAR], "having": [CHOSEN]}, 1),
     "바깥 기간이 걸리지 않는 개체 조건": Asked({"metrics": CUSTOMERS, "filters": [YEAR, REPEAT]}, 1),
+    "주문 안에서 세는 조건": Asked({"metrics": CUSTOMERS, "filters": [
+        YEAR, {**REPEAT, "metric": "order_item_count", "per": ["order", "product"]}]}, 0),
     "지표에 건 기간": Asked({"metrics": [{"id": "customer_count", "filters": [YEAR, REPEAT]}]}, 1),
     "기간을 적음": Asked({"metrics": CUSTOMERS, "filters": [YEAR, {**REPEAT, "filters": [YEAR]}]}, 0),
     "전체 기간이라고 적음": Asked({"metrics": CUSTOMERS, "filters": [YEAR, {**REPEAT, "filters": []}]}, 0),
     "바깥에 기간이 없음": Asked({"metrics": CUSTOMERS, "filters": [REPEAT]}, 0),
     "판매자 수를 고객의 주로 나눔": Asked({"metrics": [{"id": "seller_count"}], "dimensions": STATE}, 1),
     "분모의 판매자 수를 고객의 주로 나눔": Asked({"metrics": [PER_SELLER], "dimensions": STATE}, 1),
+    "고르기 전의 판매자에서 매긴 등급": Asked(
+        {"metrics": CUSTOMERS, "dimensions": [GRADES], "filters": [BUSY]}, 1),
+    "고른 판매자끼리 매긴 등급": Asked(
+        {"metrics": CUSTOMERS, "dimensions": [{**GRADES, "filters": [BUSY]}]}, 0),
+    "다른 개체를 고른 등급": Asked(
+        {"metrics": CUSTOMERS, "dimensions": [GRADES], "filters": [REPEAT]}, 0),
+    "빠지는 행까지 넣은 순위": Asked({**RANKED, "metrics": [{**PLACE, "calc": [{"type": "rank"}]}]}, 1),
+    "빠지는 행까지 넣는다고 적은 순위": Asked(
+        {**RANKED, "metrics": [{**PLACE, "calc": [{"type": "rank", "after_having": False}]}]}, 0),
+    "꼴찌부터 놓은 순위": Asked({"metrics": [{**PLACE, "calc": [{"type": "rank"}]}], "dimensions": STATE,
+        "order_by": [{"by": "place", "direction": "desc"}]}, 1),
+    "1위부터 놓은 순위": Asked({"metrics": [{**PLACE, "calc": [{"type": "rank"}]}], "dimensions": STATE,
+        "order_by": [{"by": "place"}]}, 0),
+    "순위 옆의 값으로 정렬함": Asked({"metrics": [{"id": "order_count"}, {**PLACE, "calc": [{"type": "rank"}]}],
+        "dimensions": STATE, "order_by": [{"by": "order_count", "direction": "desc"}]}, 0),
     "판매자의 주로 나눔": Asked(
         {"metrics": [{"id": "seller_count", "split_by": {"customer_state": "seller_state"}}], "dimensions": STATE}, 0),
     "고객의 주가 맞다고 적음": Asked({"metrics": [{"id": "seller_count", "split_by": {}}], "dimensions": STATE}, 0),
@@ -67,6 +91,34 @@ CASES = {
     "비중 옆의 값을 숨김": Asked(
         {"metrics": [SHARE, {"id": "customer_count", "hidden": True}], "dimensions": STATE,
          "order_by": [{"by": "customer_count"}]}, 1),
+    "등급의 매출에 개체 조건만 있고 기간이 없음": Asked(
+        {"metrics": [{"id": "seller_count"}], "filters": [YEAR, BUSY | {"filters": [YEAR]}],
+         "dimensions": [GRADES | {"filters": [BUSY | {"filters": [YEAR]}]}]}, 1),
+    "등급의 매출에 개체 조건과 기간이 있음": Asked(
+        {"metrics": [{"id": "seller_count"}], "filters": [YEAR, BUSY | {"filters": [YEAR]}],
+         "dimensions": [GRADES | {"filters": [YEAR, BUSY | {"filters": [YEAR]}]}]}, 0),
+    "지연 일수의 기간을 수령일에 걺": Asked(
+        {"metrics": [{"id": "average_delay_days"}], "filters": [YEAR | {"dimension": "delivered_date"}]}, 1),
+    "지연 일수의 기간을 주문일에 걺": Asked({"metrics": [{"id": "average_delay_days"}], "filters": [YEAR]}, 0),
+    "기준 날짜와 다른 날짜에 함께 걺": Asked(
+        {"metrics": CUSTOMERS, "filters": [YEAR, YEAR | {"dimension": "first_purchase_date"}]}, 0),
+    "고객 수의 기간을 고객의 첫 구매일에 걺": Asked(
+        {"metrics": CUSTOMERS, "filters": [YEAR | {"dimension": "first_purchase_date"}]}, 0),
+    "판매자 수의 기간을 판매자의 첫 판매일에 걺": Asked(
+        {"metrics": [{"id": "seller_count"}], "filters": [YEAR | {"dimension": "seller_first_sale_date"}]}, 0),
+    "매출의 기간을 수령일에 걺": Asked(
+        {"metrics": [{"id": "product_amount"}], "filters": [YEAR | {"dimension": "delivered_date"}]}, 1),
+    "리뷰 수의 기간을 작성일에 걺": Asked(
+        {"metrics": [{"id": "review_count"}], "filters": [YEAR | {"dimension": "review_created_date"}]}, 1),
+    "첫 구매 고객을 모든 주문의 주로 셈": Asked({"metrics": CUSTOMERS, "dimensions": STATE, "filters": [NEW]}, 1),
+    "첫 구매 고객을 첫 주문의 주로 셈": Asked(
+        {"metrics": CUSTOMERS, "dimensions": STATE, "filters": [NEW, FIRST_ORDER]}, 0),
+    "첫 구매 고객을 지역으로 나누지 않음": Asked({"metrics": CUSTOMERS, "filters": [NEW]}, 0),
+    "첫 구매 고객의 매출을 주로 나눔": Asked(
+        {"metrics": [{"id": "product_amount"}], "dimensions": STATE, "filters": [NEW]}, 0),
+    "기준 날짜가 없는 지표": Asked({"metrics": [{"id": "product_count"}], "filters": [YEAR]}, 0),
+    "비율 지표의 기간을 분모의 기준이 아닌 날짜에 걺": Asked(
+        {"metrics": [{"id": "late_delivery_rate"}], "filters": [YEAR | {"dimension": "delivered_date"}]}, 1),
     "고객 수를 고객의 주로 나눔": Asked({"metrics": CUSTOMERS, "dimensions": STATE}, 0),
 }
 

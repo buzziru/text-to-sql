@@ -14,7 +14,7 @@ import duckdb
 from pydantic import ValidationError
 
 from text_to_sql.compare import same_result
-from text_to_sql.compiler import compile_ir
+from text_to_sql.compiler import Compiled, compile_ir
 from text_to_sql.config import DB_PATH
 from text_to_sql.ir import IR
 from text_to_sql.ontology import Ontology, load_ontology
@@ -77,6 +77,8 @@ def result_problems(
         return ["difference에 cause나 why가 없다"]
     ir = IR.model_validate(row["ir"])
     compiled = compile_ir(ir, ontology)
+    if compiled.spread is not None:
+        return _spread_problems(compiled, sql, [compiled.columns.index(order.by) for order in ir.order_by], con)
     names = row.get("columns") or compiled.columns
     if unknown := [name for name in names if name not in compiled.columns]:
         return [f"IR이 내지 않는 열 {unknown}. IR의 열은 {compiled.columns}"]
@@ -94,6 +96,19 @@ def result_problems(
         return [f"정답 SQL이 실행되지 않는다: {error}"]
     actual = [tuple(found[place] for place in places) for found in con.sql(compiled.sql()).fetchall()]
     if same_result(expected, actual, keys, [names.index(by) for by in orders]):
+        return []
+    return [f"결과가 다르다. 정답 SQL {len(expected)}행 {expected[:2]}, IR {len(actual)}행 {actual[:2]}"]
+
+
+def _spread_problems(
+    compiled: Compiled, sql: str, sort_columns: list[int], con: duckdb.DuckDBPyConnection
+) -> list[str]:
+    """열로 펼친 결과를 위치로 맞춰 비교한다."""
+    expected = con.sql(sql).fetchall()
+    _, actual = compiled.shown(con.sql(compiled.sql()).fetchall())
+    keys = compiled.dimensions - 1
+    place = compiled.spread.place if compiled.spread else 0
+    if same_result(expected, actual, keys, [i - (i > place) for i in sort_columns]):
         return []
     return [f"결과가 다르다. 정답 SQL {len(expected)}행 {expected[:2]}, IR {len(actual)}행 {actual[:2]}"]
 

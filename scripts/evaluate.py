@@ -1,8 +1,9 @@
 """평가셋의 문항을 LLM에 묻고 채점한다.
 
 `--methods`에 적은 방식을 `--rounds`번 돌린다. `--baseline`에 앞서 쓴 결과 파일을 주면 거기 적힌 다른 방식과
-견준다. 결과는 `eval/runs/`에 문항마다 한 줄로 쓰고 요약을
-출력한다. `--ids`로 고른 문항만 돌리면 출력만 한다. 쓴 비용은 중간에 멈춰도 `eval/costs.csv`에 한 줄로 더한다.
+견준다. 결과는 `eval/runs/`에 문항마다 한 줄로 쓰고 요약을 출력한다. `--ids`로 고른 문항만 돌리면
+`_workspace/tmp/<브랜치>/runs/`에 쓰고, 커밋하지 않은 변경이 있어도 돈다. 쓴 비용은 중간에 멈춰도
+`eval/costs.csv`에 한 줄로 더한다.
 키는 `scripts/ask.py`와 같다.
 """
 
@@ -31,7 +32,8 @@ from text_to_sql.llm import PRICES, AnthropicLLM, Effort, OpenAICompatibleLLM, S
 from text_to_sql.ontology import Ontology, load_ontology
 from text_to_sql.response import Answer, Clarification, Rejection, Response
 
-EVAL = Path(__file__).resolve().parent.parent / "eval"
+ROOT = Path(__file__).resolve().parent.parent
+EVAL = ROOT / "eval"
 METHODS = {"ir": "IR 방식", "schema": "기준선(스키마만)", "sql": "정의까지 준 SQL"}
 AT_ONCE = 16
 
@@ -44,9 +46,17 @@ def main(
     name: str, model: str, effort: Effort, ids: list[str], every_sentence: bool, rounds: int,
     methods: list[str], baselines: list[Path], only_new: bool,
 ) -> None:
-    commit = None if ids else committed()
-    run_name = [name, model.split("/")[-1], str(commit), effort, *methods, f"x{rounds}"]
-    path = unused(EVAL / "runs" / f"{'-'.join(run_name + ['every'] * every_sentence)}.jsonl")
+    changed = uncommitted()
+    if changed and not ids:
+        raise SystemExit(f"커밋하지 않은 변경이 있다.\n{changed}")
+    commit = git("rev-parse", "--short", "HEAD") + "+" * bool(changed)
+    run_name = "-".join(
+        [name, model.split("/")[-1], commit, effort, *methods, f"x{rounds}", *["every"] * every_sentence]
+    )
+    if ids:
+        path = trial_path(ROOT, git("rev-parse", "--abbrev-ref", "HEAD"), run_name, datetime.now(UTC))
+    else:
+        path = unused(EVAL / "runs" / f"{run_name}.jsonl")
     questions = [question for question in load_questions(EVAL / f"{name}.jsonl") if not ids or question.id in ids]
     kept = read_rows(baselines)
     if only_new:
@@ -128,21 +138,21 @@ def main(
     try:
         with ThreadPoolExecutor(AT_ONCE) as pool:
             records = list(pool.map(lambda job: answer(*job), jobs))
-        note = "" if commit else "문항을 골라 시험"
+        note = "문항을 골라 시험" if ids else ""
     finally:
         calls = [usage for llm in llms for usage in llm.calls]
         cost = sum(usage.cost(PRICES[model]) for usage in calls)
         total = add_cost(EVAL / "costs.csv", {
-            "at": datetime.now(UTC).strftime("%Y-%m-%dT%H:%MZ"), "model": model, "commit": commit or "",
+            "at": datetime.now(UTC).strftime("%Y-%m-%dT%H:%MZ"), "model": model, "commit": commit,
             "set": name, "methods": " ".join(methods), "questions": len(questions), "rounds": rounds,
             "calls": len(calls), "cost": f"{cost:.4f}", "note": note,
         })
         print(f"이번 측정 ${cost:.4f}, 지금까지 ${total:.2f}")
-    if commit:
-        run = {"model": model, "commit": commit, "effort": effort}
-        lines = [json.dumps({**run, **record}, ensure_ascii=False) for record in records]
-        path.write_text("\n".join(lines) + "\n", encoding="utf-8")
-        print(path)
+    run = {"model": model, "commit": commit, "effort": effort}
+    lines = [json.dumps({**run, **record}, ensure_ascii=False) for record in records]
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    print(path)
     print(summary(records + kept))
     for baseline in baselines if len(baselines) > 1 else []:
         ids_in_it = {row["id"] for row in read_rows([baseline])}
@@ -150,16 +160,20 @@ def main(
         print(summary([record for record in records + kept if record["id"] in ids_in_it]))
 
 
-def committed() -> str:
-    """지금 커밋. 점수를 낸 코드를 되찾을 수 있게, 커밋하지 않은 변경이 있으면 멈춘다."""
-    changed = subprocess.run(
-        ["git", "status", "--porcelain", "src", "sql", "ontology", "scripts", *sorted(map(str, EVAL.glob("*.jsonl")))],
-        capture_output=True, text=True, check=True,
-    ).stdout  # fmt: skip
-    if changed:
-        raise SystemExit(f"커밋하지 않은 변경이 있다.\n{changed}")
-    head = subprocess.run(["git", "rev-parse", "--short", "HEAD"], capture_output=True, text=True, check=True)
-    return head.stdout.strip()
+def git(*command: str) -> str:
+    return subprocess.run(["git", *command], capture_output=True, text=True, check=True, cwd=ROOT).stdout.strip()
+
+
+def uncommitted() -> str:
+    """점수에 영향을 주는 파일 가운데 커밋하지 않은 것. 없으면 빈 문자열."""
+    return git(
+        "status", "--porcelain", "src", "sql", "ontology", "scripts", *sorted(map(str, EVAL.glob("*.jsonl"))),
+    )
+
+
+def trial_path(root: Path, branch: str, run_name: str, at: datetime) -> Path:
+    """문항을 골라 잰 결과를 쓸 경로. 같은 커밋에서 되풀이해 재도 겹치지 않게 시각을 붙인다."""
+    return root / "_workspace" / "tmp" / branch / "runs" / f"{run_name}-{at:%m%dT%H%M%S}.jsonl"
 
 
 def right_at_first(reply: Reply[Any], is_right: Callable[[Any], bool]) -> bool:
@@ -294,7 +308,7 @@ def count(rows: list[Record], key: str) -> int:
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--set", dest="name", choices=("dev", "test", "misread"), default="dev")
+    parser.add_argument("--set", dest="name", choices=("dev", "test"), default="dev")
     parser.add_argument("--model", choices=PRICES, required=True)
     parser.add_argument("--effort", choices=("low", "medium", "high"), default="medium")
     parser.add_argument("--ids", nargs="*", default=[])

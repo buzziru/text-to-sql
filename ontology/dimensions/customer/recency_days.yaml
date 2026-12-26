@@ -13,4 +13,4 @@ source:
 
 data_type: number
 
-null_label: RFM 대상 아님
+null_label: 배송 완료 주문 없음

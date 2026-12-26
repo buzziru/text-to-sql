@@ -19,6 +19,8 @@ metrics:
       table: gold.fact_orders
       column: review_score
 
+    default_time_dimension: purchase_date
+
     default_filters:
       - rule: valid_order
 
@@ -42,6 +44,8 @@ metrics:
     source:
       table: gold.fact_reviews
       column: review_id
+
+    default_time_dimension: purchase_date
 
     default_filters:
       - rule: valid_order
@@ -69,6 +73,8 @@ metrics:
         - review_created_date
         - review_answered_at
       operation: hours_between
+
+    default_time_dimension: purchase_date
 
     default_filters:
       - rule: valid_order

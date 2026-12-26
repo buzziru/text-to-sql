@@ -59,8 +59,14 @@ def ir_forms(ir: IR) -> set[str]:
         forms.add("상위 개체의 몫")
     if any(isinstance(d, EntityDimension) and d.cumulative_share is not None for d in ir.dimensions):
         forms.add("누적 비중 등급")
+    if any(isinstance(d, EntityDimension) and isinstance(d.top_percent, list) for d in ir.dimensions):
+        forms.add("크기가 다른 비율 구간")
     if any(isinstance(d, PairDimension) for d in ir.dimensions):
         forms.add("한 주문 안의 짝")
+    if any(isinstance(d, EntityDimension) and d.chosen_by for d in ir.dimensions):
+        forms.add("고른 개체 안의 등급")
+    if ir.spread is not None:
+        forms.add("행을 열로 펼치기")
     if any(isinstance(d, EntityDimension) for d in ir.dimensions):
         forms.add("개체별 집계 차원")
     if any(len(per_concepts(per)) > 1 for _, per in ir.entities()):

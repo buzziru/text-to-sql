@@ -5,6 +5,7 @@ metrics:
       - 주문 금액
       - 주문 총액
       - 구매 금액
+      - 구매액
       - 총 구매 금액
       - 고객 지출
       - 지출
@@ -28,6 +29,8 @@ metrics:
         - price
         - freight_value
       operation: add
+
+    default_time_dimension: purchase_date
 
     default_filters:
       - rule: valid_order

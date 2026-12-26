@@ -7,6 +7,9 @@ aliases:
   - 고객 주
   - 고객 지역
 
+description: >
+  주문의 배송지다. 고객은 세는 주문의 배송지마다 센다. 첫 구매로 고른 고객은 첫 구매 주문(purchase_number가 1)의 배송지로 센다.
+
 source:
   concept: order_customer
   attribute: customer_state

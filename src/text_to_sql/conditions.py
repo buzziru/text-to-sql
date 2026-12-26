@@ -18,6 +18,7 @@ from text_to_sql.ir import (
     MetricRef,
     MetricUse,
     Minus,
+    PairDimension,
     Per,
     PerEntity,
     PeriodUnit,
@@ -28,6 +29,7 @@ from text_to_sql.ir import (
     ValueDivisor,
     operands_of,
 )
+from text_to_sql.joins import narrows_pair
 from text_to_sql.ontology import CategoryDimension, Ontology, TimeDimension, label_of
 from text_to_sql.periods import time_bounds
 from text_to_sql.values import Grain, Op
@@ -47,11 +49,20 @@ _ELAPSED = {"day": "일수", "week": "주 수", "month": "달 수(달력의 달�
 def conditions_of(ir: IR, ontology: Ontology) -> list[str]:
     """결과 전체에 걸린 조건, 열 하나에만 걸린 조건, 개체를 묶은 기준, 결과 행을 고른 조건을 차례로 낸다."""
     return [
-        *(_filter(item, ontology) for item in ir.filters),
+        *_common_conditions(ir, ontology),
         *_column_conditions(ir, ontology),
         *(_entity_group(ref, ontology) for ref in ir.dimensions if isinstance(ref, EntityDimension)),
         *_row_conditions(ir, ontology),
     ]
+
+
+def _common_conditions(ir: IR, ontology: Ontology) -> Iterator[str]:
+    pair = next((ref for ref in ir.dimensions if isinstance(ref, PairDimension)), None)
+    for item in ir.filters:
+        both = "짝의 양쪽 모두 " if pair is not None and narrows_pair(item, ontology) else ""
+        yield f"{both}{_filter(item, ontology)}"
+    if pair is not None and pair.same:
+        yield f"짝의 양쪽이 같은 것: {', '.join(label_of(ontology.dimensions[id_]) for id_ in pair.same)}"
 
 
 def _column_conditions(ir: IR, ontology: Ontology) -> Iterator[str]:
@@ -82,6 +93,9 @@ def _entity_group(ref: EntityDimension, ontology: Ontology) -> str:
     if ref.cumulative_share is not None:
         edges = ", ".join(f"{edge:g}%" for edge in ref.cumulative_share)
         group = f"{metric} 내림차순으로 {entity}의 비중을 쌓아 {edges}에서 나눈 등급"
+    elif isinstance(ref.top_percent, list):
+        edges = ", ".join(f"{edge:g}%" for edge in ref.top_percent)
+        group = f"{metric} 내림차순으로 {entity} 수의 상위 {edges}에서 나눈 구간"
     elif ref.top_percent is not None:
         group = f"{entity} 중 {metric} 상위 {ref.top_percent:g}%"
     elif ref.ntile is not None:
@@ -103,6 +117,9 @@ def _row_conditions(ir: IR, ontology: Ontology) -> Iterator[str]:
             extra = [*_params(item.params), *_orders(item.orders)]
             value = _compared(item.op, item.value, None, ontology)
             yield f"결과 행: {label_of(ontology.metrics[item.metric])} {value}{_in_brackets(extra)}"
+    if ir.spread is not None:
+        name = named.get(ir.spread.dimension, ir.spread.dimension)
+        yield f"결과 열: {name}" + (f" 가운데 전체 값이 큰 {ir.spread.n}개" if ir.spread.n else "")
     if ir.limit is not None:
         order = ", ".join(
             f"{named.get(item.by, item.by)} {'내림차순' if item.direction == 'desc' else '오름차순'}"

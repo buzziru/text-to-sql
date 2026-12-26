@@ -2,6 +2,7 @@
 
 import re
 from collections.abc import Sequence
+from dataclasses import replace
 from datetime import date, timedelta
 from functools import partial
 
@@ -39,6 +40,7 @@ from text_to_sql.joins import (
     dimension_node,
     dimension_nodes,
     identity_node,
+    narrows_pair,
     nearest_column,
     pair_joins,
     plan_joins,
@@ -168,6 +170,9 @@ def aggregate(
     다른 차원의 자리에 놓을 차원과, 그 자리의 차원에서 쓰는 빈 값의 이름이다. `marks_rows`이면 값 앞에 `HAS_ROWS` 열을
     두어 집계한 원본 행이 있는지 적는다. 개체마다 구한 값을 집계하면 값을 구할 원본 행이 있는 개체가 있는지를 본다.
     """
+    pair = next((ref for ref in use.dimensions if isinstance(ref, PairDimension)), use.having_pair)
+    on_items = [item for item in use.filters if pair is not None and narrows_pair(item, ontology)]
+    use = replace(use, filters=[item for item in use.filters if item not in on_items])
     plan = _plan_of(use, ontology)
     scope = _Scope(plan.base, plan.joins, entity_of)
     identity = [(node, column) for node in _entities(use.per, ontology) for column in _identity(node, ontology)]
@@ -194,10 +199,6 @@ def aggregate(
     if not isinstance(use.metric, str) and isinstance(use.metric.of, EntityMetric):
         per = use.metric.per
         entities.append(_joined(_per_entity(use.metric.of, per, ontology), _ENTITY, per, scope, ontology))
-    pairs = [
-        _pairs(ref, scope, ontology) for ref in use.dimensions
-        if isinstance(ref, PairDimension) and not isinstance(ref, SecondOfPair)
-    ]
     conditions = [_condition(condition, scope, ontology) for condition in plan.row_filters]
     conditions += [_exists(item, scope, ontology) for item in plan.exists_filters]
     if entity_of is not None:
@@ -205,7 +206,8 @@ def aggregate(
     rows = scope.rows()
     for values, on in entities:
         rows = rows.join(values, on=on, join_type="left")
-    for values, on in pairs:
+    if pair is not None:
+        values, on = _pairs(pair, on_items, scope, ontology, only_orders=use.having_pair is not None)
         rows = rows.join(values, on=on, join_type="inner")
     rows = rows.where(*conditions)
 
@@ -365,30 +367,51 @@ def _entity_values(ref: EntityDimension, scope: _Scope, ontology: Ontology) -> t
             ]
             rank = exp.Case(ifs=grades, default=exp.Literal.string(ordered_names(ref)[-1]))
         else:
+            edges = ref.top_percent if isinstance(ref.top_percent, list) else [ref.top_percent]
             entities = exp.Window(this=exp.Count(this=exp.Star()))
-            chosen = exp.Ceil(this=exp.paren(entities * exp.convert(ref.top_percent)) / exp.Literal.number(100))
-            rank = exp.Window(this=exp.RowNumber(), order=order) <= chosen
+            inside = [
+                exp.Window(this=exp.RowNumber(), order=order.copy())
+                <= exp.Ceil(this=exp.paren(entities.copy() * exp.convert(edge)) / exp.Literal.number(100))
+                for edge in edges
+            ]
+            tiers = [
+                exp.If(this=test, true=exp.Literal.string(name))
+                for test, name in zip(inside, ordered_names(ref), strict=False)
+            ]
+            rank = exp.Case(ifs=tiers, default=exp.Literal.string(ordered_names(ref)[-1])) if tiers else inside[0]
         query = exp.select(*ids, rank.as_(VALUE, quoted=True)).from_(query.subquery("v"))
         for column in (value, *(exp.column(name) for name in ids)):
             query = query.where(exp.not_(column.is_(exp.null())))
     return _joined(query, _entity_alias(ref), ref.per, scope, ontology)
 
 
-def _pairs(ref: PairDimension, scope: _Scope, ontology: Ontology) -> tuple[exp.Expr, exp.Expr]:
-    """주문마다 서로 다른 값 둘의 짝을 모은 질의와, 그것을 `scope`의 행에 잇는 조건."""
+def _pairs(
+    ref: PairDimension, filters: list[Filter], scope: _Scope, ontology: Ontology, only_orders: bool
+) -> tuple[exp.Expr, exp.Expr]:
+    """주문마다 서로 다른 값 둘의 짝을 모은 질의와, 그것을 `scope`의 행에 잇는 조건.
+
+    `filters`는 짝의 양쪽 상품 항목에 건다. `only_orders`이면 짝이 있는 주문을 한 번씩만 낸다.
+    """
     (order,) = dimension_nodes(ref, ontology)
     keys = _identity(order, ontology)
-    items = _Scope(*pair_joins(ref, ontology))
+    items = _Scope(*pair_joins(ref, filters, ontology))
     ids = [items.column(order, key).as_(key) for key in keys]
     value = _raw(ref.pair, items, ontology)
-    values = items.rows().select(*ids, value.as_(VALUE, quoted=True)).where(exp.not_(value.is_(exp.null()))).distinct()
+    alike = [_raw(id_, items, ontology).as_(f"same{i}") for i, id_ in enumerate(ref.same)]
+    conditions = [exp.not_(value.is_(exp.null())), *(_condition(item, items, ontology) for item in filters)]
+    values = items.rows().select(*ids, *alike, value.as_(VALUE, quoted=True)).where(*conditions).distinct()
     first, second = (exp.column(VALUE, table=name, quoted=True) for name in ("a", "b"))
-    same = [exp.column(key, table="a").eq(exp.column(key, table="b")) for key in keys]
+    shared = [*keys, *(column.alias for column in alike)]
+    same = [exp.column(key, table="a").eq(exp.column(key, table="b")) for key in shared]
     query = exp.select(
         *(exp.column(key, table="a") for key in keys),
         first.as_(VALUE, quoted=True),
         second.as_(_SECOND_VALUE, quoted=True),
     ).from_(values.subquery("a")).join(values.copy().subquery("b"), on=exp.and_(*same, first < second))
+    if only_orders:
+        query.set("expressions", query.expressions[:len(keys)])
+    if only_orders or alike:
+        query = query.distinct()
     on = exp.and_(*(exp.column(key, table=_PAIR).eq(scope.column(order, key)) for key in keys))
     return query.subquery(_PAIR), on
 
@@ -536,7 +559,7 @@ def ordered_names(ref: Dimension) -> Sequence[str]:
         return ()
     if ref.bins:
         return bin_labels(ref.bins)
-    if isinstance(ref, EntityDimension) and ref.cumulative_share:
+    if isinstance(ref, EntityDimension) and ref.grades:
         return ref.grades
     return ref.grain.number_names if isinstance(ref, DimensionRef) and ref.grain is not None else ()
 
@@ -573,7 +596,7 @@ def _shown(ref: Dimension, scope: _Scope, ontology: Ontology, renamed: list[str]
         below = zip(ref.bins, labels[:-1], strict=True)
         ifs = [exp.If(this=value < exp.convert(edge), true=label) for edge, label in below]
         ifs.append(exp.If(this=value >= exp.convert(ref.bins[-1]), true=labels[-1]))
-    elif not (isinstance(ref, EntityDimension) and ref.cumulative_share):
+    elif not (isinstance(ref, EntityDimension) and ref.grades):
         ifs = named_numbers(value, ordered_names(ref))
     dimension = ontology.dimensions[ref.id] if isinstance(ref, DimensionRef) and ref.id is not None else None
     if isinstance(dimension, CategoryDimension) and dimension.labels:

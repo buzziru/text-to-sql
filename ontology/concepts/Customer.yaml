@@ -28,9 +28,9 @@ attributes:
   - id: recency_days
     name: Recency Days
     description: >
-      마지막 배송 완료 주문의 구매일부터 기준일(as_of_date)까지의 일수.
+      마지막 배송 완료 주문의 구매일부터 기준일(as_of_date)까지의 일수. 배송 완료 주문이 없으면 값이 없다.
     source:
-      table: gold.customer_rfm
+      table: gold.dim_customers
       column: recency_days
     data_type: number
 

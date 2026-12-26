@@ -1,11 +1,11 @@
-"""질문을 LLM의 응답으로 옮기고, 검증에 걸리면 한 번 다시 받는다."""
+"""질문을 LLM의 응답으로 옮기고, 검증에 걸리거나 되짚을 점이 있으면 다시 받는다."""
 
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 
 from pydantic import TypeAdapter
 
-from text_to_sql.confirm import points_to_confirm
+from text_to_sql.confirm import changes_not_asked, points_to_confirm
 from text_to_sql.llm import LLM, InvalidResponse, Message, StoppedEarly
 from text_to_sql.ontology import Ontology
 from text_to_sql.response import Response, response_problems
@@ -26,7 +26,7 @@ class Attempt[T]:
 
 @dataclass(frozen=True)
 class Reply[T]:
-    """받은 순서대로 둔 응답. 다시 받았으면 둘이다."""
+    """받은 순서대로 둔 응답. 다시 받았으면 둘이나 셋이다."""
 
     attempts: list[Attempt[T]]
 
@@ -46,6 +46,7 @@ def ask(question: str, system: str, llm: LLM, ontology: Ontology) -> Reply[Respo
         _RESPONSE,
         lambda response: response_problems(response, ontology),
         lambda response: points_to_confirm(response, ontology),
+        lambda before, after, doubts: changes_not_asked(before, after, doubts, ontology),
     )
 
 
@@ -56,31 +57,47 @@ def ask_checked[T](
     schema: TypeAdapter[T],
     check: Callable[[T], list[str]],
     confirm: Callable[[T], list[str]] = lambda _: [],
+    compare: Callable[[T, T, list[str]], list[str]] = lambda *_: [],
 ) -> Reply[T]:
-    """`check`의 문제나 `confirm`의 되짚을 점이 있으면 알려 주고 한 번만 다시 받는다.
+    """`check`의 문제나 `confirm`의 되짚을 점이 있으면 알려 주고 다시 받는다.
 
-    되짚을 점은 처음 응답에서만 본다. 검증을 통과한 응답을 되짚다가 응답이 끊기면 처음 응답을 쓴다.
+    검증에 걸린 응답은 한 번만 다시 받는다. 다시 받아 통과한 응답에 새로 되짚을 점이 있으면 한 번 더
+    받는다.
+    검증을 통과한 응답을 되짚다가 응답이 끊기거나, 되짚은 응답이 `compare`에 걸리면 통과한 응답을 쓴다.
     """
     messages = [Message("system", system), Message("user", question)]
-    first = _attempt(messages, llm, schema, check)
-    doubts = confirm(first.response) if first.response is not None else []
-    if not first.problems and not doubts:
-        return Reply([first])
-    again = "\n".join(
+    attempts = [_attempt(messages, llm, schema, check)]
+    while True:
+        last = attempts[-1]
+        asked = {doubt for attempt in attempts for doubt in attempt.doubts}
+        found = confirm(last.response) if last.response is not None else []
+        doubts = [doubt for doubt in found if doubt not in asked]
+        if len(attempts) > 2 or (len(attempts) > 1 and (last.problems or not attempts[0].problems)):
+            return Reply(attempts)
+        if not last.problems and not doubts:
+            return Reply(attempts)
+        attempts[-1] = replace(last, doubts=doubts)
+        turns = [Message("assistant", last.text)] if last.text else []
+        messages = [*messages, *turns, Message("user", _again(last.problems, doubts))]
+        try:
+            again = _attempt(messages, llm, schema, check)
+        except StoppedEarly:
+            if last.problems:
+                raise
+            return Reply(attempts)
+        if not last.problems and last.response is not None and again.response is not None:
+            again = replace(again, problems=[*again.problems, *compare(last.response, again.response, doubts)])
+        attempts.append(again)
+
+
+def _again(problems: list[str], doubts: list[str]) -> str:
+    return "\n".join(
         [
-            *(["응답이 검증에 걸렸다.", *(f"- {problem}" for problem in first.problems)] if first.problems else []),
+            *(["응답이 검증에 걸렸다.", *(f"- {problem}" for problem in problems)] if problems else []),
             *(["질문의 뜻과 맞는지 확인한다.", *(f"- {doubt}" for doubt in doubts)] if doubts else []),
             "JSON 전체를 다시 적는다.",
         ]
     )
-    first = replace(first, doubts=doubts)
-    turns = [Message("assistant", first.text)] if first.text else []
-    try:
-        return Reply([first, _attempt([*messages, *turns, Message("user", again)], llm, schema, check)])
-    except StoppedEarly:
-        if first.problems:
-            raise
-        return Reply([first])
 
 
 def _attempt[T](

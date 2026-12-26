@@ -14,6 +14,7 @@ READ_BY = {
     "tests/ir_checks.py": ("docs/ir_questions.md",),
     ".claude/harness/open_pr.py": (".claude/harness/scripts/*.mjs",),
     ".claude/hooks/read_limit.py": (".claude/settings.json",),
+    "tests/test_agent_reads.py": (".claude/agents/*.md", ".claude/harness/scripts/*.mjs"),
     "tests/test_evaluator_shell.py": (".claude/agents/*.md", ".claude/settings.json"),
     "tests/test_shell_guard.py": (".claude/githooks/*", ".claude/harness/scripts/*.mjs"),
 }

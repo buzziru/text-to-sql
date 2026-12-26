@@ -57,6 +57,20 @@ def defined_tests(cwd: PathLike = ".") -> set[str]:
     }
 
 
+def removed_later(commit: str, names: list[str], cwd: PathLike = ".") -> list[str]:
+    """그 커밋에는 있었지만 지금은 `tests/`에 없는 테스트."""
+    defined = defined_tests(cwd) if names else set()
+    if not (absent := [name for name in names if name not in defined]):
+        return []
+    root = git("rev-parse", "--show-toplevel", cwd=cwd)
+    found = subprocess.run(
+        ["git", "grep", "-hoE", r"^def test_\w+\(", commit, "--", "tests/*.py"],
+        cwd=root, capture_output=True, text=True, encoding="utf-8",
+    ).stdout
+    then = set(re.findall(r"test_\w+", found))
+    return [name for name in absent if name in then]
+
+
 def problems(cwd: PathLike = ".") -> list[str]:
     marked = list(units(cwd))
     defined = defined_tests(cwd) if any(names_in(mark) for _, _, mark in marked) else set()
@@ -68,7 +82,10 @@ def problems(cwd: PathLike = ".") -> list[str]:
                 " `git commit --amend`로 더하고, 이미 push했으면 `git notes add -m '테스트: ...' <커밋>`으로 더해"
                 " `git push origin refs/notes/commits`로 올린다."
             )
-        elif absent := [name for name in names_in(mark) if name not in defined]:
+        elif absent := [
+            name for name in names_in(mark)
+            if name not in defined and name not in removed_later(commit, names_in(mark), cwd)
+        ]:
             found.append(f"{commit[:7]} {subject}: 표시한 테스트가 `tests/`에 없다({', '.join(absent)}).")
     return found
 
@@ -76,7 +93,13 @@ def problems(cwd: PathLike = ".") -> list[str]:
 def unfilled(entries: list[dict[str, Any]], cwd: PathLike = ".") -> list[str]:
     """표시한 테스트 가운데 기대값을 따로 구한 기록이 없거나 칸이 빈 것."""
     filled = {entry.get("test") for entry in entries if all(entry.get(field) for field in FIELDS)}
-    marked = dict.fromkeys(name for _, _, mark in units(cwd) for name in names_in(mark))
+    marked = dict.fromkeys(
+        name
+        for commit, _, mark in units(cwd)
+        for removed in [removed_later(commit, names_in(mark), cwd)]
+        for name in names_in(mark)
+        if name not in removed
+    )
     return [name for name in marked if name not in filled]
 
 
@@ -124,7 +147,9 @@ def check(event: dict[str, Any]) -> list[str]:
 if __name__ == "__main__":
     if sys.argv[1:] == ["list"]:
         for commit, subject, mark in units():
-            print(f"{commit[:7]} {subject} | 테스트: {mark}")
+            removed = removed_later(commit, names_in(mark))
+            gone = f" | 뒤에 지움: {', '.join(removed)}" if removed else ""
+            print(f"{commit[:7]} {subject} | 테스트: {mark}{gone}")
     else:
         found = check(json.loads(sys.stdin.buffer.read().decode("utf-8")))
         if found:

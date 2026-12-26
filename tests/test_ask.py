@@ -1,4 +1,6 @@
+import json
 from collections.abc import Sequence
+from typing import Any, NamedTuple
 
 import pytest
 from pydantic import TypeAdapter
@@ -12,6 +14,7 @@ ONTOLOGY = load_ontology()
 
 GOOD = '{"kind": "answer", "ir": {"metrics": [{"id": "order_count"}]}}'
 UNKNOWN_ID = '{"kind": "answer", "ir": {"metrics": [{"id": "orders"}]}}'
+DOUBTED = '{"kind": "answer", "ir": {"metrics": [{"id": "seller_count"}], "dimensions": ["customer_state"]}}'
 NOT_JSON = "주문 수를 세면 됩니다."
 
 
@@ -74,6 +77,69 @@ def test_choice_left_out_is_asked_once_and_a_broken_second_answer_is_not_used() 
     assert [bool(attempt.doubts) for attempt in reply.attempts] == [True, False]
     assert "전체 기간" in same.received[1][-1].content
     assert isinstance(ask("같은 질문", "지시", Scripted(left_out, NOT_JSON), ONTOLOGY).response, Answer)
+
+
+YEAR = {"kind": "time_range", "dimension": "purchase_date", "start": "2017-01-01", "end": "2018-01-01"}
+REPEAT = {"kind": "metric", "metric": "order_count", "per": "customer", "op": ">=", "value": 2}
+SP = {"kind": "dimension", "dimension": {"id": "customer_state"}, "op": "=", "value": "SP"}
+CUSTOMERS = {"id": "customer_count"}
+SHARE = {"id": "payment_amount", "name": "share", "calc": [{"type": "share"}]}
+AMOUNT = {"id": "payment_amount"}
+BY_TYPE = {"dimensions": [{"id": "payment_type"}]}
+
+
+class Revised(NamedTuple):
+    first: dict[str, Any]
+    second: dict[str, Any]
+    is_used: bool
+
+
+REVISIONS = {
+    "기간을 물어 기간을 더함": Revised(
+        {"metrics": [CUSTOMERS], "filters": [YEAR, REPEAT]},
+        {"metrics": [CUSTOMERS], "filters": [YEAR, {**REPEAT, "filters": [YEAR]}]}, True),
+    "기간을 물었는데 조건을 지움": Revised(
+        {"metrics": [CUSTOMERS], "filters": [YEAR, REPEAT]}, {"metrics": [CUSTOMERS], "filters": [YEAR]}, False),
+    "값을 물어 열을 더함": Revised(
+        {**BY_TYPE, "metrics": [SHARE]}, {**BY_TYPE, "metrics": [AMOUNT, {**SHARE, "name": "ratio"}]}, True),
+    "기간을 물어 minus까지 기간을 더함": Revised(
+        {"metrics": [CUSTOMERS], "filters": [YEAR, {**REPEAT, "minus": {"metric": "order_count", "filters": [SP]}}]},
+        {"metrics": [CUSTOMERS], "filters": [YEAR, {
+            **REPEAT, "filters": [YEAR], "minus": {"metric": "order_count", "filters": [YEAR, SP]}}]}, True),
+    "기간을 물어 기간을 더하며 조건의 순서를 바꿈": Revised(
+        {"metrics": [CUSTOMERS], "filters": [YEAR, SP, REPEAT]},
+        {"metrics": [CUSTOMERS], "filters": [{**REPEAT, "filters": [YEAR]}, SP, YEAR]}, True),
+    "값을 물어 감춘 열을 보임": Revised(
+        {**BY_TYPE, "metrics": [SHARE, {**AMOUNT, "hidden": True}]}, {**BY_TYPE, "metrics": [SHARE, AMOUNT]}, True),
+    "값을 물었는데 비중을 지움": Revised({**BY_TYPE, "metrics": [SHARE]}, {**BY_TYPE, "metrics": [AMOUNT]}, False),
+}
+
+
+@pytest.mark.parametrize("case", REVISIONS.values(), ids=REVISIONS.keys())
+def test_answer_that_changes_what_was_not_asked_is_not_used(case: Revised) -> None:
+    first, second = (json.dumps({"kind": "answer", "ir": ir}) for ir in (case.first, case.second))
+    reply = ask("질문", "지시", Scripted(first, second), ONTOLOGY)
+    used = case.second if case.is_used else case.first
+    assert reply.response == Answer.model_validate({"kind": "answer", "ir": used})
+
+
+def test_retried_answer_is_looked_at_once_more() -> None:
+    llm = Scripted(UNKNOWN_ID, DOUBTED, GOOD)
+    reply = ask("주별 판매자 수는?", "지시", llm, ONTOLOGY)
+    assert [bool(attempt.problems) for attempt in reply.attempts] == [True, False, False]
+    assert [bool(attempt.doubts) for attempt in reply.attempts] == [False, True, False]
+    assert reply.response == reply.attempts[-1].response
+    assert [message.role for message in llm.received[2]] == ["system", "user", "assistant", "user", "assistant", "user"]
+
+
+def test_question_the_ontology_asks_for_goes_straight_to_the_user() -> None:
+    known = '{"kind": "clarify", "terms": [{"source": "glossary", "term": "단골"}]}'
+    assert len(ask("단골은 몇 명이야?", "지시", Scripted(known), ONTOLOGY).attempts) == 1
+
+
+def test_retried_answer_is_kept_when_the_last_look_breaks_it() -> None:
+    reply = ask("주별 판매자 수는?", "지시", Scripted(UNKNOWN_ID, DOUBTED, NOT_JSON), ONTOLOGY)
+    assert reply.response == reply.attempts[1].response
 
 
 def test_dimension_can_be_written_as_an_id_or_an_object() -> None:

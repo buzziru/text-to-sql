@@ -21,3 +21,55 @@ at,model,commit,set,methods,questions,rounds,calls,cost,note
 2026-12-26T03:27Z,claude-haiku-5-5,126c2bb,dev,sql,53,3,159,0.2233,
 2026-12-26T03:28Z,claude-haiku-5-5,126c2bb,dev,ir,53,3,192,0.2753,
 2026-12-26T03:29Z,claude-haiku-5-5,126c2bb,misread,ir,10,3,33,0.0259,
+2026-12-26T05:38Z,claude-haiku-5-5,df68d12,dev,schema sql,8,3,53,0.0866,
+2026-12-26T05:38Z,claude-haiku-5-5,df68d12,misread,ir,10,3,32,0.0952,
+2026-12-26T05:40Z,claude-haiku-5-5,df68d12,dev,ir,61,3,229,0.2607,
+2026-12-26T05:52Z,claude-haiku-5-5,f0572ef,dev,sql,61,3,187,0.2686,
+2026-12-26T05:54Z,claude-haiku-5-5,f0572ef,dev,ir,61,3,226,0.3180,
+2026-12-26T05:54Z,claude-haiku-5-5,f0572ef,misread,ir,10,3,32,0.0244,
+2026-12-26T06:07Z,claude-haiku-5-5,f5672df,dev,sql,61,3,188,0.2730,
+2026-12-26T06:09Z,claude-haiku-5-5,f5672df,dev,ir,61,3,233,0.3391,
+2026-12-26T06:09Z,claude-haiku-5-5,f5672df,misread,ir,10,3,32,0.0256,
+2026-12-26T06:17Z,claude-haiku-5-5,,dev,sql,8,3,26,0.0858,문항을 골라 시험
+2026-12-26T06:18Z,claude-haiku-5-5,,dev,ir,8,3,34,0.1154,문항을 골라 시험
+2026-12-26T06:18Z,claude-haiku-5-5,,misread,ir,1,3,3,0.0020,문항을 골라 시험
+2026-12-26T06:19Z,claude-haiku-5-5,,dev,ir,4,3,20,0.0256,문항을 골라 시험
+2026-12-26T06:21Z,claude-haiku-5-5,,dev,ir,8,3,29,0.0362,문항을 골라 시험
+2026-12-26T06:24Z,claude-haiku-5-5,3cf4d6e+,misread,ir,1,1,1,0.0006,문항을 골라 시험
+2026-12-26T06:30Z,claude-haiku-5-5,c1979fe,dev,ir,10,3,41,0.1352,문항을 골라 시험
+2026-12-26T06:30Z,claude-haiku-5-5,c1979fe,misread,ir,1,3,4,0.0053,문항을 골라 시험
+2026-12-26T06:47Z,claude-haiku-5-5,94c5e5a,dev,schema,2,3,6,0.0056,
+2026-12-26T06:49Z,claude-haiku-5-5,94c5e5a,dev,sql,63,3,190,0.2661,
+2026-12-26T06:51Z,claude-haiku-5-5,94c5e5a,dev,ir,63,3,232,0.3392,
+2026-12-26T07:12Z,claude-haiku-5-5,6a2ada0,dev,ir,12,3,63,0.1447,문항을 골라 시험
+2026-12-26T07:13Z,claude-haiku-5-5,6a2ada0,dev,sql,12,3,36,0.0933,문항을 골라 시험
+2026-12-26T07:25Z,claude-haiku-5-5,f749576,dev,ir,10,3,41,0.1348,문항을 골라 시험
+2026-12-26T07:36Z,claude-haiku-5-5,ec6c52b,dev,ir,9,3,44,0.1260,문항을 골라 시험
+2026-12-26T07:38Z,claude-haiku-5-5,ec6c52b,-,ir,5,2,20,0.0121,되물어야 할 질문을 개발용 밖에서 시험
+2026-12-26T07:40Z,claude-haiku-5-5,8efcbf7,dev,schema,2,3,6,0.0037,
+2026-12-26T07:41Z,claude-haiku-5-5,8efcbf7,dev,sql,65,3,198,0.2756,
+2026-12-26T07:44Z,claude-haiku-5-5,8efcbf7,dev,ir,65,3,245,0.3580,
+2026-12-26T07:50Z,claude-haiku-5-5,814b9fe,dev,ir,1,6,7,0.0401,문항을 골라 시험
+2026-12-26T07:51Z,claude-haiku-5-5,814b9fe,dev,ir,1,6,6,0.0066,D60의 저장된 틀린 답을 첫 응답으로 두고 되짚음
+2026-12-26T08:39Z,claude-haiku-5-5,cacd424,dev,sql,10,3,32,0.0967,문항을 골라 시험
+2026-12-26T08:40Z,claude-haiku-5-5,cacd424,dev,ir,10,3,34,0.1158,문항을 골라 시험
+2026-12-26T08:50Z,claude-haiku-5-5,5db9498,dev,sql,11,3,34,0.0902,문항을 골라 시험
+2026-12-26T08:51Z,claude-haiku-5-5,5db9498,dev,ir,11,3,50,0.1261,문항을 골라 시험
+2026-12-26T08:56Z,claude-haiku-5-5,81cde36,dev,sql,5,3,15,0.0654,문항을 골라 시험
+2026-12-26T08:56Z,claude-haiku-5-5,81cde36,dev,ir,5,3,26,0.0965,문항을 골라 시험
+2026-12-26T08:59Z,claude-haiku-5-5,70b1073,dev,ir,1,3,3,0.0051,문항을 골라 시험
+2026-12-26T08:59Z,claude-haiku-5-5,70b1073,dev,ir,1,6,6,0.0071,D60의 저장된 틀린 첫 응답을 되짚음
+2026-12-26T09:03Z,claude-haiku-5-5,39a37b1,dev,schema,65,3,199,0.1461,
+2026-12-26T09:05Z,claude-haiku-5-5,39a37b1,dev,sql,65,3,199,0.2864,
+2026-12-26T09:07Z,claude-haiku-5-5,39a37b1,dev,ir,65,3,242,0.3569,
+2026-12-26T09:16Z,claude-haiku-5-5,5929c19,dev,schema,1,3,3,0.0038,문항을 골라 시험
+2026-12-26T09:17Z,claude-haiku-5-5,5929c19,dev,sql,6,3,18,0.0786,문항을 골라 시험
+2026-12-26T09:17Z,claude-haiku-5-5,5929c19,dev,ir,10,3,46,0.1342,문항을 골라 시험
+2026-12-26T09:22Z,claude-haiku-5-5,34dd3ce,dev,sql,3,3,10,0.0471,문항을 골라 시험
+2026-12-26T09:22Z,claude-haiku-5-5,34dd3ce,dev,ir,3,3,14,0.0706,문항을 골라 시험
+2026-12-26T09:30Z,claude-haiku-5-5,b218b57,dev,ir,65,3,248,0.3578,
+2026-12-26T10:26Z,claude-haiku-5-5,7c800a6,dev,sql,65,3,197,0.2845,
+2026-12-26T10:28Z,claude-haiku-5-5,7c800a6,dev,ir,65,3,244,0.3531,
+2026-12-26T10:32Z,claude-haiku-5-5,b218b57,dev,ir,3,3,16,0.0600,문항을 골라 시험
+2026-12-26T10:32Z,claude-haiku-5-5,4982e83,dev,ir,3,3,17,0.0173,문항을 골라 시험
+2026-12-26T10:53Z,claude-haiku-5-5,9f9dea0,dev,ir,65,1,79,0.1687,
