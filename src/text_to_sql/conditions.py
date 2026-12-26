@@ -43,7 +43,10 @@ _GRAINS = {
     Grain.DAY: "일", Grain.WEEK: "주", Grain.MONTH: "월", Grain.QUARTER: "분기", Grain.YEAR: "연도",
     Grain.DAY_OF_WEEK: "요일", Grain.MONTH_OF_YEAR: "연도를 가리지 않은 월", Grain.HOUR: "시간대",
 }
-_ELAPSED = {"day": "일수", "week": "주 수", "month": "달 수(달력의 달로 셈)", "full_month": "달 수(꽉 찬 달로 셈)"}
+_ELAPSED = {
+    "hour": "시간", "day": "일수", "week": "주 수", "month": "달 수(달력의 달로 셈)",
+    "full_month": "달 수(꽉 찬 달로 셈)",
+}
 
 
 def conditions_of(ir: IR, ontology: Ontology) -> list[str]:
@@ -52,6 +55,7 @@ def conditions_of(ir: IR, ontology: Ontology) -> list[str]:
         *_common_conditions(ir, ontology),
         *_column_conditions(ir, ontology),
         *(_entity_group(ref, ontology) for ref in ir.dimensions if isinstance(ref, EntityDimension)),
+        *(_named_ranges(ref, ontology) for ref in ir.dimensions if isinstance(ref, DimensionRef) and ref.labels),
         *_row_conditions(ir, ontology),
     ]
 
@@ -99,8 +103,17 @@ def _entity_group(ref: EntityDimension, ontology: Ontology) -> str:
     elif ref.top_percent is not None:
         group = f"{entity} 중 {metric} 상위 {ref.top_percent:g}%"
     elif ref.ntile is not None:
-        group += f"에 따라 나눈 1~{ref.ntile}등급(1등급이 가장 큼)"
+        group += f"에 따라 나눈 1~{ref.ntile}등급(1등급이 가장 {'작음' if ref.smallest_first else '큼'})"
+    if ref.labels:
+        group += f", 이름은 {'작은' if ref.bins or ref.smallest_first else '큰'} 쪽부터 {', '.join(ref.labels)}"
+    if ref.labels and ref.bins:
+        group += f"(경계 {', '.join(f'{edge:g}' for edge in ref.bins)})"
     return f"{ref.name}: {group}{_in_brackets(inside)}"
+
+
+def _named_ranges(ref: DimensionRef, ontology: Ontology) -> str:
+    edges = ", ".join(f"{edge:g}" for edge in ref.bins or [])
+    return f"{ref.ref}: {_dimension(ref, ontology)}의 구간, 이름은 작은 쪽부터 {', '.join(ref.labels)}(경계 {edges})"
 
 
 def _row_conditions(ir: IR, ontology: Ontology) -> Iterator[str]:
@@ -179,7 +192,10 @@ def _plain_metric(metric: ResultMetric) -> str | None:
 
 def _entity(per: Per, ontology: Ontology) -> str:
     ids = [per] if isinstance(per, str) else per
-    return "·".join(ontology.concepts[id_].aliases[0] for id_ in ids)
+    return "·".join(
+        ontology.concepts[id_].aliases[0] if id_ in ontology.concepts else label_of(ontology.dimensions[id_])
+        for id_ in ids
+    )
 
 
 def _dimension(ref: DimensionRef, ontology: Ontology) -> str:

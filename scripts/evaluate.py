@@ -29,7 +29,16 @@ from text_to_sql.catalog import dimension_values, schema_prompt, sql_prompt, sys
 from text_to_sql.config import DB_PATH
 from text_to_sql.evaluate import Grade, Question, Run, confidence, grade, load_questions
 from text_to_sql.ir_forms import ir_forms
-from text_to_sql.llm import PRICES, AnthropicLLM, Effort, OpenAICompatibleLLM, StoppedEarly, connect
+from text_to_sql.llm import (
+    PRICES,
+    AnthropicLLM,
+    Effort,
+    OpenAICompatibleLLM,
+    Price,
+    StoppedEarly,
+    Usage,
+    connect,
+)
 from text_to_sql.ontology import Ontology, load_ontology
 from text_to_sql.response import Answer, Clarification, Rejection, Response
 
@@ -91,17 +100,14 @@ def main(
         llm, cursor = connect(model, effort), con.cursor()
         llms.append(llm)
         started = time.monotonic()
-        try:
+
+        def reply_of() -> Reply[Response] | Reply[SqlResponse]:
             if method == "ir":
-                reply = ask(sentence, prompts[method], llm, ontology)
-            else:
-                check = sql_check(cursor, ontology if method == "sql" else None)
-                reply = ask_checked(sentence, prompts[method], llm, SQL_RESPONSE, check)
-        except StoppedEarly as error:
-            reply = Reply([])
-            stopped = f"{type(error).__name__}: {error}"
-        else:
-            stopped = None
+                return ask(sentence, prompts[method], llm, ontology)
+            check = sql_check(cursor, ontology if method == "sql" else None)
+            return ask_checked(sentence, prompts[method], llm, SQL_RESPONSE, check)
+
+        reply, stopped = unless_stopped(reply_of, Reply([]))
         seconds = time.monotonic() - started
         response = reply.response if reply.attempts else None
 
@@ -115,7 +121,7 @@ def main(
             "round": round_,
             "sentence": sentence,
             "difficulty": question.difficulty,
-            "forms": sorted(set().union(*(ir_forms(ir) for ir in question.ir))),
+            "forms": sorted(set().union(*(ir_forms(ir, ontology) for ir in question.ir))),
             "expected": question.kind,
             "got": response.kind if response else None,
             "right": graded.result,
@@ -131,15 +137,13 @@ def main(
             "seconds": round(seconds, 1),
         }
 
-    done = {(row["method"], row["round"], row["id"], row["sentence"]) for row in received}
-    jobs = [
+    jobs = remaining([
         (method, round_, question, sentence)
         for method in methods
         for round_ in range(1, rounds + 1)
         for question in questions
         for sentence in (question.sentences if every_sentence else question.sentences[:1])
-        if (method, round_, question.id, sentence) not in done
-    ]
+    ], received)
     note = "중간에 멈춤"
     try:
         records, missed = collect(answer, jobs)
@@ -152,9 +156,11 @@ def main(
             "set": name, "methods": " ".join(methods), "questions": len(questions), "rounds": rounds,
             "calls": len(calls), "cost": f"{cost:.4f}", "note": note,
         })
-        print(f"이번 측정 ${cost:.4f}, 지금까지 ${total:.2f}")
+        print(f"이번 측정 ${cost:.4f}, 지금까지 ${total:.2f}. {cache_writes(calls, PRICES[model])}")
     run = {"model": model, "commit": commit, "effort": effort}
     records = received + records
+    if not records:
+        raise SystemExit("\n".join(["받은 답이 없어 저장하지 않는다. 처음부터 다시 잰다.", *missed]))
     lines = [json.dumps({**run, **record}, ensure_ascii=False) for record in records]
     path = trial if missed else path
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -173,8 +179,28 @@ def main(
         print(summary([record for record in records + kept if record["id"] in ids_in_it]))
 
 
+def remaining(jobs: list[Job], received: list[Record]) -> list[Job]:
+    """이미 받은 답을 뺀 나머지. 받은 답에 이번에 잴 것이 아닌 것이 있으면 멈춘다."""
+    done = {(row["method"], row["round"], row["id"], row["sentence"]) for row in received}
+    keys = [(method, round_, question.id, sentence) for method, round_, question, sentence in jobs]
+    if other := done - set(keys):
+        raise SystemExit(f"--resume의 파일에 이번에 잴 것이 아닌 답이 {len(other)}개 있다. 같은 인자로 잰다")
+    return [job for job, key in zip(jobs, keys, strict=True) if key not in done]
+
+
+def unless_stopped[R](reply_of: Callable[[], R], unfinished: R) -> tuple[R, str | None]:
+    """LLM의 답과, 답을 끝내지 못했으면 그 까닭. 끝내지 못했으면 `unfinished`를 답으로 낸다."""
+    try:
+        return reply_of(), None
+    except StoppedEarly as error:
+        return unfinished, f"{type(error).__name__}: {error}"
+
+
 def collect(answer: Callable[[Job], Record], jobs: list[Job]) -> tuple[list[Record], list[str]]:
-    """문항마다 받은 답과, 한 번 더 물어도 받지 못한 문항과 그 오류."""
+    """문항마다 받은 답과, 한 번 더 물어도 받지 못한 문항과 그 오류.
+
+    방식마다 첫 답을 받은 뒤 나머지를 함께 묻는다. 한꺼번에 물으면 지시문의 캐시가 생기기 전이라 저마다 새로 쓴다.
+    """
 
     def tried(job: Job) -> Record | str:
         method, round_, question, _ = job
@@ -184,7 +210,11 @@ def collect(answer: Callable[[Job], Record], jobs: list[Job]) -> tuple[list[Reco
             return f"  {method} {round_}회 {question.id}: {type(error).__name__}: {error}"
 
     with ThreadPoolExecutor(AT_ONCE) as pool:
-        first = list(pool.map(tried, jobs))
+        opening = {method: i for i, (method, *_) in reversed(list(enumerate(jobs)))}.values()
+        got_at = dict(zip(opening, pool.map(tried, [jobs[i] for i in opening]), strict=True))
+        rest = [i for i in range(len(jobs)) if i not in got_at]
+        got_at |= zip(rest, pool.map(tried, [jobs[i] for i in rest]), strict=True)
+        first = [got_at[i] for i in range(len(jobs))]
         again = list(pool.map(tried, [job for job, got in zip(jobs, first, strict=True) if isinstance(got, str)]))
     results = [got for got in first if not isinstance(got, str)] + again
     return [got for got in results if not isinstance(got, str)], [got for got in results if isinstance(got, str)]
@@ -212,6 +242,12 @@ def right_at_first(reply: Reply[Any], is_right: Callable[[Any], bool]) -> bool:
         return False
     first = reply.attempts[0]
     return first.response is not None and not first.problems and is_right(first.response)
+
+
+def cache_writes(calls: list[Usage], price: Price) -> str:
+    """캐시를 새로 쓴 호출의 수와 그 비용. 방식마다 한 번을 크게 넘으면 캐시를 다시 읽지 못한 것이다."""
+    written = [usage.cache_write for usage in calls if usage.cache_write]
+    return f"캐시 쓰기 {len(written)}/{len(calls)}번 ${sum(written) * price.cache_write / 1_000_000:.4f}"
 
 
 def add_cost(path: Path, row: Record) -> float:

@@ -385,6 +385,11 @@ class DefinedTerm(_Model):
     description: Text
 
 
+class CalculationRule(_Model):
+    name: Text
+    description: Text
+
+
 class ReferenceDate(_Model):
     id: Id
     name: Text
@@ -459,6 +464,7 @@ class Ontology:
     domain_knowledges: dict[str, DomainKnowledge]
     ambiguous_terms: dict[str, AmbiguousTerm]
     defined_terms: dict[str, DefinedTerm]
+    calculation_rules: dict[str, CalculationRule]
     reference_dates: dict[str, ReferenceDate]
     parameters: dict[str, Parameter]
     excluded_columns: dict[str, ExcludedColumns]
@@ -573,6 +579,7 @@ SECTIONS = {
     "domain_knowledges": _Section("domain_knowledges/*.yaml", DomainKnowledge),
     "ambiguous_terms": _Section("glossary.yaml", AmbiguousTerm, "ambiguous_terms", "term"),
     "defined_terms": _Section("glossary.yaml", DefinedTerm, "defined_terms", "term"),
+    "calculation_rules": _Section("calculation_rules.yaml", CalculationRule, "calculation_rules", "name"),
     "reference_dates": _Section("ontology.yaml", ReferenceDate, "reference_dates"),
     "parameters": _Section("ontology.yaml", Parameter, "parameters"),
     "excluded_columns": _Section("excluded_columns.yaml", ExcludedColumns, "excluded_columns"),

@@ -90,7 +90,7 @@ def _is_right(question: Question, rows: Sequence[Row], run: Run, ontology: Ontol
 
 def _names_ranges(ref: Dimension) -> bool:
     """구간의 이름을 답마다 달리 지을 수 있는 차원인지."""
-    if isinstance(ref, PairDimension):
+    if isinstance(ref, PairDimension) or ref.labels:
         return False
     return bool(ref.bins) or (isinstance(ref, EntityDimension) and isinstance(ref.top_percent, list))
 

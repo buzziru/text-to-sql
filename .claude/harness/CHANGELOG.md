@@ -189,3 +189,6 @@
 | 2026-12-26 | 보완 | quality | `.claude/skills/extend-ontology-ir/SKILL.md` | 질문의 답으로 결정을 내릴 수 있는지 보고, 정답 SQL을 질문 문장과 직접 맞대 보게 함 | 모양에 맞춘 억지 질문과, 질문과 다른 것을 세는 정답이 IR과의 비교를 통과해 평가셋을 다시 점검할 때마다 나왔음 | 스킬 | 요청: 2026-12-26 |
 | 2026-12-26 | 보완 | workflow | `.claude/skills/run-evaluation/SKILL.md` | 결과에 따라 할 일이 달라질 때만 재고, 글을 고칠 때마다 하던 개발용 전체 재측정을 없앰 | 방식끼리의 비교는 테스트용에서 하는데 개발용 점수를 최신으로 맞추려고 수정마다 전체를 다시 재 비용이 들었음 | 스킬 | 요청: 2026-12-26 |
 | 2026-12-26 | 보완 | boundary | `.claude/harness/stale_terms.py`, `.claude/rules/docs.md` | 최종 점수를 잰 두 평가셋(`eval/measured/`)을 기록 층에 넣고 바뀐 표현을 찾는 대상에서 뺌 | 평가셋을 합치며 원본을 지워, 점수를 잰 문항을 보려면 옛 커밋을 찾아야 했음 | 테스트 | 요청: 2026-12-26 |
+| 2026-12-26 | 보완 | quality | `src/CLAUDE.md`, `scripts/evaluate.py` | LLM을 부르는 코드가 캐시를 다시 읽게 짜는 규칙을 더하고, 측정이 끝나면 캐시를 새로 쓴 횟수와 비용을 출력함 | 16개를 한꺼번에 물어 긴 지시문의 캐시를 저마다 새로 써, 저장된 측정 비용의 19%가 낭비였는데 총액만 보고 알지 못했음 | 문서, 스크립트 | 요청: 2026-12-26 |
+| 2026-12-26 | 보완 | domain-fact | `ontology/CLAUDE.md` | 차원값으로 묶을 때도 이어진 개체가 없는 행은 등급과 조건에서 빼고, 차원의 `null_label`은 값 하나로 집계한다고 정함 | 상품 없는 주문이 라벨이나 결과의 차원에 따라 카테고리로 세이기도 하고 빠지기도 했음 | tests/test_compiler_results_db.py | 평가: feat/ir-grades r1 |
+| 2026-12-26 | 보완 | domain-fact | `ontology/CLAUDE.md`, `ontology/calculation_rules.yaml` | 늘 적용하는 계산 규칙을 용어집에서 떼어 새 파일에 두고, 용어, 계산 규칙, 결과 표의 꼴을 어디에 적는지 정함 | 사용자가 쓰는 말의 뜻과 말이 없어도 적용하는 규칙이 용어집에 섞여 있었음 | tests/test_catalog.py | 요청: 2026-12-26 |

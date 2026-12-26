@@ -330,7 +330,7 @@ def test_match_key_compares_new_fields(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def forms_of(row: Item) -> set[str]:
-    return set().union(*(ir_forms(IR.model_validate(ir)) for ir in row["ir"]))
+    return set().union(*(ir_forms(IR.model_validate(ir), ONTOLOGY) for ir in row["ir"]))
 
 
 @pytest.mark.parametrize("name", SETS)

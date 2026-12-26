@@ -1051,8 +1051,167 @@ CHOSEN_CASES = [
         "TRUE", "order_status = 'delivered'",
     ),
 ]
+HOURS = {"aggregate": "avg", "per": "order", "of": {
+    "elapsed": {"start": "carrier_date", "end": "delivered_date", "unit": "hour"}}}
+ROW_CATEGORY = """, c AS (
+    SELECT i.*, COALESCE(p.product_category_name_english, '-') AS category
+    FROM i JOIN gold.dim_products p USING (product_id))"""
+EVERY_ORDER_CATEGORY = """, m AS (
+    SELECT IF(i.order_id IS NULL, '상품 없는 주문', COALESCE(p.product_category_name_english, '카테고리 없음')) AS c,
+        COUNT(DISTINCT order_id) AS n
+    FROM silver.orders LEFT JOIN silver.order_items i USING (order_id)
+    LEFT JOIN gold.dim_products p ON p.product_id = i.product_id GROUP BY 1)
+"""
+BY_VALUE_CASES = [
+    Case(
+        "customers_of_states_chosen_by_amount",
+        {"metrics": [{"id": "customer_count"}], "filters": [
+            {"kind": "metric", "metric": "product_amount", "per": "customer_state", "op": "<", "value": 100000}]},
+        """SELECT COUNT(DISTINCT customer_unique_id) FROM d WHERE customer_state {} IN (
+            SELECT customer_state FROM i GROUP BY 1 HAVING SUM(price) < 100000)""",
+        "", "NOT",
+    ),
+    Case(
+        "named_tiers_of_categories",
+        {"metrics": [{"id": "product_amount"}], "dimensions": [
+            {"metric": "product_amount", "per": "product_category", "top_percent": [10, 30], "name": "tier",
+             "labels": ["주력", "보조", "기타"]}]},
+        ROW_CATEGORY + """, m AS (
+            SELECT category, SUM(price) AS v, ROW_NUMBER() OVER (ORDER BY SUM(price) DESC) AS k,
+                COUNT(*) OVER () AS n FROM c GROUP BY 1)
+        SELECT CASE WHEN k <= CEIL(n * 0.1) THEN '주력' WHEN k <= CEIL(n * {}) THEN '보조' ELSE '기타' END, SUM(v)
+        FROM m GROUP BY 1""",
+        "0.3", "0.2",
+    ),
+    Case(
+        "city_is_chosen_together_with_its_state",
+        {"metrics": [{"id": "order_count"}], "filters": [
+            {"kind": "metric", "metric": "order_count", "per": "customer_city", "op": "between", "value": [20, 60]}]},
+        """, k AS (SELECT customer_city AS city, {} AS state FROM d GROUP BY ALL HAVING COUNT(*) BETWEEN 20 AND 60)
+        SELECT COUNT(*) FROM d WHERE (customer_city, {}) IN (SELECT city, state FROM k)""".replace("{}", "{0}"),
+        "customer_state", "'-'",
+    ),
+    Case(
+        "categories_graded_by_ratio_keep_products_without_a_category",
+        {"metrics": [{"id": "order_item_count"}], "filters": [YEAR], "dimensions": [
+            {"metric": "freight_amount", "divide": {"metric": "product_amount"}, "per": "product_category", "ntile": 3,
+             "filters": [YEAR], "name": "grade"}]},
+        ROW_CATEGORY + f""", m AS (
+            SELECT category, NTILE(3) OVER (ORDER BY SUM(freight_value) / SUM(price) DESC) AS grade
+            FROM c WHERE {IN_YEAR} AND {{}} GROUP BY 1)
+        SELECT grade, COUNT(*) FROM c JOIN m USING (category) WHERE {IN_YEAR} GROUP BY 1""",
+        "TRUE", "category <> '-'",
+    ),
+    Case(
+        "orders_without_products_are_not_graded_as_a_category",
+        {"metrics": [{"id": "order_count", "orders": "all"}], "dimensions": [
+            {"metric": "order_count", "orders": "all", "per": "product_category", "ntile": 20, "name": "grade"}]},
+        """, k AS (
+            SELECT order_id, IF(i.order_id IS NULL, {}, COALESCE(p.product_category_name_english, '-')) AS category
+            FROM silver.orders LEFT JOIN silver.order_items i USING (order_id)
+            LEFT JOIN gold.dim_products p ON p.product_id = i.product_id),
+        g AS (
+            SELECT category, NTILE(20) OVER (ORDER BY COUNT(DISTINCT order_id) DESC, category) AS grade
+            FROM k WHERE category IS NOT NULL GROUP BY 1)
+        SELECT grade, COUNT(DISTINCT order_id) FROM k LEFT JOIN g USING (category) GROUP BY 1""",
+        "NULL", "'-'",
+    ),
+    Case(
+        "orders_without_products_get_no_rank",
+        {"metrics": [{"id": "order_count", "orders": "all"}, {"id": "order_count", "orders": "all", "name": "place",
+                     "calc": [{"type": "rank"}]}], "dimensions": [{"id": "product_category"}]},
+        EVERY_ORDER_CATEGORY + """
+        SELECT c, n, IF(c = '상품 없는 주문', NULL, RANK() OVER (PARTITION BY {} ORDER BY n DESC)) FROM m""",
+        "c = '상품 없는 주문'", "TRUE",
+    ),
+    Case(
+        "largest_categories_leave_out_orders_without_products",
+        {"metrics": [{"id": "order_count", "orders": "all"}], "dimensions": [{"id": "product_category"}],
+         "order_by": [{"by": "order_count", "direction": "desc"}], "limit": {"n": 25}},
+        EVERY_ORDER_CATEGORY + "SELECT c, n FROM m WHERE {} ORDER BY n DESC LIMIT 25",
+        "c <> '상품 없는 주문'", "TRUE",
+    ),
+    Case(
+        "rows_kept_by_having_leave_out_orders_without_products",
+        {"metrics": [{"id": "order_count", "orders": "all"}], "dimensions": [{"id": "product_category"}],
+         "having": [{"metric": "order_count", "orders": "all", "op": ">", "value": 500}]},
+        EVERY_ORDER_CATEGORY + "SELECT c, n FROM m WHERE n > 500 AND {}",
+        "c <> '상품 없는 주문'", "TRUE",
+    ),
+    Case(
+        "excluding_one_category_still_leaves_out_orders_without_products",
+        {"metrics": [{"id": "order_count", "orders": "all"}], "dimensions": [{"id": "product_category"}],
+         "having": [{"dimension": "product_category", "op": "!=", "value": "bed_bath_table"}],
+         "order_by": [{"by": "order_count", "direction": "desc"}], "limit": {"n": 25}},
+        EVERY_ORDER_CATEGORY + "SELECT c, n FROM m WHERE c <> 'bed_bath_table' AND {} ORDER BY n DESC LIMIT 25",
+        "c <> '상품 없는 주문'", "TRUE",
+    ),
+    Case(
+        "orders_without_products_asked_by_name_are_kept",
+        {"metrics": [{"id": "order_count", "orders": "all"}], "dimensions": [{"id": "product_category"}],
+         "filters": [{"kind": "dimension", "dimension": {"id": "product_category"}, "op": "in",
+                      "value": ["toys", "상품 없는 주문"]}],
+         "order_by": [{"by": "order_count", "direction": "desc"}], "limit": {"n": 5}},
+        EVERY_ORDER_CATEGORY + "SELECT c, n FROM m WHERE c IN ('toys', {})",
+        "'상품 없는 주문'", "'없음'",
+    ),
+    Case(
+        "orders_without_reviews_are_one_value_of_the_order",
+        {"metrics": [{"id": "order_count", "orders": "all"}], "dimensions": [{"id": "review_score"}],
+         "having": [{"metric": "order_count", "orders": "all", "op": ">", "value": 500}]},
+        """SELECT review_score, COUNT(*) FROM gold.fact_orders GROUP BY 1 HAVING COUNT(*) > 500 AND {}""",
+        "TRUE", "review_score IS NOT NULL",
+    ),
+    Case(
+        "months_without_orders_stay_when_choosing_in_each_month",
+        {"metrics": [{"id": "order_count", "orders": "all"}],
+         "dimensions": [{"id": "purchase_date", "grain": "month"}, {"id": "payment_installments"}],
+         "order_by": [{"by": "order_count", "direction": "desc"}], "limit": {"n": 1, "per": ["purchase_date"]}},
+        """
+        , n AS (SELECT DATE_TRUNC('month', purchased_at)::DATE AS m, payment_installments AS i,
+                    COUNT(DISTINCT order_id) AS n
+                FROM silver.orders JOIN silver.order_payments USING (order_id) GROUP BY ALL),
+        months AS (SELECT UNNEST(GENERATE_SERIES(MIN(m), MAX(m), INTERVAL 1 MONTH))::DATE AS m FROM n)
+        SELECT m, i, COALESCE(n, 0) FROM months LEFT JOIN n USING (m) WHERE {}
+        QUALIFY ROW_NUMBER() OVER (PARTITION BY m ORDER BY n DESC, i) = 1""",
+        "TRUE", "i IS NOT NULL",
+    ),
+    Case(
+        "orders_without_products_asked_by_name_are_ranked",
+        {"metrics": [{"id": "order_count", "orders": "all", "name": "place", "calc": [{"type": "rank"}]}],
+         "dimensions": [{"id": "product_category"}],
+         "having": [{"dimension": "product_category", "op": "in", "value": ["toys", "상품 없는 주문"]}]},
+        EVERY_ORDER_CATEGORY + """
+        SELECT c, RANK() OVER (ORDER BY n DESC) FROM m WHERE {} QUALIFY c IN ('toys', '상품 없는 주문')""",
+        "TRUE", "c <> '상품 없는 주문'",
+    ),
+    Case(
+        "categories_chosen_by_count_leave_out_orders_without_products",
+        {"metrics": [{"id": "order_count", "orders": "all"}], "dimensions": [{"id": "product_category"}], "filters": [
+            {"kind": "metric", "metric": "order_count", "orders": "all", "per": "product_category", "op": "<",
+             "value": 1000}]},
+        """, k AS (
+            SELECT order_id, IF(i.order_id IS NULL, {}, COALESCE(p.product_category_name_english, '카테고리 없음')) AS c
+            FROM silver.orders LEFT JOIN silver.order_items i USING (order_id)
+            LEFT JOIN gold.dim_products p ON p.product_id = i.product_id)
+        SELECT c, COUNT(DISTINCT order_id) AS n FROM k WHERE c IS NOT NULL GROUP BY 1 HAVING n < 1000""",
+        "NULL", "'상품 없는 주문'",
+    ),
+    Case(
+        "sellers_graded_from_the_shortest_average_hours",
+        {"metrics": [{"id": "order_item_count"}], "filters": [HALF], "dimensions": [
+            {"metric": HOURS, "per": "seller", "ntile": 4, "smallest_first": True, "filters": [HALF],
+             "name": "grade"}]},
+        f""", o AS (SELECT DISTINCT seller_id, order_id, handed_to_carrier_at AS a, delivered_at AS b
+            FROM i WHERE {IN_HALF}),
+        s AS (SELECT seller_id, AVG({{}}) AS spent FROM o GROUP BY 1),
+        g AS (SELECT seller_id, NTILE(4) OVER (ORDER BY spent, seller_id) AS grade FROM s WHERE spent IS NOT NULL)
+        SELECT grade, COUNT(*) FROM i LEFT JOIN g USING (seller_id) WHERE {IN_HALF} GROUP BY 1""",
+        "DATE_DIFF('second', a, b)", "DATE_DIFF('day', a, b)",
+    ),
+]
 CASES = [*PAIR_CASES, *ENTITY_CASES, *SPLIT_CASES, *EACH_CASES, *CALC_CASES, *HAVING_CASES, *TOTAL_CASES, *TIME_CASES,
-         *HIDDEN_CASES, *CHOSEN_CASES]
+         *HIDDEN_CASES, *CHOSEN_CASES, *BY_VALUE_CASES]
 
 
 @pytest.mark.parametrize("case", CASES, ids=[case.name for case in CASES])
@@ -1895,3 +2054,40 @@ def test_total_of_a_single_row_is_dropped(case: Totaled) -> None:
         "totals": case.totals,
     })
     assert result.has_total == case.is_kept
+
+
+class Labeled(NamedTuple):
+    dimension: dict[str, Any]
+    plain: list[Any]
+    labels: list[str]
+
+
+BY_SALES = {"metric": "product_amount", "per": "seller", "name": "group"}
+LABELED = {
+    "같은 수의 등급": Labeled({**BY_SALES, "ntile": 3}, [1, 2, 3], ["큼", "중간", "작음"]),
+    "작은 쪽이 1등급": Labeled({**BY_SALES, "ntile": 2, "smallest_first": True}, [1, 2], ["작음", "큼"]),
+    "상위 비율 하나": Labeled({**BY_SALES, "top_percent": 10}, [True, False], ["우수", "일반"]),
+    "비율 구간": Labeled({**BY_SALES, "top_percent": [5, 20]}, ["상위 5%", "상위 5~20%", "나머지"], ["다", "나", "가"]),
+    "누적 비중": Labeled({**BY_SALES, "cumulative_share": [50, 80]}, ["A", "B", "C"], ["다", "나", "가"]),
+    "개체의 구간": Labeled({**BY_SALES, "bins": [100, 1000]}, ["100 미만", "100 이상 1000 미만", "1000 이상"],
+                          ["다", "나", "가"]),
+}
+
+
+@pytest.mark.parametrize("case", LABELED.values(), ids=LABELED)
+def test_labels_rename_the_groups_and_keep_their_order(con: duckdb.DuckDBPyConnection, case: Labeled) -> None:
+    def rows(dimension: dict[str, Any], **parts: object) -> list[tuple[Any, ...]]:
+        ir = IR.model_validate({"metrics": [{"id": "seller_count"}, {"id": "product_amount"}],
+                                "dimensions": [dimension], "order_by": [{"by": "group"}], **parts})
+        assert validate(ir, ONTOLOGY) == Problems(missing=[], rejected=[])
+        return con.execute(compile_ir(ir, ONTOLOGY).sql()).fetchall()
+
+    names = dict(zip(case.plain, case.labels, strict=True))
+    labeled = {**case.dimension, "labels": case.labels}
+    by_name = {row[0]: row[1:] for row in rows(labeled)}
+    assert by_name == {names.get(row[0], row[0]): row[1:] for row in rows(case.dimension)}
+    assert [name for name in by_name if name in case.labels] == case.labels
+    if "bins" not in case.dimension:
+        first = case.labels[0]
+        chosen = rows(labeled, having=[{"dimension": "group", "op": "=", "value": first}])
+        assert chosen == [(first, *by_name[first])]

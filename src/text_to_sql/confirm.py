@@ -16,13 +16,16 @@ from text_to_sql.ir import (
     MetricFilter,
     MetricRef,
     Minus,
+    MovingAverage,
     Per,
     PerEntity,
     Rank,
+    RunningTotal,
     Share,
     TimeRangeFilter,
     per_concepts,
 )
+from text_to_sql.joins import groups_by_value
 from text_to_sql.ontology import CUSTOMER, FIRST_PURCHASE_DATE, ORDER_CUSTOMER, PURCHASE_NUMBER, Ontology
 from text_to_sql.response import Answer, Response
 
@@ -89,10 +92,13 @@ def _ranges_left_out(ir: IR, ontology: Ontology) -> Iterator[str]:
         if scope is ir.filters:
             inner = [(item, per) for item, per in ir.entities() if not isinstance(item, MetricFilter)] + inner
         for item, per in inner:
+            measured = item.metric if isinstance(item.metric, str) else item.metric.ref
             written = "filters" in item.model_fields_set
-            loose = [used for used in ranges if all(
-                ontology.graph.fan_outs(concept, ontology.dimension_concept(used)) for concept in per_concepts(per)
-            )]
+            loose = ranges
+            if not isinstance(per, str) or not groups_by_value(per, ontology):
+                loose = [used for used in ranges if all(
+                    ontology.graph.fan_outs(concept, ontology.dimension_concept(used)) for concept in per_concepts(per)
+                )]
             if not loose:
                 continue
             if not written or any(
@@ -100,7 +106,7 @@ def _ranges_left_out(ir: IR, ontology: Ontology) -> Iterator[str]:
                 for filters in _entity_scopes(item)
             ):
                 yield (
-                    f"per {per}, metric {item.metric}의 filters에 기간이 없어 전체 기간으로 집계한다. "
+                    f"per {per}, metric {measured}의 filters에 기간이 없어 전체 기간으로 집계한다. "
                     f"바깥의 {', '.join(loose)} 범위는 여기에 걸리지 않는다. 같은 기간으로 집계하려면 이미 "
                     "적은 조건은 그대로 두고 그 time_range를 이 filters에 더한다. 전체 기간이 맞으면 "
                     f"{'그대로 답한다' if written else 'filters를 []로 적는다'}"
@@ -123,7 +129,7 @@ def _wholes_left_out(ir: IR) -> Iterator[str]:
 
 
 def _values_left_out(ir: IR) -> Iterator[str]:
-    """비중을 구한 값이나, 나눌 값은 있는데 나누어질 값의 열이 없는 지표."""
+    """비중, 누적, 이동평균을 구한 값이나, 나눌 값은 있는데 나누어질 값의 열이 없는 지표."""
     shown = [metric for metric in ir.shown_metrics if isinstance(metric, MetricRef)]
     plain = {metric.id for metric in shown if not metric.calc}
     asked: dict[str, None] = {}
@@ -131,11 +137,13 @@ def _values_left_out(ir: IR) -> Iterator[str]:
         first = metric.calc[0] if metric.calc else None
         if metric.id in plain:
             continue
-        if isinstance(first, Share) or (isinstance(first, Divide) and first.metric in plain):
+        if isinstance(first, (Share, RunningTotal, MovingAverage)) or (
+            isinstance(first, Divide) and first.metric in plain
+        ):
             asked[metric.id] = None
     for id_ in asked:
         yield (
-            f"{id_}: 계산한 비중이나 비율만 결과에 나오고 {id_} 값은 나오지 않는다. 질문이 값도 물었으면 calc 없는 "
+            f"{id_}: 계산한 값만 결과에 나오고 {id_} 값은 나오지 않는다. 질문이 값도 물었으면 calc 없는 "
             f"{id_}를 metrics에 더하고, 누적 비중과 비중을 함께 물었으면 열을 따로 적는다. 묻지 않았으면 그대로 답한다"
         )
 
@@ -188,8 +196,9 @@ def _top_not_chosen(ir: IR) -> Iterator[str]:
     """상위와 나머지를 나누고 어느 쪽을 볼지 적지 않은 차원."""
     chosen = {having.dimension for having in ir.having if isinstance(having, DimensionHaving)}
     for dimension in ir.dimensions:
-        is_top = isinstance(dimension, EntityDimension) and isinstance(dimension.top_percent, float)
-        if is_top and dimension.ref not in chosen:
+        if not isinstance(dimension, EntityDimension) or dimension.labels:
+            continue
+        if isinstance(dimension.top_percent, float) and dimension.ref not in chosen:
             yield (
                 f"{dimension.ref}: 상위와 나머지가 모두 행으로 나온다. 질문이 상위만 물었으면 having에 "
                 f"{dimension.ref} = true를 적고, 둘을 견주는 질문이면 그대로 답한다"

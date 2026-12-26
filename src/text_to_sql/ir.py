@@ -93,25 +93,35 @@ def _check_value(op: Op, value: Scalar | Sequence[Scalar] | None) -> None:
         raise ValueError(f"{op}의 value는 값 하나다")
 
 
+def _check_labels(labels: list[str], groups: int | None) -> None:
+    if not labels:
+        return
+    if groups is None:
+        raise ValueError("labels는 bins, cumulative_share, top_percent, ntile로 나눈 묶음에만 쓴다")
+    if len(labels) != groups or len(set(labels)) != groups:
+        raise ValueError(f"labels에는 묶음 {groups}개의 이름을 서로 다르게 모두 적는다")
+
+
 def _check_bins(bins: list[float]) -> None:
     if not bins or any(a >= b for a, b in pairwise(bins)):
         raise ValueError("bins는 비어 있지 않은 오름차순 경계 목록이다")
 
 
 class Elapsed(_Model):
-    """두 시간 차원 사이에 흐른 기간을 `unit` 단위의 정수로 센 값.
+    """두 시간 차원 사이에 흐른 기간을 `unit` 단위로 센 값. `hour`만 소수까지 재고 나머지는 정수다.
 
     `start`가 기준 시점이고, `end`가 `start`보다 앞서면 음수다. 고객 단위 차원(첫 구매 시점)을 `start`로, 주문
-    단위 차원(구매 시점)을 `end`로 두면 주문마다 그 고객의 첫 구매로부터 흐른 기간이 된다. 시각은 버리고
-    센다. `day`는 두 시점을 날짜로 자른 뒤 센 일수라서 같은 날이면 0이다. `week`는 그 일수를
-    7로 나눈 몫이다. `month`는 두 시점을 달의 1일로 자른 뒤 센 달 수다(1월 31일 → 2월 1일은 1).
-    `full_month`는 `start`의 날짜부터 꽉 찬 달 수다(1월 31일 → 2월 27일은 0, 2월 28일은 1). 첫 구매 달을
-    0으로 세는 "n개월 차"는 `month`, 어떤 날부터 재는 "첫 구매일부터 n개월 안"은 `full_month`에 < n이다.
+    단위 차원(구매 시점)을 `end`로 두면 주문마다 그 고객의 첫 구매로부터 흐른 기간이 된다. `hour`는 시각까지 잰
+    시간이고, 결과를 나눌 때는 `bins`를 함께 적는다. 나머지는 시각을 버리고 센다. `day`는 두 시점을 날짜로 자른
+    뒤 센 일수라서 같은 날이면 0이다. `week`는 그 일수를 7로 나눈 몫이다. `month`는 두 시점을 달의 1일로 자른 뒤
+    센 달 수다(1월 31일 → 2월 1일은 1). `full_month`는 `start`의 날짜부터 꽉 찬 달 수다(1월 31일 → 2월 27일은 0,
+    2월 28일은 1). 첫 구매 달을 0으로 세는 "n개월 차"는 `month`, 어떤 날부터 재는 "첫 구매일부터 n개월 안"은
+    `full_month`에 < n이다.
     """
 
     start: DimensionId
     end: DimensionId
-    unit: Literal[PeriodUnit.DAY, PeriodUnit.WEEK, PeriodUnit.MONTH, "full_month"]
+    unit: Literal["hour", PeriodUnit.DAY, PeriodUnit.WEEK, PeriodUnit.MONTH, "full_month"]
 
 
 def _as_id(value: object) -> object:
@@ -132,13 +142,15 @@ class DimensionRef(_Model):
     `id`는 온톨로지 차원이고, `elapsed`는 두 시간 차원 사이의 기간이다. 둘 중 하나만 쓴다.
     `grain`은 시간 차원에만, `bins`는 수치 차원과 `elapsed`에만 쓴다. `bins`는 구간의 경계를
     오름차순으로 적고, 각 구간은 아래 경계를 포함하고 위 경계를 포함하지 않는다. 첫 경계보다
-    작은 값과 마지막 경계 이상의 값도 각각 한 구간이 된다.
+    작은 값과 마지막 경계 이상의 값도 각각 한 구간이 된다. 질문이 구간을 부를 이름을 정했으면 `labels`에 작은
+    구간부터 모두 적는다. 경계가 둘이면 이름은 셋이다.
     """
 
     id: str | None = None
     elapsed: Elapsed | None = None
     grain: Grain | None = None
     bins: list[float] | None = None
+    labels: list[str] = []
     name: str | None = None
 
     @model_validator(mode="before")
@@ -163,6 +175,7 @@ class DimensionRef(_Model):
             if self.grain is not None:
                 raise ValueError("grain과 bins를 함께 쓰지 않는다")
             _check_bins(self.bins)
+        _check_labels(self.labels, None if self.bins is None else len(self.bins) + 1)
         return self
 
     @property
@@ -310,6 +323,11 @@ class MetricFilter(Counted):
     주문에 한 판매자의 상품이 5개 이상"은 per ["order", "seller"], metric order_item_count, >= 5다. per가
     order면 여러 판매자의 상품을 더해 5개인 주문도 남는다. "같은 상품을 세 번 이상 주문한 고객"은 per
     ["customer", "product"], metric order_count, >= 3이다. 적은 순서는 뜻이 없다.
+
+    `per`에는 개체 대신 카테고리나 주 같은 범주 차원 하나도 적는다. 그 값마다 집계해, 조건을 만족하는 값의 행만
+    남긴다. 매출이 10만 헤알을 넘는 고객 주에서 산 고객이 모두 몇 명인지는 per customer_state, metric
+    product_amount, > 100000이다. 카테고리가 빈 상품은 결과에서처럼 "카테고리 없음"이라는 값 하나로 보고, 상품이 없는
+    주문은 카테고리에 들지 않으므로 뺀다. 결과의 행을 그 값으로 거르기만 할 때는 `Having`을 쓴다.
 
     함께 적는 개체는 어떤 개념의 한 행에서 하나씩 정해져야 한다. 주문과 상품은 상품 항목 한 행에서
     정해지고, 상품과 결제는 그런 행이 없어 적지 못한다. 한 개체가 다른 개체를 정하면(주문과 그 주문의
@@ -476,6 +494,51 @@ def _check_distinct(dimensions: list[Dimension]) -> None:
         raise ValueError(f"내용이 같은 차원이 두 번 있다: {repeated}. 한 개체 안의 짝은 IR로 적지 못한다")
 
 
+_VALUE_AGGREGATES = {
+    "avg": "평균", "median": "중앙값", "min": "최솟값", "max": "최댓값", "count_distinct": "가짓수",
+    "percentile": "백분위수",
+}
+
+
+class _ValueSummary(_Model):
+    """개체마다 하나인 값을 모으는 방식. `at`은 백분위수의 위치다."""
+
+    aggregate: Literal["avg", "median", "min", "max", "count_distinct", "percentile"]
+    at: float | None = Field(default=None, gt=0, lt=100)
+
+    @model_validator(mode="after")
+    def _check_position(self) -> Self:
+        if (self.aggregate == "percentile") != (self.at is not None):
+            raise ValueError("at은 percentile에만 쓰고, percentile에는 있어야 한다")
+        return self
+
+    @property
+    def summary(self) -> str:
+        """모으는 방식의 이름."""
+        return _VALUE_AGGREGATES[self.aggregate] if self.at is None else f"하위 {self.at:g}% 위치의 값"
+
+
+def _check_plain(value: DimensionRef) -> None:
+    if value.bins is not None or value.grain is not None:
+        raise ValueError("집계할 값에는 bins와 grain을 쓰지 않는다")
+
+
+class ValueDivisor(_ValueSummary):
+    """`divide`로 나눌 차원값의 집계. 뜻과 적는 방법은 `ValueAggregate`와 같다."""
+
+    per: str
+    of: DimensionRef
+
+    @model_validator(mode="after")
+    def _check_value(self) -> Self:
+        _check_plain(self.of)
+        return self
+
+    @property
+    def ref(self) -> str:
+        return f"{self.of.id or '경과 기간'}의 {self.summary}"
+
+
 class EntityDimension(Counted):
     """개체마다 지표를 집계한 값으로 결과를 나누는 차원.
 
@@ -489,21 +552,26 @@ class EntityDimension(Counted):
     나머지면 거짓이다. 비율을 곱하는 전체 수는 집계할 행이 있는 개체의 수다. 경계를 목록으로 적으면 크기가 다른
     구간으로 나눈다. [15, 40]의 값은 "상위 15%", "상위 15~40%", "나머지"이고, 조건의 값에도 그 이름을 적는다.
     `ntile`은 값이 큰 개체부터 개체 수가 같은 n개 등급으로 나눈 번호이고 1이 가장 크다. 개체 수가 나누어떨어지지
-    않으면 앞 등급부터 하나씩 더 넣고, 값이 같으면 식별자 순서로 나눈다. 셋은 함께 쓰지 않고, 셋 다 없으면 값
-    그대로 나눈다.
+    않으면 앞 등급부터 하나씩 더 넣고, 값이 같으면 식별자나 차원값 순서로 나눈다. `smallest_first`이면 값이
+    작은 쪽이 1이다. 셋은 함께 쓰지 않고, 셋 다 없으면 값 그대로 나눈다.
     `cumulative_share`는 값이 큰 개체부터 더한 비중(%)으로 등급을 나누고 A, B, C로 적는다. ABC 분석은 [80, 95]이고, 자기
     값까지 더한 비중이 80% 이하면 A, 95% 이하면 B, 나머지는 C다. 조건의 값에도 "A"처럼 적는다. 다른 셋과 함께 쓰지
     않고, 비율이나 `minus`, `divide`를 붙인 값에는 쓰지 않는다.
+    질문이 묶음을 부를 이름을 정했으면 `labels`에 1등급이나 값이 큰 쪽부터 모두 적는다. `bins`는 작은 구간부터 적는다.
+    `top_percent` 하나로 나누면 상위와 나머지의 이름 둘이다. `bins`가 아니면 조건의 값에도 이 이름을 적는다.
     개체를 고르기만 할 때는 IR의 `filters`에 `MetricFilter`를 쓴다. 지표로 고른 개체끼리 등급을 매기려면 `per`가
     같은 `MetricFilter`를 이 `filters`에 적는다. 고르지 않은 개체는 결과에서도 빠지므로 IR의 `filters`에
     되풀이하지 않는다. IR의 `filters`에만 적으면 등급은 모든 개체에서 매긴다.
 
-    `per`에 개체를 둘 이상 적는 방법과 `minus`, `divide`는 `MetricFilter`와 같다. 판매자의 주문당 매출 구간은
+    `per`에 개체 대신 차원 하나를 적거나 개체를 둘 이상 적는 방법과 `minus`, `divide`는 `MetricFilter`와 같다. 고객 주를
+    주문당 매출로 다섯 등급으로 나누려면 metric product_amount, divide order_count, per customer_state, ntile 5다.
+    `metric`에는 개체에 든 값의 평균처럼 `ValueDivisor`도 적는다. 판매자마다 인계부터 수령까지 걸린 평균 시간은 per
+    seller이고, metric은 aggregate avg, per order, of는 unit hour인 `elapsed`다. 판매자의 주문당 매출 구간은
     metric product_amount, divide order_count, per seller다. 한 주문에 든 한 판매자의 상품 수로 나누려면 per
     ["order", "seller"], metric order_item_count다.
     """
 
-    metric: str
+    metric: str | ValueDivisor
     params: Params = {}
     minus: Subtrahend | None = None
     divide: EntityOperand | None = None
@@ -513,6 +581,8 @@ class EntityDimension(Counted):
     cumulative_share: list[float] | None = None
     top_percent: float | list[float] | None = None
     ntile: int | None = Field(default=None, ge=2)
+    smallest_first: bool = False
+    labels: list[str] = []
     name: str
 
     @model_validator(mode="after")
@@ -532,8 +602,13 @@ class EntityDimension(Counted):
             _check_bins(self.cumulative_share)
             if not 0 < self.cumulative_share[0] <= self.cumulative_share[-1] < 100:
                 raise ValueError("cumulative_share의 경계는 0과 100 사이의 퍼센트다")
+        if self.smallest_first and self.ntile is None:
+            raise ValueError("smallest_first는 ntile과 함께만 쓴다")
         if self.ntile is not None and (self.bins is not None or self.top_percent is not None):
             raise ValueError("ntile은 bins, top_percent와 함께 쓰지 않는다")
+        edges_of = self.bins or self.cumulative_share or self.top_percent
+        groups = len(edges_of) + 1 if isinstance(edges_of, list) else 2 if edges_of is not None else self.ntile
+        _check_labels(self.labels, groups)
         _check_operand(self.minus, self.divide)
         _check_one_step([item for item in self.filters if item not in self.chosen_by], self.minus, self.divide)
         _check_conflict(self.filters)
@@ -549,7 +624,9 @@ class EntityDimension(Counted):
 
     @property
     def grades(self) -> list[str]:
-        """`cumulative_share`나 `top_percent`의 목록으로 나눈 등급의 이름. 값이 큰 쪽부터 놓는다."""
+        """값의 순서로 나눈 등급의 이름. 1등급이나 값이 큰 쪽부터 놓는다. 번호나 참·거짓으로 나누면 비어 있다."""
+        if self.labels and self.bins is None:
+            return self.labels
         if isinstance(self.top_percent, list):
             edges = [f"{edge:g}" for edge in self.top_percent]
             between = [f"상위 {low}~{high}%" for low, high in zip(edges[:-1], edges[1:], strict=True)]
@@ -797,56 +874,13 @@ class Minus(Measure):
     `divide` 뒤에 두면 비율끼리 뺀다(주별 배송비 비율과 전국 비율의 차이). 뺄 지표도 `divide`에 적은 지표로
     나눈다. 이때 나눌 지표는 뺄 지표의 `split_by`에 적힌 차원만 그것을 따르고, `params`, `filters`, `each`는
     `divide`에 적은 것을 그대로 쓴다.
+
+    `metric`에는 `Divide`처럼 이름을 붙인 지표도 적을 수 있다. 앞에 적은 계산과 같은 계산을 한 열의 이름이어도 된다.
     """
 
     type: Literal["minus"]
     metric: str
     absolute: bool = False
-
-
-_VALUE_AGGREGATES = {
-    "avg": "평균", "median": "중앙값", "min": "최솟값", "max": "최댓값", "count_distinct": "가짓수",
-    "percentile": "백분위수",
-}
-
-
-class _ValueSummary(_Model):
-    """개체마다 하나인 값을 모으는 방식. `at`은 백분위수의 위치다."""
-
-    aggregate: Literal["avg", "median", "min", "max", "count_distinct", "percentile"]
-    at: float | None = Field(default=None, gt=0, lt=100)
-
-    @model_validator(mode="after")
-    def _check_position(self) -> Self:
-        if (self.aggregate == "percentile") != (self.at is not None):
-            raise ValueError("at은 percentile에만 쓰고, percentile에는 있어야 한다")
-        return self
-
-    @property
-    def summary(self) -> str:
-        """모으는 방식의 이름."""
-        return _VALUE_AGGREGATES[self.aggregate] if self.at is None else f"하위 {self.at:g}% 위치의 값"
-
-
-def _check_plain(value: DimensionRef) -> None:
-    if value.bins is not None or value.grain is not None:
-        raise ValueError("집계할 값에는 bins와 grain을 쓰지 않는다")
-
-
-class ValueDivisor(_ValueSummary):
-    """`divide`로 나눌 차원값의 집계. 뜻과 적는 방법은 `ValueAggregate`와 같다."""
-
-    per: str
-    of: DimensionRef
-
-    @model_validator(mode="after")
-    def _check_value(self) -> Self:
-        _check_plain(self.of)
-        return self
-
-    @property
-    def ref(self) -> str:
-        return f"{self.of.id or '경과 기간'}의 {self.summary}"
 
 
 class EntityMetric(Counted):
@@ -889,7 +923,8 @@ class Divide(Measure):
     order_item이다.
 
     `metric`에는 IR의 `metrics`에서 `calc` 없이 `name`을 붙인 지표의 이름도 적을 수 있다. 그러면 그 지표의
-    `orders`, `filters` 같은 조건까지 그대로 나눌 지표가 되므로 여기에 다시 적지 않는다.
+    `orders`, `filters` 같은 조건까지 그대로 나눌 지표가 되므로 여기에 다시 적지 않는다. `split_by`는 그 지표에 없는
+    차원을 더 적을 수 있다.
     `ValueAggregate`에 붙인 이름은 적지 못한다.
 
     `filters`, `split_by`, `each`는 `Minus`처럼 나눌 지표에만 걸린다(그날 판매 수를 앞 기간의
@@ -1176,11 +1211,41 @@ class MetricUse:
     having_pair: PairDimension | None = None
 
 
-def _adds_nothing(divide: Divide, named: MetricRef) -> bool:
-    """`divide`에 적은 조건이 비었거나 이름이 가리킨 지표의 것과 같은지."""
+def _operand_named(
+    calc: Divide | Minus, before: list[Calc], named: dict[str, MetricRef], used: set[str]
+) -> MetricRef | None:
+    """`calc`에 적은 이름이 가리키는 지표. `calc`가 따로 정한 것과 어긋나면 풀지 않는다. 찾은 이름은 `used`에 더한다."""
+    target = named.get(calc.metric) if isinstance(calc.metric, str) else None
+    if target is None or not _adds_nothing(calc, target):
+        return None
+    if target.calc and not (isinstance(calc, Minus) and _same_steps(target, before, _with_target(calc, target))):
+        return None
+    used.add(target.ref)
+    return target
+
+
+def _with_target[C: Divide | Minus](calc: C, target: MetricRef) -> C:
+    written = Measure.model_fields.keys() & target.model_fields_set
+    fields = {name: getattr(target, name) for name in written}
+    if calc.split_by:
+        fields["split_by"] = target.split_by | calc.split_by
+    return calc.model_copy(update={"metric": target.id, **fields})
+
+
+def _same_steps(target: MetricRef, before: list[Calc], minus: Minus) -> bool:
+    """`minus` 앞의 계산을 뺄 지표에 하면 `target`의 열이 되는지."""
+    steps = [divisor_of(minus, calc) if isinstance(calc, Divide) else calc for calc in before]
+    return [calc.model_dump() for calc in steps] == [calc.model_dump() for calc in target.calc]
+
+
+def _adds_nothing(calc: Divide | Minus, named: MetricRef) -> bool:
+    """`calc`에 적은 조건이 비었거나 이름이 가리킨 지표의 것과 같은지. `split_by`는 서로 다른 차원을 적었으면 된다."""
+    if any(named.split_by.get(key, value) != value for key, value in calc.split_by.items()):
+        return False
     return all(
-        getattr(divide, name) in (field.get_default(call_default_factory=True), getattr(named, name))
+        getattr(calc, name) in (field.get_default(call_default_factory=True), getattr(named, name))
         for name, field in Measure.model_fields.items()
+        if name != "split_by"
     )
 
 
@@ -1319,7 +1384,7 @@ class IR(_Model):
         object.__setattr__(self, "filters", self._with_chosen_entities())
         object.__setattr__(self, "having", self._with_columns_resolved())
         self._check_divisor_names()
-        object.__setattr__(self, "metrics", self._with_divisors_resolved())
+        object.__setattr__(self, "metrics", self._with_operands_resolved())
         dimension_refs = [d.ref for d in self.dimensions]
         refs = [m.ref for m in self.metrics] + dimension_refs
         duplicated = {r for r in refs if refs.count(r) > 1}
@@ -1329,6 +1394,11 @@ class IR(_Model):
         _check_distinct(self.dimensions)
         _check_conflict(self.filters)
         self._check_pair(refs)
+        for ref in self.dimensions:
+            if not isinstance(ref, DimensionRef) or ref.bins or ref.elapsed is None:
+                continue
+            if ref.elapsed.unit == "hour":
+                raise ValueError(f"'{ref.ref}'는 소수까지 잰 시간이라 결과를 나누지 못한다. bins로 묶거나 day로 센다")
 
         dimensions = dict(zip(dimension_refs, self.dimensions, strict=True))
         order_refs = [order.by for order in self.order_by]
@@ -1388,8 +1458,9 @@ class IR(_Model):
         if any(calc.within and chosen - set(calc.within) for calc in shares):
             raise ValueError(
                 "spread에서는 share의 분모가 되는 행을 having으로 고르지 않는다. 값 하나만 보려면 그 차원을 "
-                "dimensions에서 빼고, 그 값을 filters에 건 지표를 조건이 없는 지표로 divide한다. 값이 여럿이면 "
-                "having을 지우고 모든 값을 낸다"
+                "dimensions에서 빼고, 그 값을 filters에 건 지표를 조건이 없는 지표로 divide한다. within에 열로 놓을 "
+                "차원이 없었으면 divide의 split_by에 그 차원을 null로 적는다. 값이 여럿이면 having을 지우고 "
+                "모든 값을 낸다"
             )
         if any(order.by not in dimensions or order.by == spread.dimension for order in self.order_by):
             raise ValueError("spread를 쓰면 행에 남은 차원으로만 정렬한다")
@@ -1540,30 +1611,33 @@ class IR(_Model):
                     "그 지표의 name만 바꾼다"
                 )
 
-    def _with_divisors_resolved(self) -> list[ResultMetric]:
-        """`divide`에 적은 지표 이름을 그 지표의 id와 조건으로 바꾸고, 나누는 데만 쓴 `hidden` 지표를 뺀다."""
-        ids = {metric.id for metric in self.metrics if isinstance(metric, MetricRef)}
-        named = {
+    def _with_operands_resolved(self) -> list[ResultMetric]:
+        """`divide`와 `minus`에 적은 지표 이름을 그 지표의 id와 조건으로 바꾸고, 거기에만 쓴 `hidden` 지표를 뺀다."""
+        used: set[str] = set()
+        metrics = self.metrics
+        for kind in (Divide, Minus):
+            named = self._named(metrics)
+            metrics = [
+                metric.model_copy(update={"calc": calcs})
+                if (calcs := [
+                    _with_target(calc, target)
+                    if isinstance(calc, kind) and (target := _operand_named(calc, metric.calc[:i], named, used))
+                    else calc
+                    for i, calc in enumerate(metric.calc)
+                ]) != metric.calc else metric
+                for metric in metrics
+            ]
+        only_operands = used - self._used_to_order_or_filter()
+        return [metric for metric in metrics if not (metric.hidden and metric.ref in only_operands)]
+
+    @staticmethod
+    def _named(metrics: list[ResultMetric]) -> dict[str, MetricRef]:
+        ids = {metric.id for metric in metrics if isinstance(metric, MetricRef)}
+        return {
             metric.name: metric
-            for metric in self.metrics
-            if isinstance(metric, MetricRef) and metric.name and metric.name not in ids and not metric.calc
+            for metric in metrics
+            if isinstance(metric, MetricRef) and metric.name and metric.name not in ids
         }
-        divided: set[str] = set()
-        metrics: list[ResultMetric] = []
-        for metric in self.metrics:
-            calcs: list[Calc] = []
-            for calc in metric.calc:
-                target = named.get(calc.metric) if isinstance(calc, Divide) and isinstance(calc.metric, str) else None
-                if isinstance(calc, Divide) and target and _adds_nothing(calc, target):
-                    divided.add(target.ref)
-                    written = Measure.model_fields.keys() & target.model_fields_set
-                    fields = {name: getattr(target, name) for name in written}
-                    calcs.append(calc.model_copy(update={"metric": target.id, **fields}))
-                else:
-                    calcs.append(calc)
-            metrics.append(metric.model_copy(update={"calc": calcs}) if calcs != metric.calc else metric)
-        only_divided = divided - self._used_to_order_or_filter()
-        return [metric for metric in metrics if not (metric.hidden and metric.ref in only_divided)]
 
     def _used_to_order_or_filter(self) -> set[str]:
         used = {order.by for order in self.order_by}

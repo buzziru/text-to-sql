@@ -1,4 +1,5 @@
 import json
+import time
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, NamedTuple
@@ -10,15 +11,18 @@ from evaluate import (
     Job,
     Record,
     add_cost,
+    cache_writes,
     collect,
     grade_or_error,
     is_silently_wrong,
     kept_rows,
     not_asked,
     read_rows,
+    remaining,
     right_at_first,
     summary,
     trial_path,
+    unless_stopped,
     unused,
 )
 from rule_sql import LOADED as ONTOLOGY
@@ -26,6 +30,7 @@ from rule_sql import LOADED as ONTOLOGY
 from text_to_sql.ask import Attempt, Reply
 from text_to_sql.baseline import SqlAnswer
 from text_to_sql.evaluate import load_questions
+from text_to_sql.llm import Price, StoppedEarly, Usage
 
 Row = dict[str, object]
 
@@ -151,6 +156,48 @@ def test_costs_add_up_and_an_unknown_cost_counts_as_nothing(tmp_path: Path) -> N
     assert len(path.read_text(encoding="utf-8").splitlines()) == 4
 
 
+def test_received_answers_are_not_asked_again() -> None:
+    first, second = load_questions(EVAL / "dev.jsonl")[:2]
+    jobs: list[Job] = [(method, 1, q, q.sentences[0]) for method in ("sql", "ir") for q in (first, second)]
+    received = [row("sql", first.id, 1, True) | {"sentence": first.sentences[0]}]
+    assert remaining(jobs, received) == jobs[1:]
+    with pytest.raises(SystemExit, match="잴 것이 아닌 답이 1개"):
+        remaining(jobs[1:], received)
+
+
+def test_unfinished_answer_is_wrong_and_other_errors_are_raised() -> None:
+    def stops() -> Reply[str]:
+        raise StoppedEarly("max_tokens")
+
+    def breaks() -> Reply[str]:
+        raise KeyError("끊김")
+
+    reply, stopped = unless_stopped(stops, Reply[str]([]))
+    assert not reply.attempts and stopped == "StoppedEarly: max_tokens"
+    with pytest.raises(KeyError):
+        unless_stopped(breaks, Reply[str]([]))
+
+
+def test_first_answer_of_each_method_comes_before_the_rest() -> None:
+    questions = load_questions(EVAL / "dev.jsonl")[:4]
+    jobs: list[Job] = [(method, 1, q, q.sentences[0]) for method in ("sql", "ir") for q in questions]
+    events: list[tuple[str, str, str]] = []
+
+    def answer(job: Job) -> Record:
+        method, _, question, _ = job
+        events.append(("물음", method, question.id))
+        time.sleep(0.02)
+        events.append(("받음", method, question.id))
+        return row(method, question.id, 1, True)
+
+    records, missed = collect(answer, jobs)
+    assert [(record["method"], record["id"]) for record in records] == [(job[0], job[2].id) for job in jobs]
+    assert not missed
+    for method in ("sql", "ir"):
+        mine = [(kind, id_) for kind, name, id_ in events if name == method]
+        assert mine[:2] == [("물음", questions[0].id), ("받음", questions[0].id)]
+
+
 def test_unanswered_questions_are_asked_once_more_and_reported() -> None:
     questions = load_questions(EVAL / "dev.jsonl")[:3]
     asked: list[str] = []
@@ -166,3 +213,9 @@ def test_unanswered_questions_are_asked_once_more_and_reported() -> None:
     assert [record["id"] for record in records] == [questions[0].id, questions[1].id]
     assert missed == [f"  ir 1회 {questions[2].id}: KeyError: '끊김'"]
     assert [asked.count(question.id) for question in questions] == [1, 2, 2]
+
+
+def test_cache_writes_count_only_the_calls_that_wrote() -> None:
+    wrote, read = Usage(1, 1, 40_000, 0), Usage(1, 1, 0, 40_000)
+    price = Price(input=1, output=1, cache_write=2.5, cache_read=0.1)
+    assert cache_writes([wrote, read, read, wrote], price) == "캐시 쓰기 2/4번 $0.2000"

@@ -36,7 +36,7 @@ def test_every_item_is_in_the_prompt() -> None:
     for title, items in {
         "되물을 말": ONTOLOGY.ambiguous_terms,
         "뜻을 정한 말": ONTOLOGY.defined_terms,
-        "분석에 쓰지 않는 컬럼": ONTOLOGY.excluded_columns,
+        "질문에 말이 없어도 늘 적용하는 계산 규칙": ONTOLOGY.calculation_rules,
     }.items():
         shown = section(prompt, title)
         assert isinstance(shown, list)

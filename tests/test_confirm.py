@@ -24,6 +24,10 @@ CHOSEN = {"dimension": "top", "op": "=", "value": True}
 DROP = {"id": "product_amount", "name": "drop", "calc": [
     {"type": "change", "time_dimension": "purchase_date", "shift": 1, "unit": "month", "output": "pct_change"}]}
 SHARE = {"id": "customer_count", "name": "share", "calc": [{"type": "share"}]}
+MONTHS = [{"id": "purchase_date", "grain": "month"}]
+CUMULATIVE = {"id": "order_count", "name": "cumulative", "calc": [{"type": "running_total", "along": "purchase_date"}]}
+SMOOTHED = {"id": "order_count", "name": "smoothed", "calc": [
+    {"type": "moving_average", "along": "purchase_date", "n": 3}]}
 
 GRADES = {"metric": "product_amount", "per": "seller", "ntile": 4, "name": "grade"}
 BUSY = {"kind": "metric", "metric": "order_count", "per": "seller", "op": ">=", "value": 50}
@@ -36,6 +40,10 @@ CASES = {
     "바깥 기간이 걸리지 않는 상위 비율": Asked(
         {"metrics": [{"id": "product_amount"}], "dimensions": [TOP], "filters": [YEAR], "having": [CHOSEN]}, 1),
     "바깥 기간이 걸리지 않는 개체 조건": Asked({"metrics": CUSTOMERS, "filters": [YEAR, REPEAT]}, 1),
+    "바깥 기간이 걸리지 않는 차원값 조건": Asked({"metrics": CUSTOMERS, "filters": [
+        YEAR, {**REPEAT, "per": "customer_state"}]}, 1),
+    "차원값 조건에도 기간을 적음": Asked({"metrics": CUSTOMERS, "filters": [
+        YEAR, {**REPEAT, "per": "customer_state", "filters": [YEAR]}]}, 0),
     "주문 안에서 세는 조건": Asked({"metrics": CUSTOMERS, "filters": [
         YEAR, {**REPEAT, "metric": "order_item_count", "per": ["order", "product"]}]}, 0),
     "지표에 건 기간": Asked({"metrics": [{"id": "customer_count", "filters": [YEAR, REPEAT]}]}, 1),
@@ -86,6 +94,12 @@ CASES = {
     "비율만 있음": Asked(
         {"metrics": [{"id": "order_item_count", "calc": [{"type": "divide", "metric": "product_count"}]}]}, 0),
     "비중만 있고 값이 없음": Asked({"metrics": [SHARE], "dimensions": STATE}, 1),
+    "누적만 있고 값이 없음": Asked(
+        {"metrics": [CUMULATIVE], "dimensions": MONTHS, "filters": [YEAR]}, 1),
+    "이동평균만 있고 값이 없음": Asked(
+        {"metrics": [SMOOTHED], "dimensions": MONTHS, "filters": [YEAR]}, 1),
+    "누적과 이동평균 옆에 값이 있음": Asked(
+        {"metrics": [CUMULATIVE, SMOOTHED, {"id": "order_count"}], "dimensions": MONTHS, "filters": [YEAR]}, 0),
     "비중 옆에 값이 있음": Asked({"metrics": [SHARE, *CUSTOMERS], "dimensions": STATE}, 0),
     "비중 옆의 값을 숨김": Asked(
         {"metrics": [SHARE, {"id": "customer_count", "hidden": True}], "dimensions": STATE,

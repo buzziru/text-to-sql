@@ -45,8 +45,10 @@ from text_to_sql.joins import (
     dimension_node,
     dimension_nodes,
     filter_nodes,
+    groups_by_value,
     in_one_order,
     meet_in_one_row,
+    per_dimensions,
     plan_joins,
     releases_orders,
     releases_values,
@@ -60,6 +62,7 @@ from text_to_sql.ontology import (
     CategoryDimension,
     NumberDimension,
     Ontology,
+    RatioMetric,
     TimeDimension,
     params_problems,
 )
@@ -98,7 +101,7 @@ def referenced_ids(ir: IR) -> set[Reference]:
 
     def dimension(ref: Dimension) -> None:
         if isinstance(ref, EntityDimension):
-            entity(ref, ref.per)
+            grouped(ref, ref.per)
         elif isinstance(ref, PairDimension):
             refs.update(("dimension", id_) for id_ in (ref.pair, *ref.same))
         elif ref.id is not None:
@@ -116,10 +119,16 @@ def referenced_ids(ir: IR) -> set[Reference]:
         elif isinstance(item, SegmentFilter):
             refs.add(("rule", item.rule))
         elif isinstance(item, MetricFilter):
-            entity(item, item.per)
+            grouped(item, item.per)
 
-    def entity(item: PerEntity, per: Per) -> None:
-        refs.update(("concept", concept) for concept in per_concepts(per))
+    def grouped(item: PerEntity, per: Per) -> None:
+        if isinstance(per, str):
+            refs.add(("per", per))
+        else:
+            refs.update(("concept", concept) for concept in per)
+        measured(item)
+
+    def measured(item: PerEntity) -> None:
         for part in (item, item.minus, item.divide):
             if part is not None:
                 source(part.metric)
@@ -132,7 +141,7 @@ def referenced_ids(ir: IR) -> set[Reference]:
         else:
             refs.update(("concept", concept) for concept in per_concepts(metric.per))
             if isinstance(metric.of, EntityMetric):
-                entity(metric.of, metric.per)
+                measured(metric.of)
             else:
                 dimension(metric.of)
 
@@ -178,6 +187,7 @@ def missing_ids(irs: list[IR], ontology: Ontology) -> set[Reference]:
         "dimension": ontology.dimensions.keys(),
         "rule": ontology.rules.keys(),
         "concept": ontology.concepts.keys(),
+        "per": {*ontology.concepts, *(id_ for id_ in ontology.dimensions if groups_by_value(id_, ontology))},
     }
     return {(kind, name) for ir in irs for kind, name in referenced_ids(ir) if name not in known[kind]}
 
@@ -312,7 +322,7 @@ def _condition_problems(
         return
     values = value if isinstance(value, list) else [value]
     if isinstance(ref, EntityDimension) or ref.id is None:
-        is_flag = isinstance(ref, EntityDimension) and isinstance(ref.top_percent, float)
+        is_flag = isinstance(ref, EntityDimension) and isinstance(ref.top_percent, float) and not ref.labels
         name = ref.name if isinstance(ref, EntityDimension) else "elapsed"
         grades = ref.grades if isinstance(ref, EntityDimension) else []
         if (is_flag or grades) and not op.is_matching:
@@ -352,9 +362,9 @@ def ir_order_problems(ir: IR, ontology: Ontology) -> Iterator[str]:
                 releasable = releases_values(use.metric, ontology)
             if not releasable:
                 yield f"{use.name}: 배송 완료 주문으로만 정의된 지표라 orders에 all을 쓰지 못한다"
-        elif any(isinstance(ref, DimensionRef) and ref.id == ORDER_STATUS for ref in _read_dimensions(use)) or any(
-            looks_beyond_delivered(item, ontology) and not _removes_other_status(item) for item in use.filters
-        ):
+        elif any(
+            isinstance(ref, DimensionRef) and ref.id == ORDER_STATUS for ref in _read_dimensions(use, ontology)
+        ) or any(looks_beyond_delivered(item, ontology) and not _removes_other_status(item) for item in use.filters):
             yield f"{use.name}: 배송 완료 주문만 세므로 다른 주문 상태를 보려면 orders를 all로 둔다"
     for metric in ir.metrics:
         if not isinstance(metric, ValueAggregate) or not isinstance(metric.of, EntityMetric):
@@ -424,15 +434,18 @@ def ir_per_problems(ir: IR, ontology: Ontology) -> Iterator[str]:
     entities += [(metric.ref, metric.per) for metric in ir.metrics if isinstance(metric, ValueAggregate)]
     for name, per in dict.fromkeys((name, tuple(per_concepts(per))) for name, per in entities):
         concepts = list(per)
+        if len(concepts) == 1:
+            continue
         if not meet_in_one_row(concepts, ontology):
             yield f"{name}: 한 행에서 짝지어지지 않아 조합마다 집계하지 못한다({', '.join(concepts)})"
 
 
-def _read_dimensions(use: MetricUse) -> list[Dimension]:
-    """결과를 나누는 차원과, 차원값의 집계면 집계할 값."""
+def _read_dimensions(use: MetricUse, ontology: Ontology) -> list[Dimension]:
+    """결과를 나누거나 묶는 차원과, 차원값의 집계면 집계할 값."""
+    grouped = [*use.dimensions, *(per_dimensions(use.per, ontology) if use.per is not None else [])]
     if isinstance(use.metric, str) or isinstance(use.metric.of, EntityMetric):
-        return use.dimensions
-    return [*use.dimensions, use.metric.of]
+        return grouped
+    return [*grouped, use.metric.of]
 
 
 def picks_status(item: Filter, ontology: Ontology) -> bool:
@@ -478,9 +491,20 @@ def ir_calc_problems(ir: IR, ontology: Ontology) -> Iterator[str]:
                     yield f"{metric.ref}: {calc.along}은 순서가 있는 차원이 아니라 {calc.type}을 쓰지 못한다"
             if isinstance(calc, Change):
                 yield from _change_problems(metric, calc, ir, ontology)
+            if isinstance(calc, Minus) and isinstance(metric.calc[0], Divide) and isinstance(metric, MetricRef):
+                if _is_ratio(calc.metric, ontology) and not _is_ratio(metric.id, ontology):
+                    yield (
+                        f"{metric.ref}: divide 뒤의 minus는 뺄 지표도 같은 지표로 나눈다. "
+                        f"{calc.metric}은 이미 비율이라 두 번 나누게 된다. "
+                        "minus에 비율의 분자인 지표를 적거나, divide 없이 비율 지표끼리 뺀다"
+                    )
         blank = metric.hidden or any(isinstance(calc, BLANK_IN_TOTALS) for calc in metric.calc)
         if ir.totals == "shown" and not blank:
             yield from _shown_total_problems(metric, ontology)
+
+
+def _is_ratio(metric: str, ontology: Ontology) -> bool:
+    return isinstance(ontology.metrics[metric], RatioMetric)
 
 
 def _change_problems(metric: ResultMetric, change: Change, ir: IR, ontology: Ontology) -> Iterator[str]:

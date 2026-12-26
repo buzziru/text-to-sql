@@ -24,6 +24,8 @@ from text_to_sql.ir import (
     TimeRangeFilter,
     per_concepts,
 )
+from text_to_sql.joins import groups_by_value
+from text_to_sql.ontology import Ontology
 
 BASIC = "기본"
 _CALC_FORMS = {
@@ -38,7 +40,7 @@ _CALC_FORMS = {
 }
 
 
-def ir_forms(ir: IR) -> set[str]:
+def ir_forms(ir: IR, ontology: Ontology) -> set[str]:
     filters = list(ir.all_filters())
     dimensions = [d for d in ir.dimensions if isinstance(d, DimensionRef)]
     refs = dimensions + [f.dimension for f in filters if isinstance(f, DimensionFilter)]
@@ -69,6 +71,10 @@ def ir_forms(ir: IR) -> set[str]:
         forms.add("행을 열로 펼치기")
     if any(isinstance(d, EntityDimension) for d in ir.dimensions):
         forms.add("개체별 집계 차원")
+    if any(isinstance(per, str) and groups_by_value(per, ontology) for _, per in ir.entities()):
+        forms.add("차원값별 집계")
+    if any(isinstance(d, EntityDimension) and not isinstance(d.metric, str) for d in ir.dimensions):
+        forms.add("평균값으로 묶는 개체")
     if any(len(per_concepts(per)) > 1 for _, per in ir.entities()):
         forms.add("개체 조합")
     if any(isinstance(h, ColumnHaving) for h in ir.having):

@@ -142,6 +142,19 @@ def test_tiers_of_entities_are_explained() -> None:
     assert shown({"dimensions": [tiers]}) == ["tier: 상품 매출 내림차순으로 판매자 수의 상위 5%, 20%에서 나눈 구간"]
 
 
+def test_named_groups_tell_which_side_each_name_is() -> None:
+    grade = {"per": "seller", "metric": "product_amount", "ntile": 2, "smallest_first": True, "name": "grade",
+             "labels": ["신규", "우수"]}
+    sizes = {"per": "order", "metric": "order_item_count", "bins": [2], "name": "size", "labels": ["단품", "묶음"]}
+    days = {"elapsed": {"start": "purchase_date", "end": "delivered_date", "unit": "day"}, "bins": [7], "name": "days",
+            "labels": ["빠름", "느림"]}
+    assert shown({"dimensions": [grade, sizes, days]}) == [
+        "grade: 판매자별 상품 매출에 따라 나눈 1~2등급(1등급이 가장 작음), 이름은 작은 쪽부터 신규, 우수",
+        "size: 주문별 판매 수량, 이름은 작은 쪽부터 단품, 묶음(경계 2)",
+        "days: 구매 시점부터 수령 시점까지의 일수의 구간, 이름은 작은 쪽부터 빠름, 느림(경계 7)",
+    ]
+
+
 def test_condition_on_both_sides_of_a_pair_is_told() -> None:
     pair = {"pair": "product", "same": ["seller"], "name": "sold"}
     assert shown({"dimensions": [pair], "filters": [IN_2017, where({"id": "seller_state"}, "=", "SP")]}) == [

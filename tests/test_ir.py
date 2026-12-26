@@ -101,7 +101,8 @@ EVERY_PLACE_IDS = {
     *(("metric", f"m{n}") for n in range(1, 12)),
     *(("dimension", f"t{n}") for n in range(1, 9)),
     *(("rule", f"r{n}") for n in range(1, 8)),
-    *(("dimension", f"d{n}") for n in range(1, 4)), *(("concept", f"c{n}") for n in range(1, 9)),
+    *(("dimension", f"d{n}") for n in range(1, 4)), *(("concept", f"c{n}") for n in range(3, 9)),
+    ("per", "c1"), ("per", "c2"),
     ("time_grain", "t1/month"), ("time_grain", "t5/month"), ("time_grain", "t6/month"),
     ("time_grain", "t4/day"), ("time_grain", "t4/week"),
 }
@@ -304,6 +305,13 @@ INVALID = {
     "결과 차원의 이름을 filters에 적는다": Invalid(
         "고르는 조건은 having에 적는다",
         {"metrics": METRIC, "filters": [dimension_filter({"name": "top"}, "=", True)]}),
+    "시간 단위로 잰 기간으로 결과를 나눈다": Invalid(
+        "소수까지 잰 시간이라 결과를 나누지 못한다",
+        {"metrics": METRIC, "dimensions": [{"elapsed": ELAPSED | {"unit": "hour"}, "name": "e"}]}),
+    "smallest_first를 ntile 없이 쓴다": Invalid(
+        "smallest_first는 ntile과 함께만 쓴다",
+        {"metrics": METRIC, "dimensions": [
+            {"metric": "order_count", "per": "seller", "top_percent": 10, "smallest_first": True, "name": "e"}]}),
     "elapsed에 grain을 쓴다": Invalid(
         "elapsed에는 grain을 쓰지 않는다",
         {
@@ -801,6 +809,16 @@ INVALID = {
     "차원값의 합계": Invalid(
         ".aggregate\n  Input should be 'avg', 'median', 'min', 'max', 'count_distinct' or 'percentile'",
         {"metrics": [AVERAGE_DAYS | {"aggregate": "sum"}]}),
+    "묶음보다 적은 이름": Invalid(
+        "labels에는 묶음 3개의 이름", {"metrics": [{"id": "order_count"}], "dimensions": [
+            {"metric": "product_amount", "per": "product", "name": "g", "top_percent": [5, 20],
+             "labels": ["a", "b"]}]}),
+    "이름이 같은 두 묶음": Invalid(
+        "labels에는 묶음 2개의 이름", {"metrics": [{"id": "order_count"}], "dimensions": [
+            {"id": "freight_value", "bins": [10], "labels": ["a", "a"]}]}),
+    "나누지 않은 차원의 이름": Invalid(
+        "labels는 bins", {"metrics": [{"id": "order_count"}], "dimensions": [
+            {"id": "customer_state", "labels": ["a", "b"]}]}),
     "누적 비중 등급과 구간을 함께 씀": Invalid(
         "cumulative_share는 bins", {"metrics": [{"id": "order_count"}], "dimensions": [
             {"metric": "product_amount", "per": "product", "name": "g", "bins": [10], "cumulative_share": [80]}]}),
@@ -1046,13 +1064,17 @@ def test_json_schema_builds() -> None:
 def test_ir_forms_match_section_2() -> None:
     listed = listed_forms()
     for example in EXAMPLES:
-        forms = ir_forms(IR.model_validate(example["ir"])) - {BASIC}
+        forms = ir_forms(IR.model_validate(example["ir"]), LOADED) - {BASIC}
         assert forms == listed.get(example["id"], set()), example["id"]
 
 
 EVERY_ORDER = {"id": "order_count", "name": "every_order", "orders": "all", "filters": [YEARS]}
 BUYERS = {"id": "customer_count", "name": "buyers", "orders": "all", "filters": [YEARS]}
+IN_SP = dimension_filter(STATE, "=", "SP")
+BY_SELLER = {"id": "order_count", "name": "by_seller", "orders": "all", "split_by": {"customer_state": "seller_state"}}
 NAMED_AS_ID = {**EVERY_ORDER, "name": "order_count"}
+OVERALL = {**BUYERS, "name": "overall", "split_by": {"customer_state": None}, "calc": [
+    divide("every_order", split_by={"customer_state": None})]}
 RATIO = {"id": "customer_count", "name": "ratio", "calc": [{"type": "share"}]}
 
 
@@ -1071,9 +1093,31 @@ DIVISORS = {
     "같은 조건을 다시 적음": Divisor(
         [{**BUYERS, "calc": [divide("every_order", orders="all")]}, EVERY_ORDER],
         [{**BUYERS, "calc": [divide("order_count", orders="all", filters=[YEARS])]}, EVERY_ORDER]),
+    "나누지 않을 차원을 더 적음": Divisor(
+        [{**BUYERS, "calc": [divide("every_order", split_by={"customer_state": None})]}, EVERY_ORDER],
+        [{**BUYERS, "calc": [divide(
+            "order_count", orders="all", filters=[YEARS], split_by={"customer_state": None})]}, EVERY_ORDER]),
+    "같은 차원을 다르게 나누면 풀지 않음": Divisor(
+        [{**BUYERS, "calc": [divide("by_seller", orders="all", split_by={"customer_state": None})]}, BY_SELLER],
+        [{**BUYERS, "calc": [divide("by_seller", orders="all", split_by={"customer_state": None})]}, BY_SELLER]),
     "다른 조건을 적으면 풀지 않음": Divisor(
-        [{**BUYERS, "calc": [divide("every_order", orders="all", split_by={"customer_state": None})]}, EVERY_ORDER],
-        [{**BUYERS, "calc": [divide("every_order", orders="all", split_by={"customer_state": None})]}, EVERY_ORDER]),
+        [{**BUYERS, "calc": [divide("every_order", orders="all", filters=[IN_SP])]}, EVERY_ORDER],
+        [{**BUYERS, "calc": [divide("every_order", orders="all", filters=[IN_SP])]}, EVERY_ORDER]),
+    "뺄 지표의 이름": Divisor(
+        [{**BUYERS, "calc": [{"type": "minus", "metric": "every_order", "orders": "all"}]}, EVERY_ORDER],
+        [{**BUYERS, "calc": [{
+            "type": "minus", "metric": "order_count", "orders": "all", "filters": [YEARS]}]}, EVERY_ORDER]),
+    "비율에서 전체 비율의 열을 뺌": Divisor(
+        [{**BUYERS, "calc": [divide("every_order"), {"type": "minus", "metric": "overall"}]}, OVERALL, EVERY_ORDER],
+        [{**BUYERS, "calc": [divide("order_count", orders="all", filters=[YEARS]), {
+            "type": "minus", "metric": "customer_count", "orders": "all", "filters": [YEARS],
+            "split_by": {"customer_state": None}}]},
+         {**OVERALL, "calc": [divide(
+             "order_count", orders="all", filters=[YEARS], split_by={"customer_state": None})]},
+         EVERY_ORDER]),
+    "계산이 다른 열은 빼지 않음": Divisor(
+        [{**BUYERS, "calc": [{"type": "minus", "metric": "ratio", "orders": "all"}]}, RATIO],
+        [{**BUYERS, "calc": [{"type": "minus", "metric": "ratio", "orders": "all"}]}, RATIO]),
     "계산이 붙은 지표는 풀지 않음": Divisor(
         [{**BUYERS, "calc": [divide("ratio", orders="all")]}, RATIO],
         [{**BUYERS, "calc": [divide("ratio", orders="all")]}, RATIO]),

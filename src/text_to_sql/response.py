@@ -95,10 +95,10 @@ def response_problems(response: Response, ontology: Ontology) -> list[str]:
 
 
 def _missing_problem(kind: str, id_: str, ontology: Ontology) -> str:
-    if kind == "concept" and id_ in ontology.dimensions:
+    if kind in ("concept", "per") and id_ in ontology.dimensions:
         return (
-            f"{id_}: per에는 개체만 적는다. 결과의 행을 지표로 고르는 조건은 having에 적고, "
-            "남은 행끼리 순위를 매기려면 after_having을 true로 둔다"
+            f"{id_}: 이 per에는 적지 못하는 차원이다. EntityDimension과 MetricFilter의 per에는 개체나 "
+            "범주 차원 하나를, 그 밖의 per에는 개체만 적는다. 결과의 행을 지표로 고르는 조건은 having에 적는다"
         )
     return f"온톨로지에 없는 id: {(kind, id_)}"
 

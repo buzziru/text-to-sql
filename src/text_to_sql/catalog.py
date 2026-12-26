@@ -184,7 +184,7 @@ def _definitions(ontology: Ontology, values: Values) -> dict[str, object]:
         "기준일": [_plain(item) for item in ontology.reference_dates.values()],
         "되물을 말": [_plain(item) for item in ontology.ambiguous_terms.values()],
         "뜻을 정한 말": [_plain(item) for item in ontology.defined_terms.values()],
-        "분석에 쓰지 않는 컬럼": [_plain(item) for item in ontology.excluded_columns.values()],
+        "질문에 말이 없어도 늘 적용하는 계산 규칙": [_plain(item) for item in ontology.calculation_rules.values()],
     }
 
 

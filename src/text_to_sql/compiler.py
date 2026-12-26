@@ -1,6 +1,6 @@
 """`validate`를 통과한 IR을 SQL로 옮긴다. 옮기는 규칙은 `ontology/CLAUDE.md`에 있다."""
 
-from collections.abc import Collection, Sequence
+from collections.abc import Collection, Iterable, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import timedelta
 
@@ -33,6 +33,7 @@ from text_to_sql.ir import (
     Change,
     ColumnHaving,
     Dimension,
+    DimensionFilter,
     DimensionHaving,
     DimensionRef,
     Divide,
@@ -181,6 +182,12 @@ def compile_ir(ir: IR, ontology: Ontology) -> Compiled:
             tests.append(compare_value(metrics[having.column], having.op, listed(having.value)))
         else:
             tests.append(table.dimension_test(having))
+    chosen_by = {having.column for having in ir.having if isinstance(having, ColumnHaving)}
+    if ir.limit:
+        chosen_by |= {order.by for order in ir.order_by}
+    uses: list[Measure] = [metric for metric in ir.metrics if metric.ref in chosen_by]
+    uses += [Measure(params=item.params, orders=item.orders) for item in ir.having if isinstance(item, Having)]
+    tests += table.linked_tests(uses)
     is_empty = len(table.dimensions) > 1 and table.time_to_fill() is not None
     tests += [
         exp.or_(
@@ -423,6 +430,43 @@ class _Table:
                 test = exp.or_(empty, test)
         return exp.not_(exp.paren(test)) if op.is_negative else test
 
+    def linked_tests(self, uses: Iterable[Measure], chooses_rows: bool = True) -> list[exp.Expr]:
+        """`uses`의 지표를 나누는 차원마다, 값을 가질 대상이 없는 행(상품 없는 주문의 카테고리)을 빼는 조건.
+
+        질문이 그 행을 이름으로 골랐으면 빼지 않는다. 행을 고를 때(`chooses_rows`)는 열로 펼친 차원도 그대로 둔다.
+        """
+        split = {ref.ref for use in uses for ref in use.split(self.dimensions)}
+        if chooses_rows and self._ir.spread is not None:
+            split.discard(self._ir.spread.dimension)
+        tests = [self._linked_test(ref) for ref in self.dimensions if ref.ref in split]
+        return [test for test in tests if test is not None]
+
+    def _linked_test(self, ref: Dimension) -> exp.Expr | None:
+        names = self._empty_names[ref.ref]
+        own = self._ontology.dimensions[ref.id].null_label if isinstance(ref, DimensionRef) and ref.id else None
+        unlinked = {item.null_label for item in self._ontology.relationships.values()} - {own}
+        missing = [name for name in names if name in unlinked]
+        if not missing or self._is_chosen(ref, missing):
+            return None
+        value = _output(ref.ref, _KEYS)
+        has_value = exp.not_(value.is_(exp.null()))
+        if is_text(ref, self._ontology) or (isinstance(ref, DimensionRef) and ref.grain and ref.grain.number_names):
+            return exp.or_(exp.not_(has_value), exp.not_(value.isin(*missing)))
+        if len(missing) < len(names):
+            return None
+        is_filled = len(self.dimensions) > 1 and self.time_to_fill() is not None
+        return exp.or_(has_value, _output(_IS_EMPTY, _KEYS)) if is_filled else has_value
+
+    def _is_chosen(self, ref: Dimension, names: list[str]) -> bool:
+        """질문이 `ref`의 값으로 `names`나 빈 값을 골랐는지."""
+        having = [test for test in self._ir.having if isinstance(test, DimensionHaving) and test.dimension == ref.ref]
+        filters = [item for item in self._ir.filters if isinstance(item, DimensionFilter) and item.dimension == ref]
+        return any(
+            test.op is Op.IS_NULL
+            or (test.op.is_matching and not test.op.is_negative and not {*names}.isdisjoint(listed(test.value)))
+            for test in [*having, *filters]
+        )
+
     def null_labels(self) -> dict[str, str]:
         """결과에서 NULL로 남는 차원 열과, 그 빈 값을 보일 때 쓸 이름."""
         return {
@@ -555,12 +599,15 @@ class _Table:
             return ratio(value, self.value(metric, measure, before, within))
         if isinstance(calc, Rank):
             within = [_output(name, _KEYS) for name in grouped_names(calc.within, self._ir.dimensions, self._ontology)]
+            linked = self.linked_tests([measure], chooses_rows=False)
+            within = [*within, *linked]
             if calc.is_unique:
                 rank = exp.Window(this=exp.RowNumber(), partition_by=within, order=self._largest_first(value))
             else:
                 order = exp.Order(expressions=[exp.Ordered(this=value, desc=True, nulls_first=False)])
                 rank = exp.Window(this=exp.Anonymous(this="RANK"), partition_by=within, order=order)
-            return exp.Case(ifs=[exp.If(this=exp.not_(exp.paren(value.copy()).is_(exp.null())), true=rank)])
+            ranked = exp.and_(exp.not_(exp.paren(value.copy()).is_(exp.null())), *(test.copy() for test in linked))
+            return exp.Case(ifs=[exp.If(this=ranked, true=rank)])
         return self._window(value, calc)
 
     def _largest_first(self, value: exp.Expr) -> exp.Order:
