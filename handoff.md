@@ -65,6 +65,9 @@
    - `b9c281e`에 `테스트:` 줄이 없어 git note로 달았으나, 클라우드의 git 프록시가 `refs/notes/commits` push를 403으로 막는다. 원격에 note가 없으면 새 세션에서 커밋이 막힌다.
 3. PR [buzziru/text-to-sql#65](https://github.com/buzziru/text-to-sql/pull/65)는 병합됐고 브랜치를 지웠다. 개발용 점수는 B 45.7, IR 51.3, 오역 9.7이고(`126c2bb`), 비용 합은 $2.84다. 측정 뒤에 고친 코드로는 다시 재지 않았다.
    - 다음 작업은 네 모양의 IR 확장이다(`docs/plan.md` 4단계 표의 4). 브랜치 `feat/ir-shapes`에 PR 65의 남은 should 둘을 반영했다. 이어서 질문부터 만든다. `question-writer`가 쓴 질문을 사용자가 고르고, 모양마다 개발용 2개와 테스트용 2개를 제안했다(사용자 확정 전). 문서에 이미 적힌 예시 질문은 개발용에만 쓴다. 설계할 때 테스트용 질문을 읽지 않는다.
+   - 질문 작성: 지시문은 `eval/briefs/brief_shapes.md`다. 개발용 후보는 받았고(`_workspace/questions/feat/ir-shapes/dev.jsonl`) 사용자가 고른다. 테스트용 후보는 아직 없다. `question-writer`에 `Write`를 준 정의(`4c9b208`)가 앞 세션에는 적용되지 않아 새 세션에서 쓴다.
+   - 개발용 후보를 지금 IR로 시험한 것: B01은 지표마다 다른 `filters`로 이미 풀린다(열이 정해진 펼치기). C01은 `MetricFilter`로 고른 뒤 나눠도 등급을 전체 판매자로 매겨 188명과 12명이 된다. C03은 `having`보다 순위를 먼저 매겨 순위가 1이 아니라 4부터 시작한다. 추천은 A01, A03, B03, B02, C01, C03, D01, D02다(사용자가 고르기 전). `_workspace/questions/`는 records로 옮겨지지 않으므로 고른 질문은 바로 평가셋에 넣는다.
+   - 새 세션에서 할 것: (1) `question-writer`에게 `_workspace/tmp/feat/ir-shapes/probe.txt`에 쓰게 해 hook이 막는지 본다. (2) 지시문 전체를 프롬프트에 넣어 테스트용 후보 12개를 `_workspace/questions/feat/ir-shapes/test.jsonl`에 쓰게 한다. (3) 내용을 출력하지 않고 줄 수와 칸만 센다. 사용자가 읽을 마크다운도 내용을 출력하지 않는 스크립트로 만든다. 메인은 설계를 마칠 때까지 테스트용 후보를 읽지 않는다. 테스트용 질문을 API로 만들지 않는다(사용자 지적).
    - 정할 것: 행을 열로 펼치기를 IR에 적을지 결과를 보일 때 바꿀지, 짝의 비중에서 분모를 무엇으로 할지(`docs/ideas.md`).
    - M09는 개발용으로 옮기고 나머지 오역 문항 9개는 네 모양의 질문으로 바꾸기로 제안했다.
    - 테스트용 보완: `ntile`과 `step` 문항이 없다. 지표와 차원의 조합이 테스트용 안에서 겹치는 것이 10개, 개발용에도 있는 것이 16개다.
