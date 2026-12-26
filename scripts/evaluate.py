@@ -188,7 +188,10 @@ def unless_stopped[R](reply_of: Callable[[], R], unfinished: R) -> tuple[R, str 
 
 
 def collect(answer: Callable[[Job], Record], jobs: list[Job]) -> tuple[list[Record], list[str]]:
-    """문항마다 받은 답과, 한 번 더 물어도 받지 못한 문항과 그 오류."""
+    """문항마다 받은 답과, 한 번 더 물어도 받지 못한 문항과 그 오류.
+
+    방식마다 첫 답을 받은 뒤 나머지를 함께 묻는다. 한꺼번에 물으면 지시문의 캐시가 생기기 전이라 저마다 새로 쓴다.
+    """
 
     def tried(job: Job) -> Record | str:
         method, round_, question, _ = job
@@ -198,7 +201,11 @@ def collect(answer: Callable[[Job], Record], jobs: list[Job]) -> tuple[list[Reco
             return f"  {method} {round_}회 {question.id}: {type(error).__name__}: {error}"
 
     with ThreadPoolExecutor(AT_ONCE) as pool:
-        first = list(pool.map(tried, jobs))
+        opening = {method: i for i, (method, *_) in reversed(list(enumerate(jobs)))}.values()
+        got_at = dict(zip(opening, pool.map(tried, [jobs[i] for i in opening]), strict=True))
+        rest = [i for i in range(len(jobs)) if i not in got_at]
+        got_at |= zip(rest, pool.map(tried, [jobs[i] for i in rest]), strict=True)
+        first = [got_at[i] for i in range(len(jobs))]
         again = list(pool.map(tried, [job for job, got in zip(jobs, first, strict=True) if isinstance(got, str)]))
     results = [got for got in first if not isinstance(got, str)] + again
     return [got for got in results if not isinstance(got, str)], [got for got in results if isinstance(got, str)]

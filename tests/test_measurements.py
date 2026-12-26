@@ -1,4 +1,5 @@
 import json
+import time
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, NamedTuple
@@ -174,6 +175,26 @@ def test_unfinished_answer_is_wrong_and_other_errors_are_raised() -> None:
     assert not reply.attempts and stopped == "StoppedEarly: max_tokens"
     with pytest.raises(KeyError):
         unless_stopped(breaks, Reply[str]([]))
+
+
+def test_first_answer_of_each_method_comes_before_the_rest() -> None:
+    questions = load_questions(EVAL / "dev.jsonl")[:4]
+    jobs: list[Job] = [(method, 1, q, q.sentences[0]) for method in ("sql", "ir") for q in questions]
+    events: list[tuple[str, str, str]] = []
+
+    def answer(job: Job) -> Record:
+        method, _, question, _ = job
+        events.append(("물음", method, question.id))
+        time.sleep(0.02)
+        events.append(("받음", method, question.id))
+        return row(method, question.id, 1, True)
+
+    records, missed = collect(answer, jobs)
+    assert [(record["method"], record["id"]) for record in records] == [(job[0], job[2].id) for job in jobs]
+    assert not missed
+    for method in ("sql", "ir"):
+        mine = [(kind, id_) for kind, name, id_ in events if name == method]
+        assert mine[:2] == [("물음", questions[0].id), ("받음", questions[0].id)]
 
 
 def test_unanswered_questions_are_asked_once_more_and_reported() -> None:
