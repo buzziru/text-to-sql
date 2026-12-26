@@ -25,7 +25,16 @@ from text_to_sql.ir import (
     ValueDivisor,
     per_concepts,
 )
-from text_to_sql.ontology import DELIVERED_RULE, ORDER_ITEM, PRODUCT, Ontology, RuleRef, Step
+from text_to_sql.ontology import (
+    DELIVERED_RULE,
+    ORDER_ITEM,
+    PRODUCT,
+    AttributeRef,
+    CategoryDimension,
+    Ontology,
+    RuleRef,
+    Step,
+)
 from text_to_sql.values import Aggregation, Op, Params
 
 VALID_ORDER = SegmentFilter(kind="segment", rule=DELIVERED_RULE)
@@ -162,6 +171,29 @@ def meet_in_one_row(concepts: list[str], ontology: Ontology) -> bool:
     )
 
 
+def groups_by_value(per: str, ontology: Ontology) -> bool:
+    """`per`에 개체 대신 적어 값마다 집계할 수 있는 차원인지."""
+    dimension = ontology.dimensions.get(per)
+    return (
+        per not in ontology.concepts
+        and isinstance(dimension, CategoryDimension)
+        and isinstance(dimension.source, AttributeRef)
+    )
+
+
+def per_dimensions(per: Per, ontology: Ontology) -> list[DimensionRef]:
+    """`per`에 적은 차원과 늘 함께 나누는 차원(`group_with`). 개체를 적었으면 비어 있다."""
+    if not isinstance(per, str) or not groups_by_value(per, ontology):
+        return []
+    return [DimensionRef(id=id_) for id_ in (per, *ontology.dimensions[per].group_with)]
+
+
+def per_nodes(per: Per, ontology: Ontology) -> list[Node]:
+    if refs := per_dimensions(per, ontology):
+        return list(dict.fromkeys(node for ref in refs for node in dimension_nodes(ref, ontology)))
+    return [identity_node(concept, ontology) for concept in per_concepts(per)]
+
+
 def row_concept(per: Per, ontology: Ontology) -> str:
     """한 행에서 `per`의 개체가 하나씩 정해지는 개념. 개체가 하나면 그 개체다."""
     concepts = per_concepts(per)
@@ -265,7 +297,7 @@ def plan_joins(
     item = _aggregate(metric, ontology)
     grouped = [(ref.ref, dimension_nodes(ref, ontology)) for ref in dimensions]
     if per is not None:
-        grouped += [(concept, [identity_node(concept, ontology)]) for concept in per_concepts(per)]
+        grouped += [(node.concept, [node]) for node in per_nodes(per, ontology)]
 
     fan_outs: dict[str, tuple[str, ...]] = {}
     for name, nodes in grouped:
@@ -443,7 +475,7 @@ def _source_nodes(dimension: str, ontology: Ontology) -> list[Node]:
 
 def dimension_nodes(ref: Dimension, ontology: Ontology) -> list[Node]:
     if isinstance(ref, EntityDimension):
-        return [identity_node(concept, ontology) for concept in per_concepts(ref.per)]
+        return per_nodes(ref.per, ontology)
     if isinstance(ref, PairDimension):
         return [identity_node(_order_concept(ontology), ontology)]
     ids = [ref.id] if ref.elapsed is None else [ref.elapsed.start, ref.elapsed.end]
@@ -468,4 +500,4 @@ def filter_nodes(condition: Filter, ontology: Ontology) -> list[Node]:
         case SegmentFilter():
             return _rule_nodes(condition.rule, ontology)
         case MetricFilter():
-            return [identity_node(concept, ontology) for concept in per_concepts(condition.per)]
+            return per_nodes(condition.per, ontology)

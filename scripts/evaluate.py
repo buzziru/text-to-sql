@@ -115,7 +115,7 @@ def main(
             "round": round_,
             "sentence": sentence,
             "difficulty": question.difficulty,
-            "forms": sorted(set().union(*(ir_forms(ir) for ir in question.ir))),
+            "forms": sorted(set().union(*(ir_forms(ir, ontology) for ir in question.ir))),
             "expected": question.kind,
             "got": response.kind if response else None,
             "right": graded.result,

@@ -188,7 +188,7 @@ def test_first_answer_is_kept_when_only_the_second_look_fails(error: Exception) 
 UNKNOWN_IRS = {
     "차원": {"metrics": [CUSTOMERS], "dimensions": [{"id": "customer_region"}]},
     "기준 날짜": {"metrics": [CUSTOMERS], "filters": [{**YEAR, "dimension": "order_date"}]},
-    "개념 자리의 차원": {"metrics": [CUSTOMERS], "filters": [YEAR, {**REPEAT, "per": "customer_state"}]},
+    "개념 자리의 차원": {"metrics": [CUSTOMERS], "filters": [YEAR, {**REPEAT, "per": "purchase_date"}]},
 }
 
 

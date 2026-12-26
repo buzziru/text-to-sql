@@ -99,19 +99,20 @@ def _check_bins(bins: list[float]) -> None:
 
 
 class Elapsed(_Model):
-    """두 시간 차원 사이에 흐른 기간을 `unit` 단위의 정수로 센 값.
+    """두 시간 차원 사이에 흐른 기간을 `unit` 단위로 센 값. `hour`만 소수까지 재고 나머지는 정수다.
 
     `start`가 기준 시점이고, `end`가 `start`보다 앞서면 음수다. 고객 단위 차원(첫 구매 시점)을 `start`로, 주문
-    단위 차원(구매 시점)을 `end`로 두면 주문마다 그 고객의 첫 구매로부터 흐른 기간이 된다. 시각은 버리고
-    센다. `day`는 두 시점을 날짜로 자른 뒤 센 일수라서 같은 날이면 0이다. `week`는 그 일수를
-    7로 나눈 몫이다. `month`는 두 시점을 달의 1일로 자른 뒤 센 달 수다(1월 31일 → 2월 1일은 1).
-    `full_month`는 `start`의 날짜부터 꽉 찬 달 수다(1월 31일 → 2월 27일은 0, 2월 28일은 1). 첫 구매 달을
-    0으로 세는 "n개월 차"는 `month`, 어떤 날부터 재는 "첫 구매일부터 n개월 안"은 `full_month`에 < n이다.
+    단위 차원(구매 시점)을 `end`로 두면 주문마다 그 고객의 첫 구매로부터 흐른 기간이 된다. `hour`는 시각까지 잰
+    시간이고, 결과를 나눌 때는 `bins`를 함께 적는다. 나머지는 시각을 버리고 센다. `day`는 두 시점을 날짜로 자른
+    뒤 센 일수라서 같은 날이면 0이다. `week`는 그 일수를 7로 나눈 몫이다. `month`는 두 시점을 달의 1일로 자른 뒤
+    센 달 수다(1월 31일 → 2월 1일은 1). `full_month`는 `start`의 날짜부터 꽉 찬 달 수다(1월 31일 → 2월 27일은 0,
+    2월 28일은 1). 첫 구매 달을 0으로 세는 "n개월 차"는 `month`, 어떤 날부터 재는 "첫 구매일부터 n개월 안"은
+    `full_month`에 < n이다.
     """
 
     start: DimensionId
     end: DimensionId
-    unit: Literal[PeriodUnit.DAY, PeriodUnit.WEEK, PeriodUnit.MONTH, "full_month"]
+    unit: Literal["hour", PeriodUnit.DAY, PeriodUnit.WEEK, PeriodUnit.MONTH, "full_month"]
 
 
 def _as_id(value: object) -> object:
@@ -311,6 +312,11 @@ class MetricFilter(Counted):
     order면 여러 판매자의 상품을 더해 5개인 주문도 남는다. "같은 상품을 세 번 이상 주문한 고객"은 per
     ["customer", "product"], metric order_count, >= 3이다. 적은 순서는 뜻이 없다.
 
+    `per`에는 개체 대신 카테고리나 주 같은 범주 차원 하나도 적는다. 그 값마다 집계해, 조건을 만족하는 값의 행만
+    남긴다. 매출이 10만 헤알을 넘는 고객 주에서 산 고객이 모두 몇 명인지는 per customer_state, metric
+    product_amount, > 100000이다. 값이 빈 행도 결과에서처럼 "카테고리 없음" 같은 값 하나로 본다. 결과의 행을 그
+    값으로 거르기만 할 때는 `Having`을 쓴다.
+
     함께 적는 개체는 어떤 개념의 한 행에서 하나씩 정해져야 한다. 주문과 상품은 상품 항목 한 행에서
     정해지고, 상품과 결제는 그런 행이 없어 적지 못한다. 한 개체가 다른 개체를 정하면(주문과 그 주문의
     고객) 정하는 개체 하나만 적는다.
@@ -476,6 +482,51 @@ def _check_distinct(dimensions: list[Dimension]) -> None:
         raise ValueError(f"내용이 같은 차원이 두 번 있다: {repeated}. 한 개체 안의 짝은 IR로 적지 못한다")
 
 
+_VALUE_AGGREGATES = {
+    "avg": "평균", "median": "중앙값", "min": "최솟값", "max": "최댓값", "count_distinct": "가짓수",
+    "percentile": "백분위수",
+}
+
+
+class _ValueSummary(_Model):
+    """개체마다 하나인 값을 모으는 방식. `at`은 백분위수의 위치다."""
+
+    aggregate: Literal["avg", "median", "min", "max", "count_distinct", "percentile"]
+    at: float | None = Field(default=None, gt=0, lt=100)
+
+    @model_validator(mode="after")
+    def _check_position(self) -> Self:
+        if (self.aggregate == "percentile") != (self.at is not None):
+            raise ValueError("at은 percentile에만 쓰고, percentile에는 있어야 한다")
+        return self
+
+    @property
+    def summary(self) -> str:
+        """모으는 방식의 이름."""
+        return _VALUE_AGGREGATES[self.aggregate] if self.at is None else f"하위 {self.at:g}% 위치의 값"
+
+
+def _check_plain(value: DimensionRef) -> None:
+    if value.bins is not None or value.grain is not None:
+        raise ValueError("집계할 값에는 bins와 grain을 쓰지 않는다")
+
+
+class ValueDivisor(_ValueSummary):
+    """`divide`로 나눌 차원값의 집계. 뜻과 적는 방법은 `ValueAggregate`와 같다."""
+
+    per: str
+    of: DimensionRef
+
+    @model_validator(mode="after")
+    def _check_value(self) -> Self:
+        _check_plain(self.of)
+        return self
+
+    @property
+    def ref(self) -> str:
+        return f"{self.of.id or '경과 기간'}의 {self.summary}"
+
+
 class EntityDimension(Counted):
     """개체마다 지표를 집계한 값으로 결과를 나누는 차원.
 
@@ -489,8 +540,8 @@ class EntityDimension(Counted):
     나머지면 거짓이다. 비율을 곱하는 전체 수는 집계할 행이 있는 개체의 수다. 경계를 목록으로 적으면 크기가 다른
     구간으로 나눈다. [15, 40]의 값은 "상위 15%", "상위 15~40%", "나머지"이고, 조건의 값에도 그 이름을 적는다.
     `ntile`은 값이 큰 개체부터 개체 수가 같은 n개 등급으로 나눈 번호이고 1이 가장 크다. 개체 수가 나누어떨어지지
-    않으면 앞 등급부터 하나씩 더 넣고, 값이 같으면 식별자 순서로 나눈다. 셋은 함께 쓰지 않고, 셋 다 없으면 값
-    그대로 나눈다.
+    않으면 앞 등급부터 하나씩 더 넣고, 값이 같으면 식별자 순서로 나눈다. `smallest_first`이면 값이 작은 쪽이
+    1이다. 셋은 함께 쓰지 않고, 셋 다 없으면 값 그대로 나눈다.
     `cumulative_share`는 값이 큰 개체부터 더한 비중(%)으로 등급을 나누고 A, B, C로 적는다. ABC 분석은 [80, 95]이고, 자기
     값까지 더한 비중이 80% 이하면 A, 95% 이하면 B, 나머지는 C다. 조건의 값에도 "A"처럼 적는다. 다른 셋과 함께 쓰지
     않고, 비율이나 `minus`, `divide`를 붙인 값에는 쓰지 않는다.
@@ -498,12 +549,15 @@ class EntityDimension(Counted):
     같은 `MetricFilter`를 이 `filters`에 적는다. 고르지 않은 개체는 결과에서도 빠지므로 IR의 `filters`에
     되풀이하지 않는다. IR의 `filters`에만 적으면 등급은 모든 개체에서 매긴다.
 
-    `per`에 개체를 둘 이상 적는 방법과 `minus`, `divide`는 `MetricFilter`와 같다. 판매자의 주문당 매출 구간은
+    `per`에 개체 대신 차원 하나를 적거나 개체를 둘 이상 적는 방법과 `minus`, `divide`는 `MetricFilter`와 같다. 고객 주를
+    주문당 매출로 다섯 등급으로 나누려면 metric product_amount, divide order_count, per customer_state, ntile 5다.
+    `metric`에는 개체에 든 값의 평균처럼 `ValueDivisor`도 적는다. 판매자마다 인계부터 수령까지 걸린 평균 시간은 per
+    seller이고, metric은 aggregate avg, per order, of는 unit hour인 `elapsed`다. 판매자의 주문당 매출 구간은
     metric product_amount, divide order_count, per seller다. 한 주문에 든 한 판매자의 상품 수로 나누려면 per
     ["order", "seller"], metric order_item_count다.
     """
 
-    metric: str
+    metric: str | ValueDivisor
     params: Params = {}
     minus: Subtrahend | None = None
     divide: EntityOperand | None = None
@@ -513,6 +567,7 @@ class EntityDimension(Counted):
     cumulative_share: list[float] | None = None
     top_percent: float | list[float] | None = None
     ntile: int | None = Field(default=None, ge=2)
+    smallest_first: bool = False
     name: str
 
     @model_validator(mode="after")
@@ -532,6 +587,8 @@ class EntityDimension(Counted):
             _check_bins(self.cumulative_share)
             if not 0 < self.cumulative_share[0] <= self.cumulative_share[-1] < 100:
                 raise ValueError("cumulative_share의 경계는 0과 100 사이의 퍼센트다")
+        if self.smallest_first and self.ntile is None:
+            raise ValueError("smallest_first는 ntile과 함께만 쓴다")
         if self.ntile is not None and (self.bins is not None or self.top_percent is not None):
             raise ValueError("ntile은 bins, top_percent와 함께 쓰지 않는다")
         _check_operand(self.minus, self.divide)
@@ -802,51 +859,6 @@ class Minus(Measure):
     type: Literal["minus"]
     metric: str
     absolute: bool = False
-
-
-_VALUE_AGGREGATES = {
-    "avg": "평균", "median": "중앙값", "min": "최솟값", "max": "최댓값", "count_distinct": "가짓수",
-    "percentile": "백분위수",
-}
-
-
-class _ValueSummary(_Model):
-    """개체마다 하나인 값을 모으는 방식. `at`은 백분위수의 위치다."""
-
-    aggregate: Literal["avg", "median", "min", "max", "count_distinct", "percentile"]
-    at: float | None = Field(default=None, gt=0, lt=100)
-
-    @model_validator(mode="after")
-    def _check_position(self) -> Self:
-        if (self.aggregate == "percentile") != (self.at is not None):
-            raise ValueError("at은 percentile에만 쓰고, percentile에는 있어야 한다")
-        return self
-
-    @property
-    def summary(self) -> str:
-        """모으는 방식의 이름."""
-        return _VALUE_AGGREGATES[self.aggregate] if self.at is None else f"하위 {self.at:g}% 위치의 값"
-
-
-def _check_plain(value: DimensionRef) -> None:
-    if value.bins is not None or value.grain is not None:
-        raise ValueError("집계할 값에는 bins와 grain을 쓰지 않는다")
-
-
-class ValueDivisor(_ValueSummary):
-    """`divide`로 나눌 차원값의 집계. 뜻과 적는 방법은 `ValueAggregate`와 같다."""
-
-    per: str
-    of: DimensionRef
-
-    @model_validator(mode="after")
-    def _check_value(self) -> Self:
-        _check_plain(self.of)
-        return self
-
-    @property
-    def ref(self) -> str:
-        return f"{self.of.id or '경과 기간'}의 {self.summary}"
 
 
 class EntityMetric(Counted):
@@ -1333,6 +1345,11 @@ class IR(_Model):
         _check_distinct(self.dimensions)
         _check_conflict(self.filters)
         self._check_pair(refs)
+        for ref in self.dimensions:
+            if not isinstance(ref, DimensionRef) or ref.bins or ref.elapsed is None:
+                continue
+            if ref.elapsed.unit == "hour":
+                raise ValueError(f"'{ref.ref}'는 소수까지 잰 시간이라 결과를 나누지 못한다. bins로 묶거나 day로 센다")
 
         dimensions = dict(zip(dimension_refs, self.dimensions, strict=True))
         order_refs = [order.by for order in self.order_by]

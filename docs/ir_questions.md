@@ -98,6 +98,8 @@ IR 스키마 초안(`src/text_to_sql/ir.py`)을 만들며 정리한 질문 목�
 | Q88 | 2018년 상반기 판매 개수가 많은 카테고리 5개를 열로 놓은 월별 판매 개수는? | 질문 점검 | 합성 질의 | X | 행을 열로 펼치기 |
 | Q89 | 2017년 주문이 50건 이상인 판매자끼리 매출로 나눈 네 등급의 평균 리뷰 점수는? | 질문 점검 | 합성 질의 | X | 개체별 지표 조건, 개체별 집계 차원, 고른 개체 안의 등급 |
 | Q90 | 한 주문에 함께 담긴 카테고리 짝 상위 10개가 짝이 있는 주문에서 차지하는 비중은? | 질문 점검 | 합성 질의 | X | 비중, 한 주문 안의 짝 |
+| Q91 | 고객 주를 주문당 매출로 다섯 등급으로 나눈 등급별 고객 수는? | 최종 측정 | 합성 질의 | X | 개체별 집계 차원, 개체별 값 나누기, 차원값별 집계 |
+| Q92 | 인계부터 수령까지 걸린 평균 시간이 짧은 순으로 판매자를 네 등급으로 나눈 등급별 평균 리뷰 점수는? | 최종 측정 | 합성 질의 | X | 차원값의 집계, 개체별 집계 차원, 평균값으로 묶는 개체 |
 
 기존 형태로 적을 수 있는 질문도 온톨로지 항목이 더 필요할 수 있다. 필요한 항목은 4절 예시의 `needs`에 있다.
 
@@ -126,14 +128,14 @@ IR 스키마 초안(`src/text_to_sql/ir.py`)을 만들며 정리한 질문 목�
 | 지표별 차원 | Q66, Q70 | 고객의 주와 판매자의 주처럼 서로 다른 차원으로 나눈 값을 한 행에 놓지 못한다 | `Measure.split_by` |
 | 지표 나누기 | Q03, Q07, Q08, Q22, Q24, Q25, Q31, Q33, Q34, Q45, Q65, Q70, Q72, Q76, Q78, Q81, Q87 | 온톨로지에 없는 비율을 질문이 정한다 | `Divide` |
 | 기간별 재집계 | Q67 | 기간마다 집계한 값을 다시 평균해야 한다 | `Each` |
-| 개체별 집계 차원 | Q56, Q59, Q68, Q69, Q71, Q73, Q74, Q85, Q87, Q89 | 개체마다 집계한 값의 크기나 순위로 결과를 나눈다 | `EntityDimension` |
+| 개체별 집계 차원 | Q56, Q59, Q68, Q69, Q71, Q73, Q74, Q85, Q87, Q89, Q91, Q92 | 개체마다 집계한 값의 크기나 순위로 결과를 나눈다 | `EntityDimension` |
 | 개체 조합 | Q78 | 개체 하나로는 한 주문 안의 같은 상품이나 한 판매자에게 다시 온 고객을 가리키지 못한다 | `MetricFilter.per`, `EntityDimension.per` |
 | 계산한 값 조건 | Q70 | `Having`은 계산하기 전의 값과 비교한다 | `ColumnHaving` |
 | 모든 상태의 주문 | Q75, Q76 | 지표가 배송 완료 주문만 세어 취소나 배송 중인 주문을 볼 수 없다 | 지표를 집계하는 자리의 `orders` |
-| 차원값의 집계 | Q77 | 두 시각 사이의 일수를 평균하려면 기간마다 지표를 새로 만들어야 했다 | `ValueAggregate` |
+| 차원값의 집계 | Q77, Q92 | 두 시각 사이의 일수를 평균하려면 기간마다 지표를 새로 만들어야 했다 | `ValueAggregate` |
 | 한 주문 안의 짝 | Q79, Q90 | 차원 하나는 상품 항목 하나의 값이라, 같은 주문의 다른 항목 값을 한 행에 함께 놓지 못한다 | `PairDimension` |
 | 개체별 값의 집계 | Q80, Q82 | 고객이나 상품 항목마다 구한 금액을 다시 중앙값, 백분위수, 평균으로 모으지 못한다 | `ValueAggregate.of`의 `EntityMetric` |
-| 개체별 값 나누기 | Q81 | 개체마다 구한 두 지표의 비로 개체를 고르거나 묶지 못한다 | `divide`(`MetricFilter`, `EntityDimension`, `EntityMetric`) |
+| 개체별 값 나누기 | Q81, Q91 | 개체마다 구한 두 지표의 비로 개체를 고르거나 묶지 못한다 | `divide`(`MetricFilter`, `EntityDimension`, `EntityMetric`) |
 | 이웃한 행의 비율 | Q83 | 시간이 아닌 차원에서 앞뒤 행의 값을 가리키지 못한다 | `Step` |
 | 순위 값 | Q84 | 순위로 행을 고를 수는 있지만 순위를 값으로 내지 못한다 | `Rank` |
 | 누적 비중 등급 | Q85 | 누적값으로 개체를 다시 묶지 못한다 | `EntityDimension.cumulative_share` |
@@ -141,6 +143,8 @@ IR 스키마 초안(`src/text_to_sql/ir.py`)을 만들며 정리한 질문 목�
 | 크기가 다른 비율 구간 | Q87 | 개체 수가 같은 등급과 상위 하나로만 나뉘어, 5%, 15%, 80%처럼 크기가 다른 구간을 한 열로 내지 못한다 | `EntityDimension.top_percent`의 목록 |
 | 행을 열로 펼치기 | Q88 | 차원의 값마다 열을 하나씩 만드는 자리가 없다 | `Spread` |
 | 고른 개체 안의 등급 | Q89 | 지표로 고른 개체끼리 등급을 매기지 못하고 전체에서 매긴다 | `EntityDimension.filters`의 `MetricFilter` |
+| 차원값별 집계 | Q91 | 등급을 나누거나 고르는 대상이 개체뿐이라 주나 카테고리를 집계한 값으로 묶지 못한다 | `per`에 적은 범주 차원 |
+| 평균값으로 묶는 개체 | Q92 | 온톨로지의 지표로만 개체를 묶어, 개체에 든 값의 평균으로 묶지 못한다 | `EntityDimension.metric`의 `ValueDivisor` |
 
 각 요소의 뜻은 `src/text_to_sql/ir.py`와 `src/text_to_sql/values.py`의 docstring에 있다.
 
@@ -1217,4 +1221,16 @@ Q29는 관측 기간과 관계없이 재구매한 고객 수를 세므로 Q29의
 
 ```json
 {"id": "Q90", "needs": [], "ir": {"metrics": [{"id": "order_count", "name": "order_share", "calc": [{"type": "share"}]}], "dimensions": [{"pair": "product_category", "name": "category"}], "filters": [{"kind": "time_range", "dimension": "purchase_date", "start": "2017-01-01", "end": "2018-09-01"}], "order_by": [{"by": "order_share", "direction": "desc"}], "limit": {"n": 10}}}
+```
+
+### Q91 고객 주를 주문당 매출로 다섯 등급으로 나눈 등급별 고객 수는?
+
+```json
+{"id": "Q91", "needs": [], "ir": {"metrics": [{"id": "customer_count"}], "dimensions": [{"name": "grade", "metric": "product_amount", "divide": {"metric": "order_count"}, "per": "customer_state", "ntile": 5}], "order_by": [{"by": "grade"}]}}
+```
+
+### Q92 인계부터 수령까지 걸린 평균 시간이 짧은 순으로 판매자를 네 등급으로 나눈 등급별 평균 리뷰 점수는?
+
+```json
+{"id": "Q92", "needs": [], "ir": {"metrics": [{"id": "average_review_score"}], "dimensions": [{"name": "grade", "metric": {"aggregate": "avg", "per": "order", "of": {"elapsed": {"start": "carrier_date", "end": "delivered_date", "unit": "hour"}}}, "per": "seller", "ntile": 4, "smallest_first": true}], "order_by": [{"by": "grade"}]}}
 ```

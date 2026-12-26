@@ -101,7 +101,8 @@ EVERY_PLACE_IDS = {
     *(("metric", f"m{n}") for n in range(1, 12)),
     *(("dimension", f"t{n}") for n in range(1, 9)),
     *(("rule", f"r{n}") for n in range(1, 8)),
-    *(("dimension", f"d{n}") for n in range(1, 4)), *(("concept", f"c{n}") for n in range(1, 9)),
+    *(("dimension", f"d{n}") for n in range(1, 4)), *(("concept", f"c{n}") for n in range(3, 9)),
+    ("per", "c1"), ("per", "c2"),
     ("time_grain", "t1/month"), ("time_grain", "t5/month"), ("time_grain", "t6/month"),
     ("time_grain", "t4/day"), ("time_grain", "t4/week"),
 }
@@ -304,6 +305,13 @@ INVALID = {
     "결과 차원의 이름을 filters에 적는다": Invalid(
         "고르는 조건은 having에 적는다",
         {"metrics": METRIC, "filters": [dimension_filter({"name": "top"}, "=", True)]}),
+    "시간 단위로 잰 기간으로 결과를 나눈다": Invalid(
+        "소수까지 잰 시간이라 결과를 나누지 못한다",
+        {"metrics": METRIC, "dimensions": [{"elapsed": ELAPSED | {"unit": "hour"}, "name": "e"}]}),
+    "smallest_first를 ntile 없이 쓴다": Invalid(
+        "smallest_first는 ntile과 함께만 쓴다",
+        {"metrics": METRIC, "dimensions": [
+            {"metric": "order_count", "per": "seller", "top_percent": 10, "smallest_first": True, "name": "e"}]}),
     "elapsed에 grain을 쓴다": Invalid(
         "elapsed에는 grain을 쓰지 않는다",
         {
@@ -1046,7 +1054,7 @@ def test_json_schema_builds() -> None:
 def test_ir_forms_match_section_2() -> None:
     listed = listed_forms()
     for example in EXAMPLES:
-        forms = ir_forms(IR.model_validate(example["ir"])) - {BASIC}
+        forms = ir_forms(IR.model_validate(example["ir"]), LOADED) - {BASIC}
         assert forms == listed.get(example["id"], set()), example["id"]
 
 

@@ -45,6 +45,7 @@ from text_to_sql.joins import (
     dimension_node,
     dimension_nodes,
     filter_nodes,
+    groups_by_value,
     in_one_order,
     meet_in_one_row,
     plan_joins,
@@ -98,7 +99,7 @@ def referenced_ids(ir: IR) -> set[Reference]:
 
     def dimension(ref: Dimension) -> None:
         if isinstance(ref, EntityDimension):
-            entity(ref, ref.per)
+            grouped(ref, ref.per)
         elif isinstance(ref, PairDimension):
             refs.update(("dimension", id_) for id_ in (ref.pair, *ref.same))
         elif ref.id is not None:
@@ -116,10 +117,16 @@ def referenced_ids(ir: IR) -> set[Reference]:
         elif isinstance(item, SegmentFilter):
             refs.add(("rule", item.rule))
         elif isinstance(item, MetricFilter):
-            entity(item, item.per)
+            grouped(item, item.per)
 
-    def entity(item: PerEntity, per: Per) -> None:
-        refs.update(("concept", concept) for concept in per_concepts(per))
+    def grouped(item: PerEntity, per: Per) -> None:
+        if isinstance(per, str):
+            refs.add(("per", per))
+        else:
+            refs.update(("concept", concept) for concept in per)
+        measured(item)
+
+    def measured(item: PerEntity) -> None:
         for part in (item, item.minus, item.divide):
             if part is not None:
                 source(part.metric)
@@ -132,7 +139,7 @@ def referenced_ids(ir: IR) -> set[Reference]:
         else:
             refs.update(("concept", concept) for concept in per_concepts(metric.per))
             if isinstance(metric.of, EntityMetric):
-                entity(metric.of, metric.per)
+                measured(metric.of)
             else:
                 dimension(metric.of)
 
@@ -178,6 +185,7 @@ def missing_ids(irs: list[IR], ontology: Ontology) -> set[Reference]:
         "dimension": ontology.dimensions.keys(),
         "rule": ontology.rules.keys(),
         "concept": ontology.concepts.keys(),
+        "per": {*ontology.concepts, *(id_ for id_ in ontology.dimensions if groups_by_value(id_, ontology))},
     }
     return {(kind, name) for ir in irs for kind, name in referenced_ids(ir) if name not in known[kind]}
 
@@ -424,6 +432,8 @@ def ir_per_problems(ir: IR, ontology: Ontology) -> Iterator[str]:
     entities += [(metric.ref, metric.per) for metric in ir.metrics if isinstance(metric, ValueAggregate)]
     for name, per in dict.fromkeys((name, tuple(per_concepts(per))) for name, per in entities):
         concepts = list(per)
+        if len(concepts) == 1:
+            continue
         if not meet_in_one_row(concepts, ontology):
             yield f"{name}: 한 행에서 짝지어지지 않아 조합마다 집계하지 못한다({', '.join(concepts)})"
 

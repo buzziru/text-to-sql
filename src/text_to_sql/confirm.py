@@ -25,6 +25,7 @@ from text_to_sql.ir import (
     TimeRangeFilter,
     per_concepts,
 )
+from text_to_sql.joins import groups_by_value
 from text_to_sql.ontology import CUSTOMER, FIRST_PURCHASE_DATE, ORDER_CUSTOMER, PURCHASE_NUMBER, Ontology
 from text_to_sql.response import Answer, Response
 
@@ -91,10 +92,13 @@ def _ranges_left_out(ir: IR, ontology: Ontology) -> Iterator[str]:
         if scope is ir.filters:
             inner = [(item, per) for item, per in ir.entities() if not isinstance(item, MetricFilter)] + inner
         for item, per in inner:
+            measured = item.metric if isinstance(item.metric, str) else item.metric.ref
             written = "filters" in item.model_fields_set
-            loose = [used for used in ranges if all(
-                ontology.graph.fan_outs(concept, ontology.dimension_concept(used)) for concept in per_concepts(per)
-            )]
+            loose = ranges
+            if not isinstance(per, str) or not groups_by_value(per, ontology):
+                loose = [used for used in ranges if all(
+                    ontology.graph.fan_outs(concept, ontology.dimension_concept(used)) for concept in per_concepts(per)
+                )]
             if not loose:
                 continue
             if not written or any(
@@ -102,7 +106,7 @@ def _ranges_left_out(ir: IR, ontology: Ontology) -> Iterator[str]:
                 for filters in _entity_scopes(item)
             ):
                 yield (
-                    f"per {per}, metric {item.metric}의 filters에 기간이 없어 전체 기간으로 집계한다. "
+                    f"per {per}, metric {measured}의 filters에 기간이 없어 전체 기간으로 집계한다. "
                     f"바깥의 {', '.join(loose)} 범위는 여기에 걸리지 않는다. 같은 기간으로 집계하려면 이미 "
                     "적은 조건은 그대로 두고 그 time_range를 이 filters에 더한다. 전체 기간이 맞으면 "
                     f"{'그대로 답한다' if written else 'filters를 []로 적는다'}"

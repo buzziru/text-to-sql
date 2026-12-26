@@ -71,11 +71,15 @@ def test_answer_reports_the_problems_of_its_ir() -> None:
     assert validate_response(response, ONTOLOGY).missing
 
 
-def test_condition_per_dimension_is_sent_to_having() -> None:
-    busy = {"kind": "metric", "metric": "order_count", "per": "customer_state", "op": ">=", "value": 20}
-    response = RESPONSE.validate_python(
-        {"kind": "answer", "ir": {"metrics": [{"id": "order_count"}], "filters": [busy]}}
-    )
-    problems = response_problems(response, ONTOLOGY)
+PER_DIMENSION = {
+    "시간 차원마다 고름": {"metrics": [{"id": "order_count"}], "filters": [
+        {"kind": "metric", "metric": "order_count", "per": "purchase_date", "op": ">=", "value": 20}]},
+    "상위 개체 자리의 차원": {"metrics": [{"id": "order_count", "top": {"per": "customer_state", "n": 3}}]},
+}
+
+
+@pytest.mark.parametrize("ir", PER_DIMENSION.values(), ids=PER_DIMENSION.keys())
+def test_dimension_that_per_cannot_take_is_explained(ir: dict[str, Any]) -> None:
+    problems = response_problems(RESPONSE.validate_python({"kind": "answer", "ir": ir}), ONTOLOGY)
     assert len(problems) == 1
-    assert "having에 적고" in problems[0]
+    assert "이 per에는 적지 못하는 차원" in problems[0] and "having에 적는다" in problems[0]

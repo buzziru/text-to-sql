@@ -1051,8 +1051,68 @@ CHOSEN_CASES = [
         "TRUE", "order_status = 'delivered'",
     ),
 ]
+HOURS = {"aggregate": "avg", "per": "order", "of": {
+    "elapsed": {"start": "carrier_date", "end": "delivered_date", "unit": "hour"}}}
+ROW_CATEGORY = """, c AS (
+    SELECT i.*, COALESCE(p.product_category_name_english, '-') AS category
+    FROM i JOIN gold.dim_products p USING (product_id))"""
+BY_VALUE_CASES = [
+    Case(
+        "customers_of_states_chosen_by_amount",
+        {"metrics": [{"id": "customer_count"}], "filters": [
+            {"kind": "metric", "metric": "product_amount", "per": "customer_state", "op": "<", "value": 100000}]},
+        """SELECT COUNT(DISTINCT customer_unique_id) FROM d WHERE customer_state {} IN (
+            SELECT customer_state FROM i GROUP BY 1 HAVING SUM(price) < 100000)""",
+        "", "NOT",
+    ),
+    Case(
+        "city_is_chosen_together_with_its_state",
+        {"metrics": [{"id": "order_count"}], "filters": [
+            {"kind": "metric", "metric": "order_count", "per": "customer_city", "op": "between", "value": [20, 60]}]},
+        """, k AS (SELECT customer_city AS city, {} AS state FROM d GROUP BY ALL HAVING COUNT(*) BETWEEN 20 AND 60)
+        SELECT COUNT(*) FROM d WHERE (customer_city, {}) IN (SELECT city, state FROM k)""".replace("{}", "{0}"),
+        "customer_state", "'-'",
+    ),
+    Case(
+        "categories_graded_by_ratio_keep_products_without_a_category",
+        {"metrics": [{"id": "order_item_count"}], "filters": [YEAR], "dimensions": [
+            {"metric": "freight_amount", "divide": {"metric": "product_amount"}, "per": "product_category", "ntile": 3,
+             "filters": [YEAR], "name": "grade"}]},
+        ROW_CATEGORY + f""", m AS (
+            SELECT category, NTILE(3) OVER (ORDER BY SUM(freight_value) / SUM(price) DESC) AS grade
+            FROM c WHERE {IN_YEAR} AND {{}} GROUP BY 1)
+        SELECT grade, COUNT(*) FROM c JOIN m USING (category) WHERE {IN_YEAR} GROUP BY 1""",
+        "TRUE", "category <> '-'",
+    ),
+    Case(
+        "orders_without_products_are_apart_from_products_without_a_category",
+        {"metrics": [{"id": "order_count", "orders": "all"}], "dimensions": [
+            {"metric": "order_count", "orders": "all", "per": "product_category", "ntile": 20, "name": "grade"}]},
+        """, k AS (
+            SELECT order_id, COALESCE(p.product_category_name_english, {}) AS category
+            FROM silver.orders LEFT JOIN silver.order_items i USING (order_id)
+            LEFT JOIN gold.dim_products p ON p.product_id = i.product_id),
+        g AS (
+            SELECT category, NTILE(20) OVER (ORDER BY COUNT(DISTINCT order_id) DESC, category) AS grade
+            FROM k GROUP BY 1)
+        SELECT grade, COUNT(DISTINCT order_id) FROM k JOIN g USING (category) GROUP BY 1""",
+        "IF(i.order_id IS NULL, '상품 없는 주문', '카테고리 없음')", "'카테고리 없음'",
+    ),
+    Case(
+        "sellers_graded_from_the_shortest_average_hours",
+        {"metrics": [{"id": "order_item_count"}], "filters": [HALF], "dimensions": [
+            {"metric": HOURS, "per": "seller", "ntile": 4, "smallest_first": True, "filters": [HALF],
+             "name": "grade"}]},
+        f""", o AS (SELECT DISTINCT seller_id, order_id, handed_to_carrier_at AS a, delivered_at AS b
+            FROM i WHERE {IN_HALF}),
+        s AS (SELECT seller_id, AVG({{}}) AS spent FROM o GROUP BY 1),
+        g AS (SELECT seller_id, NTILE(4) OVER (ORDER BY spent, seller_id) AS grade FROM s WHERE spent IS NOT NULL)
+        SELECT grade, COUNT(*) FROM i LEFT JOIN g USING (seller_id) WHERE {IN_HALF} GROUP BY 1""",
+        "DATE_DIFF('second', a, b)", "DATE_DIFF('day', a, b)",
+    ),
+]
 CASES = [*PAIR_CASES, *ENTITY_CASES, *SPLIT_CASES, *EACH_CASES, *CALC_CASES, *HAVING_CASES, *TOTAL_CASES, *TIME_CASES,
-         *HIDDEN_CASES, *CHOSEN_CASES]
+         *HIDDEN_CASES, *CHOSEN_CASES, *BY_VALUE_CASES]
 
 
 @pytest.mark.parametrize("case", CASES, ids=[case.name for case in CASES])
