@@ -69,6 +69,7 @@ class SearchPath(NamedTuple):
 
 @pytest.mark.parametrize("case", [
     SearchPath("eval/test.jsonl", True),
+    SearchPath("eval/measured/test.jsonl", False),
     SearchPath("docs/data/data_dictionary.md", True),
     SearchPath("docs/data/data_quality.md", False),
     SearchPath("notebooks/CLAUDE.md", False),
