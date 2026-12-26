@@ -29,7 +29,16 @@ from text_to_sql.catalog import dimension_values, schema_prompt, sql_prompt, sys
 from text_to_sql.config import DB_PATH
 from text_to_sql.evaluate import Grade, Question, Run, confidence, grade, load_questions
 from text_to_sql.ir_forms import ir_forms
-from text_to_sql.llm import PRICES, AnthropicLLM, Effort, OpenAICompatibleLLM, StoppedEarly, connect
+from text_to_sql.llm import (
+    PRICES,
+    AnthropicLLM,
+    Effort,
+    OpenAICompatibleLLM,
+    Price,
+    StoppedEarly,
+    Usage,
+    connect,
+)
 from text_to_sql.ontology import Ontology, load_ontology
 from text_to_sql.response import Answer, Clarification, Rejection, Response
 
@@ -147,7 +156,7 @@ def main(
             "set": name, "methods": " ".join(methods), "questions": len(questions), "rounds": rounds,
             "calls": len(calls), "cost": f"{cost:.4f}", "note": note,
         })
-        print(f"이번 측정 ${cost:.4f}, 지금까지 ${total:.2f}")
+        print(f"이번 측정 ${cost:.4f}, 지금까지 ${total:.2f}. {cache_writes(calls, PRICES[model])}")
     run = {"model": model, "commit": commit, "effort": effort}
     records = received + records
     if not records:
@@ -233,6 +242,12 @@ def right_at_first(reply: Reply[Any], is_right: Callable[[Any], bool]) -> bool:
         return False
     first = reply.attempts[0]
     return first.response is not None and not first.problems and is_right(first.response)
+
+
+def cache_writes(calls: list[Usage], price: Price) -> str:
+    """캐시를 새로 쓴 호출의 수와 그 비용. 방식마다 한 번을 크게 넘으면 캐시를 다시 읽지 못한 것이다."""
+    written = [usage.cache_write for usage in calls if usage.cache_write]
+    return f"캐시 쓰기 {len(written)}/{len(calls)}번 ${sum(written) * price.cache_write / 1_000_000:.4f}"
 
 
 def add_cost(path: Path, row: Record) -> float:

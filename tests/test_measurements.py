@@ -11,6 +11,7 @@ from evaluate import (
     Job,
     Record,
     add_cost,
+    cache_writes,
     collect,
     grade_or_error,
     is_silently_wrong,
@@ -29,7 +30,7 @@ from rule_sql import LOADED as ONTOLOGY
 from text_to_sql.ask import Attempt, Reply
 from text_to_sql.baseline import SqlAnswer
 from text_to_sql.evaluate import load_questions
-from text_to_sql.llm import StoppedEarly
+from text_to_sql.llm import Price, StoppedEarly, Usage
 
 Row = dict[str, object]
 
@@ -212,3 +213,9 @@ def test_unanswered_questions_are_asked_once_more_and_reported() -> None:
     assert [record["id"] for record in records] == [questions[0].id, questions[1].id]
     assert missed == [f"  ir 1회 {questions[2].id}: KeyError: '끊김'"]
     assert [asked.count(question.id) for question in questions] == [1, 2, 2]
+
+
+def test_cache_writes_count_only_the_calls_that_wrote() -> None:
+    wrote, read = Usage(1, 1, 40_000, 0), Usage(1, 1, 0, 40_000)
+    price = Price(input=1, output=1, cache_write=2.5, cache_read=0.1)
+    assert cache_writes([wrote, read, read, wrote], price) == "캐시 쓰기 2/4번 $0.2000"
