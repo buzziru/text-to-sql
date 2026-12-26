@@ -58,11 +58,12 @@ class Price:
 _RETRIES = 5
 
 GEMMA = "google/gemma-4-31b-it"
+HAIKU = "claude-haiku-5-5"
 
 # Claude: https://platform.claude.com/docs/en/about-claude/pricing 의 프롬프트 10만 토큰 이하 가격
 # Gemma: https://openrouter.ai/api/v1/models/google/gemma-4-31b-it/endpoints 의 PrimeIntellect(fp8) 가격
 PRICES = {
-    "claude-haiku-5-5": Price(input=0.10, output=0.50, cache_write=0.125, cache_read=0.01),
+    HAIKU: Price(input=0.10, output=0.50, cache_write=0.125, cache_read=0.01),
     "claude-sonnet-5-6": Price(input=2.00, output=10.00, cache_write=2.50, cache_read=0.10),
     GEMMA: Price(input=0.069, output=0.115, cache_write=0.069, cache_read=0.034),
 }

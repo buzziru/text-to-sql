@@ -52,7 +52,7 @@
 
 ## LLM
 
-- 모델은 Gemma 4 31B다. 30B 안팎의 사내 서빙 모델을 가정하고 OpenRouter로 부른다. 개발용 문항의 첫 측정에서 쓸 만한 정답률이 나와 다른 모델과 비교하지 않고 정했다.
+- 모델은 Claude Haiku 5.5(`claude-haiku-5-5`)이고 Anthropic API로 부른다. Gemma 4 31B로 잰 결과는 그때의 기록으로 두고, 세 방식의 점수는 같은 모델로 잰 것끼리 견준다.
 - 제공자는 바꿀 수 있게 만든다. Pydantic 응답 모델을 계약으로 두고, `generate_response` 하나만 가진 어댑터를 제공자마다 둔다(`src/text_to_sql/llm.py`).
 
 ## 평가
@@ -75,7 +75,7 @@
 - DB: Databricks Free Edition. DuckDB가 개발·평가의 정본이고, 컴파일러가 sqlglot으로 Databricks 방언을 낸다. silver·gold 테이블은 Parquet로 내보내 Databricks에 올린다. Free Edition은 비상업 용도로 한정되고, 할당량을 넘으면 그날 컴퓨트가 꺼진다.
 - 배포를 마치면 기록용 브랜치 `records`를 원격에서 지운다.
 - 비용과 오남용 방지: 방문자는 인사 담당자와 면접관으로 보고, 사용자 본인의 키로 돌린다.
-  - OpenRouter 키에 지출 한도를 건다(예: 월 $10).
+  - Anthropic API 키의 workspace에 지출 한도를 건다(예: 월 $10).
   - IP당 하루 질문 수(예: 10회)와 전체 하루 상한(예: 200회)을 둔다. 질문 길이는 300자로 제한한다.
   - 예시 질문의 결과는 정적 JSON으로 Vercel에 함께 배포한다. 백엔드와 Databricks가 잠들어 있어도 바로 보이고, 호출 상한에 세지 않는다.
   - DB 연결은 읽기 전용으로 열고, 컴파일러가 만든 SQL만 실행한다. 결과 행 수와 실행 시간에도 상한을 둔다.
