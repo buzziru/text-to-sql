@@ -1691,6 +1691,17 @@ def by_review(*scores: str | None) -> str:
             VALUES (DATE '2016-10-01'), (DATE '2016-11-01'), (DATE '2016-12-01'), (DATE '2017-01-01')
         ) AS m(mon) LEFT JOIN d ON d.mon = m.mon GROUP BY 1 ORDER BY 1""",
         ["purchase_date", "SP"]),
+    SpreadCase(
+        {**ORDERS_BY_MONTH, "filters": [HALF, {
+            "kind": "dimension", "dimension": "customer_state", "op": "in", "value": ["AC", "SP"]}],
+         "metrics": [{"id": "order_count", "calc": [{"type": "divide", "metric": "order_count"}], "filters": [
+             {"kind": "dimension", "dimension": "review_score", "op": "=", "value": 1}]}],
+         "spread": {"dimension": "customer_state"}},
+        f"""SELECT mon, COUNT(*) FILTER (customer_state = 'AC' AND review_score = 1)
+                / NULLIF(COUNT(*) FILTER (customer_state = 'AC'), 0),
+            COUNT(*) FILTER (customer_state = 'SP' AND review_score = 1) / COUNT(*) FILTER (customer_state = 'SP')
+        FROM d WHERE {IN_HALF} GROUP BY 1 ORDER BY 1""",
+        ["purchase_date", "AC", "SP"]),
     SpreadCase(REVIEWS_BY_STATE | {"spread": {"dimension": "review_score", "n": 9}},
                by_review("5", "4", "1", "3", "2"), ["customer_state", "5.0", "4.0", "1.0", "3.0", "2.0"]),
     SpreadCase(REVIEWS_BY_STATE | {"spread": {"dimension": "review_score"}},
@@ -1699,7 +1710,8 @@ def by_review(*scores: str | None) -> str:
 ], ids=[
     "top_values", "share_before_choosing_columns", "every_value", "cells_cut_by_a_condition_are_blank",
     "columns_are_chosen_after_a_condition_on_them", "periods_without_rows",
-    "share_is_zero_when_only_other_columns_have_rows", "blank_is_never_chosen", "blank_has_its_name",
+    "share_is_zero_when_only_other_columns_have_rows", "ratio_is_zero_without_the_value",
+    "blank_is_never_chosen", "blank_has_its_name",
 ])
 def test_spread_puts_values_in_columns(con: duckdb.DuckDBPyConnection, case: SpreadCase) -> None:
     result = compiled(case.ir)
