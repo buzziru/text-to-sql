@@ -15,7 +15,7 @@ READ_BY = {
     ".claude/harness/open_pr.py": (".claude/harness/scripts/*.mjs",),
     ".claude/hooks/read_limit.py": (".claude/settings.json",),
     "tests/test_evaluator_shell.py": (".claude/agents/*.md", ".claude/settings.json"),
-    "tests/test_shell_guard.py": (".claude/githooks/*",),
+    "tests/test_shell_guard.py": (".claude/githooks/*", ".claude/harness/scripts/*.mjs"),
 }
 DATABASE_MODULES = ("src/text_to_sql/build.py", "src/text_to_sql/config.py", "src/text_to_sql/database.py")
 DATABASE = "data/database.duckdb"

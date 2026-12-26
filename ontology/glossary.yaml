@@ -36,3 +36,5 @@ ambiguous_terms:
 defined_terms:
   - term: 배송비 부담
     description: 상품 한 개당 평균 배송비. 배송비의 합을 주문 상품 수로 나눈다.
+  - term: 두 시점 사이의 일수
+    description: 시각을 버리고 날짜끼리 뺀 값. 같은 날이면 0일이다.

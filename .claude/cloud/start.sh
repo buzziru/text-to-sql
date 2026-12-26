@@ -8,6 +8,7 @@ if [ "$CLAUDE_CODE_REMOTE" = true ]; then
   log=$(mktemp)
   git config core.hooksPath .claude/githooks
   [ "$(git rev-parse --is-shallow-repository)" = true ] && git fetch -q --unshallow 2>>"$log"
+  git fetch -q origin +refs/heads/main:refs/remotes/origin/main 2>>"$log"
   printf '%s' "$input" | python3 .claude/harness/resume_branch.py
   git fetch -q origin +refs/notes/commits:refs/notes/commits 2>>"$log"
   [ -d data ] || [ ! -d /opt/text-to-sql/data ] || cp -r /opt/text-to-sql/data data

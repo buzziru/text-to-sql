@@ -18,3 +18,6 @@ at,model,commit,set,methods,questions,rounds,calls,cost,note
 2026-12-26T02:13Z,claude-haiku-5-5,6fc015f,dev,schema sql,1,3,6,0.0165,
 2026-12-26T02:14Z,claude-haiku-5-5,6fc015f,dev,ir,53,3,195,0.2711,
 2026-12-26T02:15Z,claude-haiku-5-5,6fc015f,misread,ir,10,3,32,0.0230,
+2026-12-26T03:27Z,claude-haiku-5-5,126c2bb,dev,sql,53,3,159,0.2233,
+2026-12-26T03:28Z,claude-haiku-5-5,126c2bb,dev,ir,53,3,192,0.2753,
+2026-12-26T03:29Z,claude-haiku-5-5,126c2bb,misread,ir,10,3,33,0.0259,

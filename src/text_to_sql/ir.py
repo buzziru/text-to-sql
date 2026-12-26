@@ -478,8 +478,8 @@ class EntityDimension(Counted):
     주문의 판매자 수별 배송 일수는 per order, metric seller_count다. `filters`는 `MetricFilter`처럼
     이 개체별 집계에만 걸리고, 바깥 IR의 `filters`는 여기에 걸리지 않는다. 집계할 행이 없는 개체의
     값은 `MetricFilter`와 같다. 다만 `top_percent`와 `ntile`에서는 개수 지표도 그 개체를 순위에서 빼고 "값
-    없음"으로 남긴다. "값 없음" 행은 지표가 모두 비었거나 0이면 결과에서 뺀다(팔리지 않은 상품의
-    평균 판매 개수). 개체 속성이 온톨로지 차원으로 있으면 `DimensionRef`를 쓴다.
+    없음"으로 남긴다. "값 없음" 행은 지표로 집계할 원본 행이 있으면 지표가 비어도 남기고, 없으면
+    뺀다(팔리지 않은 상품의 평균 판매 개수). 개체 속성이 온톨로지 차원으로 있으면 `DimensionRef`를 쓴다.
 
     `bins`는 `DimensionRef`처럼 값을 구간으로 묶는다. `top_percent`는 값이 큰 개체부터 그 비율까지면
     참, 나머지면 거짓이다. 집계할 행이 있는 개체 수에 비율을 곱해 올림한 수만큼 고르고, 값이 같으면
@@ -663,6 +663,7 @@ class RunningTotal(_Model):
 
     `largest_first`면 `along` 대신 지표 값이 큰 행부터 결과 전체에서 더한다. 값이 같으면 차원값 순서로 더한다. 매출이 큰
     카테고리부터 쌓은 누적 비중은 `share` 뒤에 이것을 둔다. 순번을 함께 물으면 `rank`의 `is_unique`를 쓴다.
+    `within`을 적은 `share` 뒤에는 쓰지 않고, 뒤에 `minus`를 두지 않는다.
     """
 
     type: Literal["running_total"]
@@ -682,7 +683,7 @@ class Step(_Model):
     `to`가 `next`면 다음 행의 값을 이 행의 값으로 나누고, `previous`면 이 행의 값을 앞 행의 값으로 나눈다. 이웃한 행이
     없으면 비운다. n번째 구매를 한 고객 가운데 다음 구매로 넘어간 비율은 purchase_number로 나눈 customer_count에
     next를 적는다. 앞 단계로 돌아보는 비율이면 previous다. 기간을 정해 견주려면 `change`를 쓴다. `along`에 쓸 수 있는
-    차원은 `running_total`과 같다.
+    차원은 `running_total`과 같다. `along` 값이 빈 행("값 없음")은 이웃으로 보지 않고 그 행의 값도 비운다.
     """
 
     type: Literal["step"]
@@ -740,6 +741,8 @@ class Change(_Model):
     주문에 딸린 시각으로 비교할 때는 같은 주문의 다른 시각으로 결과를 나누거나 기간을 걸지 않는다. 구매 기간만 작년으로
     옮기면 그 주문은 작년에 배송되어, 올해 배송 월의 행이나 올해 배송 기간에 남지 않는다. 다른 시각의 요일과 시간대는
     쓸 수 있다.
+
+    `pct_change`는 비율이다(30% 감소는 -0.3). `having`의 값도 비율로 적는다.
     """
 
     type: Literal["change"]
@@ -856,6 +859,7 @@ class Divide(Measure):
 
     `metric`에는 IR의 `metrics`에서 `calc` 없이 `name`을 붙인 지표의 이름도 적을 수 있다. 그러면 그 지표의
     `orders`, `filters` 같은 조건까지 그대로 나눌 지표가 되므로 여기에 다시 적지 않는다.
+    `ValueAggregate`에 붙인 이름은 적지 못한다.
 
     `filters`, `split_by`, `each`는 `Minus`처럼 나눌 지표에만 걸린다(그날 판매 수를 앞 기간의
     하루 평균으로 나눔). 두 지표의 `filters`와 `split_by`가
@@ -926,7 +930,7 @@ class MetricRef(Measure):
 
     `calc`는 적은 순서대로 앞 계산의 결과에 다음 계산을 한다. 둘을 이을 때는 `share` 뒤에
     `running_total`, `change`, `minus` 가운데 하나를 두거나, `divide` 뒤에 `change`나 `minus`를, `running_total` 뒤에
-    `minus`를 둔다.
+    `minus`나 `divide`를 둔다.
     `share` 뒤의 `change`는 비교 기간에서도
     비중을 구한 뒤 비교한다. 분모의 기간은 시간 범위를 통째로 비교 기간으로 옮길 때와 `within`에 그 시간 차원이 있을
     때 함께 옮긴다. 결과를 그 시간 차원으로 나누고 `within`에 넣지 않았으면 분모는 원래 범위의 전체 그대로다.
@@ -1158,6 +1162,7 @@ class IR(_Model):
     @model_validator(mode="after")
     def _check(self) -> Self:
         object.__setattr__(self, "having", self._with_columns_resolved())
+        self._check_divisor_names()
         object.__setattr__(self, "metrics", self._with_divisors_resolved())
         dimension_refs = [d.ref for d in self.dimensions]
         refs = [m.ref for m in self.metrics] + dimension_refs
@@ -1328,6 +1333,23 @@ class IR(_Model):
             else having
             for having in self.having
         ]
+
+    def _check_divisor_names(self) -> None:
+        """조건을 건 지표의 이름이 그 지표의 id와 같을 때, 그와 다른 조건으로 그 이름을 나눌 지표에 적으면 거절한다."""
+        plain = {name: field.get_default(call_default_factory=True) for name, field in Measure.model_fields.items()}
+        named = {
+            m.name: m for m in self.metrics
+            if isinstance(m, MetricRef) and m.name == m.id and not m.calc
+            and any(getattr(m, name) != default for name, default in plain.items())
+        }
+        for calc in (calc for metric in self.metrics for calc in metric.calc if isinstance(calc, Divide)):
+            target = named.get(calc.metric) if isinstance(calc.metric, str) else None
+            if target and any(getattr(calc, name) != getattr(target, name) for name in plain):
+                raise ValueError(
+                    f"divide의 '{calc.metric}'가 조건을 건 지표의 이름이면서 지표의 id이기도 하다. 조건을 건 지표로 "
+                    "나누려면 그 지표에 id와 다른 name을 붙여 그 이름을 적고, 조건 없는 지표로 나누려면 "
+                    "그 지표의 name만 바꾼다"
+                )
 
     def _with_divisors_resolved(self) -> list[ResultMetric]:
         """`divide`에 적은 지표 이름을 그 지표의 id와 조건으로 바꾸고, 나누는 데만 쓴 `hidden` 지표를 뺀다."""

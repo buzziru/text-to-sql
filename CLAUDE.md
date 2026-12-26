@@ -11,7 +11,7 @@ Olist 브라질 이커머스 데이터로 온톨로지 기반 한국어 text-to-
 ```bash
 uv sync                          # 의존성 설치 (Python 3.12)
 bash .claude/cloud/prepare.sh    # 의존성 설치, 원본 CSV 내려받기, DB 만들기를 한 번에
-git config core.hooksPath .claude/githooks   # 커밋할 때 ruff 검사(저장소를 새로 받으면 한 번)
+git config core.hooksPath .claude/githooks   # 커밋할 때 ruff와 하네스 변경 이력 검사(저장소를 새로 받으면 한 번)
 uv run python src/load_data.py   # data/raw/*.csv → data/database.duckdb의 bronze 스키마
 uv run python -m text_to_sql.build   # sql/ → silver와 gold를 모두 다시 만들고 검사
 uv run python scripts/column_usage.py    # gold 컬럼마다 쓰이는 곳
