@@ -1063,6 +1063,8 @@ BUYERS = {"id": "customer_count", "name": "buyers", "orders": "all", "filters": 
 IN_SP = dimension_filter(STATE, "=", "SP")
 BY_SELLER = {"id": "order_count", "name": "by_seller", "orders": "all", "split_by": {"customer_state": "seller_state"}}
 NAMED_AS_ID = {**EVERY_ORDER, "name": "order_count"}
+OVERALL = {**BUYERS, "name": "overall", "split_by": {"customer_state": None}, "calc": [
+    divide("every_order", split_by={"customer_state": None})]}
 RATIO = {"id": "customer_count", "name": "ratio", "calc": [{"type": "share"}]}
 
 
@@ -1091,6 +1093,21 @@ DIVISORS = {
     "다른 조건을 적으면 풀지 않음": Divisor(
         [{**BUYERS, "calc": [divide("every_order", orders="all", filters=[IN_SP])]}, EVERY_ORDER],
         [{**BUYERS, "calc": [divide("every_order", orders="all", filters=[IN_SP])]}, EVERY_ORDER]),
+    "뺄 지표의 이름": Divisor(
+        [{**BUYERS, "calc": [{"type": "minus", "metric": "every_order", "orders": "all"}]}, EVERY_ORDER],
+        [{**BUYERS, "calc": [{
+            "type": "minus", "metric": "order_count", "orders": "all", "filters": [YEARS]}]}, EVERY_ORDER]),
+    "비율에서 전체 비율의 열을 뺌": Divisor(
+        [{**BUYERS, "calc": [divide("every_order"), {"type": "minus", "metric": "overall"}]}, OVERALL, EVERY_ORDER],
+        [{**BUYERS, "calc": [divide("order_count", orders="all", filters=[YEARS]), {
+            "type": "minus", "metric": "customer_count", "orders": "all", "filters": [YEARS],
+            "split_by": {"customer_state": None}}]},
+         {**OVERALL, "calc": [divide(
+             "order_count", orders="all", filters=[YEARS], split_by={"customer_state": None})]},
+         EVERY_ORDER]),
+    "계산이 다른 열은 빼지 않음": Divisor(
+        [{**BUYERS, "calc": [{"type": "minus", "metric": "ratio", "orders": "all"}]}, RATIO],
+        [{**BUYERS, "calc": [{"type": "minus", "metric": "ratio", "orders": "all"}]}, RATIO]),
     "계산이 붙은 지표는 풀지 않음": Divisor(
         [{**BUYERS, "calc": [divide("ratio", orders="all")]}, RATIO],
         [{**BUYERS, "calc": [divide("ratio", orders="all")]}, RATIO]),

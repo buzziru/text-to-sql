@@ -854,6 +854,8 @@ class Minus(Measure):
     `divide` 뒤에 두면 비율끼리 뺀다(주별 배송비 비율과 전국 비율의 차이). 뺄 지표도 `divide`에 적은 지표로
     나눈다. 이때 나눌 지표는 뺄 지표의 `split_by`에 적힌 차원만 그것을 따르고, `params`, `filters`, `each`는
     `divide`에 적은 것을 그대로 쓴다.
+
+    `metric`에는 `Divide`처럼 이름을 붙인 지표도 적을 수 있다. 앞에 적은 계산과 같은 계산을 한 열의 이름이어도 된다.
     """
 
     type: Literal["minus"]
@@ -1189,12 +1191,39 @@ class MetricUse:
     having_pair: PairDimension | None = None
 
 
-def _adds_nothing(divide: Divide, named: MetricRef) -> bool:
-    """`divide`에 적은 조건이 비었거나 이름이 가리킨 지표의 것과 같은지. `split_by`는 서로 다른 차원을 적었으면 된다."""
-    if any(named.split_by.get(key, value) != value for key, value in divide.split_by.items()):
+def _operand_named(
+    calc: Divide | Minus, before: list[Calc], named: dict[str, MetricRef], used: set[str]
+) -> MetricRef | None:
+    """`calc`에 적은 이름이 가리키는 지표. `calc`가 따로 정한 것과 어긋나면 풀지 않는다. 찾은 이름은 `used`에 더한다."""
+    target = named.get(calc.metric) if isinstance(calc.metric, str) else None
+    if target is None or not _adds_nothing(calc, target):
+        return None
+    if target.calc and not (isinstance(calc, Minus) and _same_steps(target, before, _with_target(calc, target))):
+        return None
+    used.add(target.ref)
+    return target
+
+
+def _with_target[C: Divide | Minus](calc: C, target: MetricRef) -> C:
+    written = Measure.model_fields.keys() & target.model_fields_set
+    fields = {name: getattr(target, name) for name in written}
+    if calc.split_by:
+        fields["split_by"] = target.split_by | calc.split_by
+    return calc.model_copy(update={"metric": target.id, **fields})
+
+
+def _same_steps(target: MetricRef, before: list[Calc], minus: Minus) -> bool:
+    """`minus` 앞의 계산을 뺄 지표에 하면 `target`의 열이 되는지."""
+    steps = [divisor_of(minus, calc) if isinstance(calc, Divide) else calc for calc in before]
+    return [calc.model_dump() for calc in steps] == [calc.model_dump() for calc in target.calc]
+
+
+def _adds_nothing(calc: Divide | Minus, named: MetricRef) -> bool:
+    """`calc`에 적은 조건이 비었거나 이름이 가리킨 지표의 것과 같은지. `split_by`는 서로 다른 차원을 적었으면 된다."""
+    if any(named.split_by.get(key, value) != value for key, value in calc.split_by.items()):
         return False
     return all(
-        getattr(divide, name) in (field.get_default(call_default_factory=True), getattr(named, name))
+        getattr(calc, name) in (field.get_default(call_default_factory=True), getattr(named, name))
         for name, field in Measure.model_fields.items()
         if name != "split_by"
     )
@@ -1335,7 +1364,7 @@ class IR(_Model):
         object.__setattr__(self, "filters", self._with_chosen_entities())
         object.__setattr__(self, "having", self._with_columns_resolved())
         self._check_divisor_names()
-        object.__setattr__(self, "metrics", self._with_divisors_resolved())
+        object.__setattr__(self, "metrics", self._with_operands_resolved())
         dimension_refs = [d.ref for d in self.dimensions]
         refs = [m.ref for m in self.metrics] + dimension_refs
         duplicated = {r for r in refs if refs.count(r) > 1}
@@ -1562,32 +1591,33 @@ class IR(_Model):
                     "그 지표의 name만 바꾼다"
                 )
 
-    def _with_divisors_resolved(self) -> list[ResultMetric]:
-        """`divide`에 적은 지표 이름을 그 지표의 id와 조건으로 바꾸고, 나누는 데만 쓴 `hidden` 지표를 뺀다."""
-        ids = {metric.id for metric in self.metrics if isinstance(metric, MetricRef)}
-        named = {
+    def _with_operands_resolved(self) -> list[ResultMetric]:
+        """`divide`와 `minus`에 적은 지표 이름을 그 지표의 id와 조건으로 바꾸고, 거기에만 쓴 `hidden` 지표를 뺀다."""
+        used: set[str] = set()
+        metrics = self.metrics
+        for kind in (Divide, Minus):
+            named = self._named(metrics)
+            metrics = [
+                metric.model_copy(update={"calc": calcs})
+                if (calcs := [
+                    _with_target(calc, target)
+                    if isinstance(calc, kind) and (target := _operand_named(calc, metric.calc[:i], named, used))
+                    else calc
+                    for i, calc in enumerate(metric.calc)
+                ]) != metric.calc else metric
+                for metric in metrics
+            ]
+        only_operands = used - self._used_to_order_or_filter()
+        return [metric for metric in metrics if not (metric.hidden and metric.ref in only_operands)]
+
+    @staticmethod
+    def _named(metrics: list[ResultMetric]) -> dict[str, MetricRef]:
+        ids = {metric.id for metric in metrics if isinstance(metric, MetricRef)}
+        return {
             metric.name: metric
-            for metric in self.metrics
-            if isinstance(metric, MetricRef) and metric.name and metric.name not in ids and not metric.calc
+            for metric in metrics
+            if isinstance(metric, MetricRef) and metric.name and metric.name not in ids
         }
-        divided: set[str] = set()
-        metrics: list[ResultMetric] = []
-        for metric in self.metrics:
-            calcs: list[Calc] = []
-            for calc in metric.calc:
-                target = named.get(calc.metric) if isinstance(calc, Divide) and isinstance(calc.metric, str) else None
-                if isinstance(calc, Divide) and target and _adds_nothing(calc, target):
-                    divided.add(target.ref)
-                    written = Measure.model_fields.keys() & target.model_fields_set
-                    fields = {name: getattr(target, name) for name in written}
-                    if calc.split_by:
-                        fields["split_by"] = target.split_by | calc.split_by
-                    calcs.append(calc.model_copy(update={"metric": target.id, **fields}))
-                else:
-                    calcs.append(calc)
-            metrics.append(metric.model_copy(update={"calc": calcs}) if calcs != metric.calc else metric)
-        only_divided = divided - self._used_to_order_or_filter()
-        return [metric for metric in metrics if not (metric.hidden and metric.ref in only_divided)]
 
     def _used_to_order_or_filter(self) -> set[str]:
         used = {order.by for order in self.order_by}
