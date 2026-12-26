@@ -319,9 +319,18 @@ def test_shown_totals_need_addable_metrics(case: Shown) -> None:
 ORDER_STATUS = DimensionRef(id="order_status")
 CANCELED = DimensionFilter(kind="dimension", dimension=ORDER_STATUS, op=Op.EQ, value="canceled")
 DELIVERED = DimensionFilter(kind="dimension", dimension=ORDER_STATUS, op=Op.EQ, value="delivered")
+NOT_CANCELED = DimensionFilter(kind="dimension", dimension=ORDER_STATUS, op=Op.NE, value="canceled")
+NOT_DELIVERED = DimensionFilter(kind="dimension", dimension=ORDER_STATUS, op=Op.NE, value="delivered")
+NEITHER_CANCELED_NOR_SHIPPED = DimensionFilter(
+    kind="dimension", dimension=ORDER_STATUS, op=Op.NOT_IN, value=["canceled", "shipped"],
+)
+NEITHER_DELIVERED_NOR_CANCELED = DimensionFilter(
+    kind="dimension", dimension=ORDER_STATUS, op=Op.NOT_IN, value=["delivered", "canceled"],
+)
 IN_TRANSIT = SegmentFilter(kind="segment", rule="in_transit")
 NOT_IN_PROGRESS = SegmentFilter(kind="segment", rule="in_progress", negate=True)
 VALID = SegmentFilter(kind="segment", rule="valid_order")
+NOT_VALID = SegmentFilter(kind="segment", rule="valid_order", negate=True)
 LATE = SegmentFilter(kind="segment", rule="late_delivery")
 ALL_ORDERS = MetricRef(id="order_count", orders="all")
 ORDER_SCOPES: tuple[OrderScope, ...] = ("delivered", "all")
@@ -416,14 +425,14 @@ def status_in_entity_dimension(orders: OrderScope, status: Filter) -> IR:
     status_in_result, status_in_ir, status_in_minus, status_around_having, status_in_metric_filter,
     status_in_entity_dimension,
 ])
-def test_other_status_filter_needs_all_orders_in_every_place(
+def test_only_picking_another_status_needs_all_orders_in_every_place(
     build: Callable[[OrderScope, Filter], IR]
 ) -> None:
-    for beyond in (CANCELED, IN_TRANSIT, NOT_IN_PROGRESS):
+    for beyond in (CANCELED, IN_TRANSIT, NOT_DELIVERED, NOT_VALID, NEITHER_DELIVERED_NOR_CANCELED):
         problems = list(ir_order_problems(build("delivered", beyond), ONTOLOGY))
         assert len(problems) == 1, problems
         assert list(ir_order_problems(build("all", beyond), ONTOLOGY)) == []
-    for within in (DELIVERED, VALID, LATE):
+    for within in (DELIVERED, VALID, LATE, NOT_CANCELED, NEITHER_CANCELED_NOR_SHIPPED, NOT_IN_PROGRESS):
         assert list(ir_order_problems(build("delivered", within), ONTOLOGY)) == []
 
 

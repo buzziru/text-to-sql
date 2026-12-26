@@ -341,7 +341,8 @@ def _condition_problems(
 def ir_order_problems(ir: IR, ontology: Ontology) -> Iterator[str]:
     """모든 상태의 주문을 셀 수 없는 지표에서 풀었는지, 배송 완료만 세면서 다른 상태를 보는지 본다.
 
-    배송 완료만 고르는 조건은 기본 조건과 답이 같아 받는다. 취소만 빼는 조건처럼 다른 상태도 고르는 조건은 받지 않는다.
+    배송 완료만 고르는 조건과 다른 상태를 빼는 조건은 배송 완료 주문만 세는 것과 어긋나지 않아 받는다. 다른 상태를
+    고르거나 배송 완료를 빼는 조건은 받지 않는다.
     """
     for use in ir.metric_uses():
         if use.orders == "all":
@@ -352,7 +353,7 @@ def ir_order_problems(ir: IR, ontology: Ontology) -> Iterator[str]:
             if not releasable:
                 yield f"{use.name}: 배송 완료 주문으로만 정의된 지표라 orders에 all을 쓰지 못한다"
         elif any(isinstance(ref, DimensionRef) and ref.id == ORDER_STATUS for ref in _read_dimensions(use)) or any(
-            looks_beyond_delivered(item, ontology) for item in use.filters
+            looks_beyond_delivered(item, ontology) and not _removes_other_status(item) for item in use.filters
         ):
             yield f"{use.name}: 배송 완료 주문만 세므로 다른 주문 상태를 보려면 orders를 all로 둔다"
     for metric in ir.metrics:
@@ -439,6 +440,15 @@ def picks_status(item: Filter, ontology: Ontology) -> bool:
     if isinstance(item, SegmentFilter):
         return ORDER_STATUS in ontology.rules[item.rule].condition
     return isinstance(item, DimensionFilter) and item.dimension.id == ORDER_STATUS
+
+
+def _removes_other_status(item: Filter) -> bool:
+    """주문 상태를 고르는 조건이 배송 완료가 아닌 상태를 빼기만 하는지 본다."""
+    if isinstance(item, SegmentFilter):
+        return item.negate and item.rule != VALID_ORDER.rule
+    if not isinstance(item, DimensionFilter) or not item.op.is_negative:
+        return False
+    return DELIVERED not in (item.value if isinstance(item.value, list) else [item.value])
 
 
 def looks_beyond_delivered(item: Filter, ontology: Ontology) -> bool:
