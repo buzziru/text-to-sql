@@ -1,0 +1,7 @@
+{"task": "feat/multi-turn", "round": 5, "commit": "3e62881e7d62150d0ce6853922bb1ea1dbcd640c", "date": "2026-12-26",
+ "evaluator": "code-evaluator", "rubric": ".claude/rubrics/code.md",
+ "inputs": ["eval/dev.jsonl", "ontology/calculation_rules.yaml", "src/text_to_sql/catalog.py", "src/text_to_sql/compiler.py", "src/text_to_sql/ir.py", "src/text_to_sql/ontology.py", "src/text_to_sql/periods.py", "tests/test_compiler_results_db.py"],
+ "findings": [
+  {"id": "F1", "item": "new", "severity": "must", "file": "src/text_to_sql/compiler.py", "line": 710, "summary": "_in_its_elapsed가 결과 차원의 bins를 보지 않아, 경과 기간을 구간으로 묶은 차원을 따라 이동평균을 구하면서 같은 경과 기간에 지표 조건을 걸면 구간 이름(문자열)을 조건의 수와 비교하는 SQL이 나와 실행이 멈춘다."},
+  {"id": "F2", "item": "R2", "severity": "should", "file": "tests/test_compiler_results_db.py", "line": 736, "summary": "더한 연도 사례는 IR의 filters에 purchase_date의 time_range가 있어 is_limited의 any가 compiler.py:689에서 참으로 끝나므로, DimensionFilter를 가리는 compiler.py:690을 지워도 여전히 통과한다."}
+ ]}
