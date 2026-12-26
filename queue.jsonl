@@ -866,3 +866,5 @@
 {"kind":"eval-start","date":"2026-12-26","at":"2026-12-26T04:53:22.017Z","task":"feat/ir-shapes","agent":"sql-writer","commit":"2399820b8c8879b066f172d6965c39ad9078719c"}
 {"kind":"eval-start","date":"2026-12-26","at":"2026-12-26T05:18:43.468Z","task":"feat/ir-shapes","agent":"sql-writer","commit":"5faf07b846aa5d0f5b9b1c5a42b298fe7bacb8d0"}
 {"kind":"eval-start","date":"2026-12-26","at":"2026-12-26T10:02:26.835Z","task":"feat/ir-shapes","agent":"sql-writer","commit":"787666324040cc3cf81065c8b29438576c1cd84b"}
+{"kind":"eval-start","date":"2026-12-26","at":"2026-12-26T10:54:50.047Z","task":"feat/ir-shapes","agent":"code-evaluator","commit":"37ae54b03aee05a66cafcfbaf647808ec40049d0"}
+{"kind":"eval-start","date":"2026-12-26","at":"2026-12-26T10:55:01.141Z","task":"feat/ir-shapes","agent":"pr-reviewer","commit":"37ae54b03aee05a66cafcfbaf647808ec40049d0"}
