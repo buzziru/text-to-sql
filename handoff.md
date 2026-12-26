@@ -52,9 +52,9 @@
 ## 다음 세션이 할 일
 
 1. 개발용은 사용자가 재라고 하면 검토 없이 바로 잰다. 다시 잴지 정하는 기준은 `run-evaluation` 스킬에 있다(사용자 결정, 2026-12-25).
-2. 사용자가 재라고 하면 잰다. 코드가 커밋돼 있어야 파일을 쓴다. 키는 `scripts/with_openrouter_key.sh`가 Doppler에서 받아 그 명령에만 넘긴다.
-   - A와 B, 새 13문항만 세 번: `scripts/with_openrouter_key.sh uv run python scripts/evaluate.py --model google/gemma-4-31b-it --methods schema sql --only-new --baseline eval/runs/dev-gemma-4-31b-it-86b4fb8.jsonl`. 나온 파일로 고정한다.
-   - IR 방식, 개발용 53문항 세 번: `scripts/with_openrouter_key.sh uv run python scripts/evaluate.py --model google/gemma-4-31b-it --baseline eval/runs/dev-gemma-4-31b-it-86b4fb8.jsonl <새로 나온 파일>`. 기존 40문항과 새 13문항의 점수가 따로 나온다.
+2. 사용자가 재라고 하면 잰다. 코드가 커밋돼 있어야 파일을 쓴다. 키는 `scripts/with_llm_keys.sh`가 Doppler에서 받아 그 명령에만 넘긴다.
+   - A와 B, 새 13문항만 세 번: `scripts/with_llm_keys.sh uv run python scripts/evaluate.py --model google/gemma-4-31b-it --methods schema sql --only-new --baseline eval/runs/dev-gemma-4-31b-it-86b4fb8.jsonl`. 나온 파일로 고정한다.
+   - IR 방식, 개발용 53문항 세 번: `scripts/with_llm_keys.sh uv run python scripts/evaluate.py --model google/gemma-4-31b-it --baseline eval/runs/dev-gemma-4-31b-it-86b4fb8.jsonl <새로 나온 파일>`. 기존 40문항과 새 13문항의 점수가 따로 나온다.
    - 오역 문항, IR 방식: 같은 명령에 `--set misread`를 붙이고 `--baseline`은 뺀다.
    - 견줄 값(기존 40문항, `f70bbed`): 평균 37.0, 첫 응답 33.0, 오역 10/10. 고정값은 기준선 6.3, 정의까지 준 SQL 33.3이다.
    - 오류 없이 틀린 답(기존 40문항, 120번 가운데): IR 방식 `86b4fb8` 8, `f70bbed` 6, 정의까지 준 SQL 18, 기준선 100. 새 측정의 보고에도 방식마다 적는다(사용자 지시). 요약에 함께 나온다.
