@@ -1,0 +1,33 @@
+{"task": "feat/test-measurement", "round": 2, "commit": "e91cd5ac48c58dacbcea44806958f43f1e17b01f", "date": "2026-12-26",
+ "evaluator": "code-evaluator", "rubric": ".claude/rubrics/code.md",
+ "inputs": [
+  "scripts/evaluate.py",
+  "src/text_to_sql/ask.py",
+  "src/text_to_sql/compare.py",
+  "src/text_to_sql/compiler.py",
+  "src/text_to_sql/confirm.py",
+  "src/text_to_sql/ir.py",
+  "src/text_to_sql/llm.py",
+  "src/text_to_sql/ontology.py",
+  "tests/test_ask.py",
+  "tests/test_catalog.py",
+  "tests/test_compare.py",
+  "tests/test_compiler_db.py",
+  "tests/test_compiler_results_db.py",
+  "tests/test_conditions.py",
+  "tests/test_confirm.py",
+  "tests/test_eval_set.py",
+  "tests/test_evaluate.py",
+  "tests/test_ir.py",
+  "tests/test_measurements.py",
+  "tests/test_ontology_models.py",
+  "tests/test_response.py"
+ ],
+ "findings": [
+  {"id": "F1", "item": "R5", "severity": "should", "file": "src/text_to_sql/ir.py", "line": 1390,
+   "summary": "거절 문구가 고른 차원을 dimensions에서 빼거나 나눌 지표의 split_by에 null로 적으라고 하지 않아, \"월과 리뷰 점수(1점, 2점)를 행, 주를 열로 그 월과 주의 주문 가운데 비중\"을 문구대로 고친 IR(dimensions purchase_date month와 review_score와 customer_state, metrics order_count에 filters review_score in [1, 2]와 조건 없는 divide order_count, spread customer_state)은 분모도 리뷰 점수로 나뉘어 값이 있는 칸이 모두 100%인데 검사를 통과한다."},
+  {"id": "F2", "item": "new", "severity": "should", "file": "scripts/evaluate.py", "line": 161,
+   "summary": "모든 문항이 API 오류로 실패하면 records가 비어 파일에 빈 줄 하나만 쓰이고, 안내대로 그 파일을 --resume에 주면 read_rows가 빈 줄을 json.loads에 넘겨 JSONDecodeError로 멈춘다."},
+  {"id": "F3", "item": "R2", "severity": "should", "file": "scripts/evaluate.py", "line": 141,
+   "summary": "1라운드 F6에서 collect는 테스트가 생겼지만, --resume으로 받은 문항을 빼고 다른 커밋의 파일을 거절하는 분기(61, 134~141행)와 StoppedEarly를 틀린 답으로 적는 분기(100~102행)는 여전히 main 안에만 있어 실행하는 테스트가 하나도 없다."}
+ ]}
