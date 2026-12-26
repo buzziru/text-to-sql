@@ -176,15 +176,20 @@ def _last_place_first(ir: IR) -> Iterator[str]:
 
 
 def _off_the_default_date(ir: IR, ontology: Ontology) -> Iterator[str]:
-    """기간을 지표의 기준 날짜가 아닌 날짜에만 건 지표."""
+    """기간을 기준 날짜가 아니라 같은 주문이 진행된 다른 날짜에만 건 지표. 고객이나 판매자의 날짜는 뺀다."""
     for metric in ir.metrics:
         if not isinstance(metric, MetricRef) or metric.id not in ontology.metrics:
             continue
-        defaults = {base.default_time_dimension for base in ontology.base_metrics(metric.id)} - {None}
+        bases = ontology.base_metrics(metric.id)
+        defaults = {base.default_time_dimension for base in bases if base.default_time_dimension}
         ranges = {item.dimension for item in (*ir.filters, *metric.filters) if isinstance(item, TimeRangeFilter)}
-        if defaults and ranges and not defaults & ranges:
+        entities = {
+            used for used in ranges for default in defaults
+            if ontology.graph.fan_outs(ontology.dimension_concept(used), ontology.dimension_concept(default))
+        }
+        if defaults and ranges and not defaults & ranges and not entities:
             yield (
                 f"{metric.ref}: 기간을 {', '.join(sorted(ranges))}에 걸었는데 이 지표의 기준 날짜는 "
-                f"{', '.join(sorted(d for d in defaults if d))}다. 질문이 그 날짜를 직접 말했으면 그대로 답하고, "
+                f"{', '.join(sorted(defaults))}다. 질문이 그 날짜를 직접 말했으면 그대로 답하고, "
                 "말하지 않았으면 기준 날짜에 건다"
             )

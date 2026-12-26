@@ -92,6 +92,14 @@ CASES = {
     "지연 일수의 기간을 주문일에 걺": Asked({"metrics": [{"id": "average_delay_days"}], "filters": [YEAR]}, 0),
     "기준 날짜와 다른 날짜에 함께 걺": Asked(
         {"metrics": CUSTOMERS, "filters": [YEAR, YEAR | {"dimension": "first_purchase_date"}]}, 0),
+    "고객 수의 기간을 고객의 첫 구매일에 걺": Asked(
+        {"metrics": CUSTOMERS, "filters": [YEAR | {"dimension": "first_purchase_date"}]}, 0),
+    "판매자 수의 기간을 판매자의 첫 판매일에 걺": Asked(
+        {"metrics": [{"id": "seller_count"}], "filters": [YEAR | {"dimension": "seller_first_sale_date"}]}, 0),
+    "매출의 기간을 수령일에 걺": Asked(
+        {"metrics": [{"id": "product_amount"}], "filters": [YEAR | {"dimension": "delivered_date"}]}, 1),
+    "리뷰 수의 기간을 작성일에 걺": Asked(
+        {"metrics": [{"id": "review_count"}], "filters": [YEAR | {"dimension": "review_created_date"}]}, 1),
     "기준 날짜가 없는 지표": Asked({"metrics": [{"id": "product_count"}], "filters": [YEAR]}, 0),
     "비율 지표의 기간을 분모의 기준이 아닌 날짜에 걺": Asked(
         {"metrics": [{"id": "late_delivery_rate"}], "filters": [YEAR | {"dimension": "delivered_date"}]}, 1),
