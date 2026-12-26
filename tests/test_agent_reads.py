@@ -89,6 +89,25 @@ def test_other_sessions_are_not_checked(tmp_path: Path) -> None:
     assert agent_reads.refusal({**event, "agent_type": "reader"}, tmp_path) is None
 
 
+CHANGED = [
+    "src/text_to_sql/ir.py", "scripts/evaluate.py", "eval/dev.jsonl", "ontology/CLAUDE.md", "ontology/glossary.yaml",
+    "tests/test_ir.py", "eval/runs/a.jsonl", "eval/costs.csv", "docs/plan.md",
+]
+
+
+def test_only_outputs_that_need_another_evaluation_are_stale() -> None:
+    script = (
+        f"import {{ staleOutputs, readConfig }} from '{(ROOT / '.claude/harness/scripts/lib.mjs').as_uri()}';"
+        f"const root = {json.dumps(str(ROOT))};"
+        f"console.log(JSON.stringify(staleOutputs(root, {json.dumps(CHANGED)}, readConfig(root))));"
+    )
+    command = ["node", "--input-type=module", "-e", script]
+    result = subprocess.run(command, capture_output=True, text=True, encoding="utf-8", check=True)
+    assert json.loads(result.stdout) == [
+        "src/text_to_sql/ir.py", "scripts/evaluate.py", "eval/dev.jsonl", "ontology/glossary.yaml",
+    ]
+
+
 class AgentWrite(NamedTuple):
     agent: str
     path: str

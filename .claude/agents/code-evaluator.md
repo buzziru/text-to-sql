@@ -13,7 +13,7 @@ advisor를 부르지 않는다. 읽은 근거로 스스로 판정하고, 판정�
 
 파이썬, 온톨로지 YAML, 노트북은 `uv run --no-sync python .claude/harness/look.py <경로> --find '<정규식>'`으로 자리를 찾고 `--show '<이름이나 셀 번호>'`로 고른 것만 본다. 셸은 이 명령만 돌릴 수 있다(`.claude/hooks/evaluator_shell.py`).
 
-결과는 지시문이 준 findings 경로(절대 경로) 하나에 쓴다. 작업 이름, 라운드 번호, 입력 파일 목록, 커밋 해시, 루브릭 경로는 지시문에서 받아 그대로 옮긴다. 형식(solo-harness `docs/formats.md` 6-3절):
+결과는 지시문이 준 findings 경로(절대 경로) 하나에 쓴다. 작업 이름, 라운드 번호, 커밋 해시, 루브릭 경로는 지시문에서 받아 그대로 옮긴다. `inputs`에는 받은 diff에 든 파일을 적는다. 형식(solo-harness `docs/formats.md` 6-3절):
 
 ```json
 {"task": "<작업>", "round": 1, "commit": "<커밋 해시>", "date": "<YYYY-MM-DD>",
@@ -22,6 +22,6 @@ advisor를 부르지 않는다. 읽은 근거로 스스로 판정하고, 판정�
  "findings": [{"id": "F1", "item": "R1", "severity": "must", "file": "<파일>", "line": 40, "summary": "<한 문장>"}]}
 ```
 
-지적마다 `id`(F1, F2 …), 루브릭 항목 번호(`item`, 어느 항목에도 들지 않으면 `"new"`), 심각도(`must`는 산출물이나 판정을 실제로 막는 것만, 나머지는 `should`), 파일과 줄, 한 문장 요약을 적는다. 지적이 없으면 `findings`는 빈 배열이다.
+지적마다 `id`(F1, F2 …), 루브릭 항목 번호(`item`, 어느 항목에도 들지 않으면 `"new"`), 심각도(`.claude/rubrics/code.md`의 "심각도"), 파일과 줄, 한 문장 요약을 적는다. 지적이 없으면 `findings`는 빈 배열이다.
 
 확인하지 못한 것은 답 메시지에 적는다.

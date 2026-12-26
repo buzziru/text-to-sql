@@ -568,6 +568,7 @@ PURCHASE_NUMBER = "purchase_number"
 FIRST_PURCHASE_DATE = "first_purchase_date"
 PRODUCT = "product"
 AS_OF_DATE = "as_of_date"
+ANALYSIS_START_DATE = "analysis_start_date"
 
 SECTIONS = {
     "concepts": _Section("concepts/*.yaml", Concept),
@@ -824,7 +825,7 @@ def _missing_in_code(ontology: Ontology) -> Iterator[str]:
     yield from _missing("코드", [DELIVERED_RULE], ontology.rules)
     yield from _missing("코드", [ORDER_STATUS, PURCHASE_NUMBER, FIRST_PURCHASE_DATE], ontology.dimensions)
     yield from _missing("코드", [ORDER_ITEM, ORDER_CUSTOMER, CUSTOMER], ontology.concepts)
-    yield from _missing("코드", [AS_OF_DATE], ontology.reference_dates)
+    yield from _missing("코드", [AS_OF_DATE, ANALYSIS_START_DATE], ontology.reference_dates)
     rule = ontology.rules.get(DELIVERED_RULE)
     if rule is not None and f"'{DELIVERED}'" not in rule.condition:
         yield f"코드: {DELIVERED_RULE}의 조건에 없는 이름 {DELIVERED}"

@@ -516,6 +516,264 @@ CALC_CASES = [
         "ASOF LEFT JOIN m b ON b.s = a.s AND b.mon < a.mon",
     ),
     Case(
+        "moving_average_starts_with_the_months_before_the_range",
+        {"metrics": [{"id": "order_count", "calc": [{"type": "moving_average", "along": "purchase_date", "n": 3}]}],
+         "dimensions": [MONTH], "filters": [HALF]},
+        """
+        , m AS (SELECT mon, COUNT(*) AS n FROM d GROUP BY 1)
+        SELECT a.mon, (SELECT IF(COUNT(*) = 3, AVG(b.n), NULL) FROM m b
+                       WHERE b.mon BETWEEN a.mon - INTERVAL 2 MONTH AND a.mon AND b.mon >= {})
+        FROM m a WHERE a.mon >= '2018-01-01' AND a.mon < '2018-07-01'""",
+        "DATE '2017-01-01'", "DATE '2018-01-01'",
+    ),
+    Case(
+        "moving_average_does_not_use_months_before_the_analysis",
+        {"metrics": [{"id": "order_count", "calc": [{"type": "moving_average", "along": "purchase_date", "n": 3}]}],
+         "dimensions": [MONTH], "filters": [during("2017-02-01", "2017-06-01")]},
+        """
+        , m AS (SELECT mon, COUNT(*) AS n FROM d GROUP BY 1)
+        SELECT a.mon, (SELECT IF(COUNT(*) = 3, AVG(b.n), NULL) FROM m b
+                       WHERE b.mon BETWEEN a.mon - INTERVAL 2 MONTH AND a.mon AND b.mon >= {})
+        FROM m a WHERE a.mon >= '2017-02-01' AND a.mon < '2017-06-01'""",
+        "DATE '2017-01-01'", "DATE '2016-01-01'",
+    ),
+    Case(
+        "moving_average_of_each_state_starts_with_the_months_before_the_range",
+        {"metrics": [{"id": "order_count", "calc": [{"type": "moving_average", "along": "purchase_date", "n": 3}]}],
+         "dimensions": [STATE, MONTH], "filters": [HALF]},
+        """
+        , m AS (SELECT customer_state AS s, mon, COUNT(*) AS n FROM d GROUP BY 1, 2)
+        SELECT a.s, a.mon, (SELECT IF(COUNT(*) = 3, AVG(b.n), NULL) FROM m b
+                            WHERE b.s = a.s AND b.mon BETWEEN a.mon - INTERVAL 2 MONTH AND a.mon AND b.mon >= {})
+        FROM m a WHERE a.mon >= '2018-01-01' AND a.mon < '2018-07-01'""",
+        "DATE '2017-01-01'", "DATE '2018-01-01'",
+    ),
+    Case(
+        "moving_average_of_a_ratio_starts_with_the_months_before_the_range",
+        {"metrics": [{"id": "average_delivery_days",
+                      "calc": [{"type": "moving_average", "along": "purchase_date", "n": 3}]}],
+         "dimensions": [MONTH], "filters": [HALF]},
+        """
+        , m AS (SELECT mon, AVG(DATE_DIFF('day', purchased_at::DATE, delivered_at::DATE)) AS n FROM d GROUP BY 1)
+        SELECT a.mon, (SELECT IF(COUNT(*) = 3, AVG(b.n), NULL) FROM m b
+                       WHERE b.mon BETWEEN a.mon - INTERVAL 2 MONTH AND a.mon AND b.mon >= {})
+        FROM m a WHERE a.mon >= '2018-01-01' AND a.mon < '2018-07-01'""",
+        "DATE '2017-01-01'", "DATE '2018-01-01'",
+    ),
+    Case(
+        "moving_average_counts_zero_where_another_metric_makes_the_row",
+        {"metrics": [{"id": "order_count"},
+                     {"id": "late_order_count", "name": "late",
+                      "calc": [{"type": "moving_average", "along": "purchase_date", "n": 3}]}],
+         "dimensions": [STATE, MONTH], "filters": [HALF]},
+        """
+        , m AS (SELECT customer_state AS s, mon, COUNT(*) AS n,
+                    COUNT(*) FILTER (WHERE late) AS late FROM d GROUP BY 1, 2)
+        SELECT a.s, a.mon, a.n, (SELECT IF(COUNT(*) = 3, AVG(b.late), NULL) FROM m b WHERE b.s = a.s AND {}
+                                 AND b.mon BETWEEN a.mon - INTERVAL 2 MONTH AND a.mon)
+        FROM m a WHERE a.mon >= '2018-01-01' AND a.mon < '2018-07-01'""",
+        "TRUE", "b.late > 0",
+    ),
+    Case(
+        "moving_average_of_many_days",
+        {"metrics": [{"id": "order_count", "calc": [{"type": "moving_average", "along": "purchase_date", "n": 7}]}],
+         "dimensions": [{"id": "purchase_date", "grain": "day"}], "filters": [during("2018-08-01", "2018-08-20")]},
+        """
+        , m AS (SELECT purchased_at::DATE AS day, COUNT(*) AS n FROM d GROUP BY 1)
+        SELECT a.day, (SELECT IF(COUNT(*) = 7, AVG(b.n), NULL) FROM m b
+                       WHERE b.day BETWEEN a.day - 6 AND a.day AND b.day >= {})
+        FROM m a WHERE a.day >= '2018-08-01' AND a.day < '2018-08-20'""",
+        "DATE '2017-01-01'", "DATE '2018-08-01'",
+    ),
+    Case(
+        "moving_average_of_the_chosen_states_together_next_to_each_state",
+        {"metrics": [{"id": "order_count"},
+                     {"id": "order_count", "name": "together", "split_by": {"customer_state": None},
+                      "calc": [{"type": "moving_average", "along": "purchase_date", "n": 3}]}],
+         "dimensions": [STATE, MONTH], "filters": [
+             HALF, {"kind": "dimension", "dimension": STATE, "op": "in", "value": ["SP", "RJ"]}]},
+        """
+        , m AS (SELECT customer_state AS s, mon, COUNT(*) AS n FROM d
+              WHERE customer_state IN ('SP', 'RJ') GROUP BY 1, 2),
+        t AS (SELECT mon, SUM(n) AS n FROM m GROUP BY 1)
+        SELECT a.s, a.mon, a.n, (SELECT IF(COUNT(*) = 3, AVG(b.n), NULL) FROM t b
+                                 WHERE b.mon BETWEEN a.mon - INTERVAL 2 MONTH AND a.mon AND b.mon >= {})
+        FROM m a WHERE a.mon >= '2018-01-01' AND a.mon < '2018-07-01'""",
+        "DATE '2017-01-01'", "DATE '2018-01-01'",
+    ),
+    Case(
+        "moving_average_by_another_date_keeps_the_orders_of_the_question",
+        {"metrics": [{"id": "order_count"},
+                     {"id": "order_count", "name": "delivered", "split_by": {"purchase_date": "delivered_date"},
+                      "calc": [{"type": "moving_average", "along": "purchase_date", "n": 3}]}],
+         "dimensions": [MONTH], "filters": [HALF]},
+        """
+        , p AS (SELECT * FROM d WHERE purchased_at < '2018-07-01' AND purchased_at >= {}),
+        b AS (SELECT DATE_TRUNC('month', purchased_at)::DATE AS mon, COUNT(*) AS n FROM d
+              WHERE purchased_at >= '2018-01-01' AND purchased_at < '2018-07-01' GROUP BY 1),
+        t AS (SELECT DATE_TRUNC('month', delivered_at)::DATE AS mon, COUNT(*) AS n FROM p
+              WHERE delivered_at IS NOT NULL GROUP BY 1)
+        SELECT k.mon, COALESCE(b.n, 0), (SELECT IF(COUNT(*) = 3, AVG(x.n), NULL) FROM t x
+                                         WHERE x.mon BETWEEN k.mon - INTERVAL 2 MONTH AND k.mon)
+        FROM (SELECT mon FROM b UNION SELECT mon FROM t WHERE mon >= '2018-01-01'
+              UNION ALL SELECT NULL WHERE EXISTS (SELECT 1 FROM p WHERE delivered_at IS NULL)) k
+        LEFT JOIN b USING (mon)""",
+        "'2018-01-01'", "'2017-11-01'",
+    ),
+    Case(
+        "moving_average_of_weeks_when_the_range_starts_inside_a_week",
+        {"metrics": [{"id": "order_count", "calc": [{"type": "moving_average", "along": "purchase_date", "n": 4}]}],
+         "dimensions": [{"id": "purchase_date", "grain": "week"}], "filters": [during("2018-05-01", "2018-07-02")]},
+        """
+        , m AS (SELECT DATE_TRUNC('week', purchased_at)::DATE AS w, COUNT(*) AS n FROM d
+                WHERE purchased_at < '2018-07-02' {} GROUP BY 1)
+        SELECT a.w, (SELECT IF(COUNT(*) = 4, AVG(b.n), NULL) FROM m b WHERE b.w BETWEEN a.w - 21 AND a.w)
+        FROM m a WHERE a.w >= '2018-04-30'""",
+        "", "AND NOT purchased_at::DATE = '2018-04-30'",
+    ),
+    Case(
+        "moving_average_counts_zero_where_a_condition_makes_the_row",
+        {"metrics": [{"id": "late_order_count",
+                      "calc": [{"type": "moving_average", "along": "purchase_date", "n": 3}]}],
+         "dimensions": [STATE, MONTH], "filters": [HALF],
+         "having": [{"metric": "order_count", "op": ">=", "value": 1}]},
+        """
+        , m AS (SELECT customer_state AS s, mon, COUNT(*) FILTER (WHERE late) AS late FROM d GROUP BY 1, 2)
+        SELECT a.s, a.mon, (SELECT IF(COUNT(*) = 3, AVG(b.late), NULL) FROM m b WHERE b.s = a.s AND {}
+                            AND b.mon BETWEEN a.mon - INTERVAL 2 MONTH AND a.mon)
+        FROM m a WHERE a.mon >= '2018-01-01' AND a.mon < '2018-07-01'""",
+        "TRUE", "b.late > 0",
+    ),
+    Case(
+        "moving_average_counts_zero_for_days_without_orders_before_the_range",
+        {"metrics": [{"id": "order_count", "calc": [{"type": "moving_average", "along": "purchase_date", "n": 7}]}],
+         "dimensions": [{"id": "purchase_date", "grain": "day"}],
+         "filters": [HALF, {"kind": "dimension", "dimension": STATE, "op": "=", "value": "RR"}]},
+        """
+        , m AS (SELECT purchased_at::DATE AS day FROM d WHERE customer_state = 'RR'),
+        k AS (SELECT UNNEST(GENERATE_SERIES(MIN(day), MAX(day), INTERVAL 1 DAY))::DATE AS day FROM m
+              WHERE day >= '2018-01-01' AND day < '2018-07-01')
+        SELECT k.day, (SELECT IF({}, COUNT(*) / 7, NULL) FROM m WHERE m.day BETWEEN k.day - 6 AND k.day)
+        FROM k""",
+        "TRUE", "k.day - 6 >= (SELECT MIN(day) FROM m WHERE day >= '2017-12-26')",
+    ),
+    Case(
+        "moving_average_is_blank_outside_the_range_of_its_own_metric",
+        {"metrics": [{"id": "order_count"},
+                     {"id": "order_count", "name": "average", "filters": [during("2018-01-01", "2018-04-01")],
+                      "calc": [{"type": "moving_average", "along": "purchase_date", "n": 3}]}],
+         "dimensions": [MONTH], "filters": [during("2017-07-01", "2018-07-01")]},
+        """
+        , m AS (SELECT mon, COUNT(*) AS n FROM d GROUP BY 1)
+        SELECT a.mon, a.n, (SELECT IF(a.mon BETWEEN '2018-01-01' AND '2018-03-01' {}, AVG(b.n), NULL) FROM m b
+                            WHERE b.mon BETWEEN a.mon - INTERVAL 2 MONTH AND a.mon)
+        FROM m a WHERE a.mon >= '2017-07-01' AND a.mon < '2018-07-01'""",
+        "", "OR TRUE",
+    ),
+    Case(
+        "moving_average_is_blank_after_its_range_where_another_date_makes_the_row",
+        {"metrics": [{"id": "order_count", "name": "average",
+                      "calc": [{"type": "moving_average", "along": "purchase_date", "n": 3}]},
+                     {"id": "order_count", "name": "delivered", "split_by": {"purchase_date": "delivered_date"}}],
+         "dimensions": [MONTH], "filters": [HALF]},
+        """
+        , m AS (SELECT mon, COUNT(*) AS n FROM d WHERE purchased_at < '2018-07-01' GROUP BY 1),
+        t AS (SELECT DATE_TRUNC('month', delivered_at)::DATE AS mon, COUNT(*) AS n FROM d
+              WHERE purchased_at >= '2018-01-01' AND purchased_at < '2018-07-01' GROUP BY 1)
+        SELECT t.mon, (SELECT IF(t.mon < '2018-07-01' {}, SUM(b.n) / 3, NULL) FROM m b
+                       WHERE b.mon BETWEEN t.mon - INTERVAL 2 MONTH AND t.mon), t.n FROM t""",
+        "", "OR t.mon < '2018-09-01'",
+    ),
+    Case(
+        "moving_average_is_blank_beyond_the_elapsed_months_of_its_own_metric",
+        {"metrics": [{"id": "order_count"},
+                     {"id": "order_count", "name": "average",
+                      "filters": [{"kind": "dimension", "op": "<=", "value": 1, "dimension": {
+                          "elapsed": {"start": "purchase_date", "end": "delivered_date", "unit": "month"}}}],
+                      "calc": [{"type": "moving_average", "along": "months", "n": 2}]}],
+         "dimensions": [{"elapsed": {"start": "purchase_date", "end": "delivered_date", "unit": "month"},
+                         "name": "months"}],
+         "filters": [HALF]},
+        """
+        , e AS (SELECT DATE_DIFF('month', mon, DATE_TRUNC('month', delivered_at)) AS months,
+                    delivered_at::DATE - purchased_at::DATE AS days
+                FROM d WHERE purchased_at >= '2018-01-01' AND purchased_at < '2018-07-01'),
+        m AS (SELECT months, COUNT(*) AS n, COUNT(*) FILTER (WHERE months <= 1) AS few
+              FROM e GROUP BY 1)
+        SELECT a.months, a.n, IF(a.months BETWEEN 1 AND {}, (SELECT AVG(b.few) FROM m b
+                                                            WHERE b.months BETWEEN a.months - 1 AND a.months), NULL)
+        FROM m a""",
+        "1", "3",
+    ),
+    Case(
+        "moving_average_is_blank_beyond_the_elapsed_days_of_its_own_metric",
+        {"metrics": [{"id": "order_count"},
+                     {"id": "order_count", "name": "average",
+                      "filters": [{"kind": "dimension", "op": "<=", "value": 40, "dimension": {
+                          "elapsed": {"start": "purchase_date", "end": "delivered_date", "unit": "day"}}}],
+                      "calc": [{"type": "moving_average", "along": "months", "n": 2}]}],
+         "dimensions": [{"elapsed": {"start": "purchase_date", "end": "delivered_date", "unit": "month"},
+                         "name": "months"}],
+         "filters": [HALF]},
+        """
+        , e AS (SELECT DATE_DIFF('month', mon, DATE_TRUNC('month', delivered_at)) AS months,
+                    delivered_at::DATE - purchased_at::DATE AS days
+                FROM d WHERE purchased_at >= '2018-01-01' AND purchased_at < '2018-07-01'),
+        m AS (SELECT months, COUNT(*) AS n, COUNT(*) FILTER (WHERE days <= 40) AS few
+              FROM e GROUP BY 1)
+        SELECT a.months, a.n, IF(a.months BETWEEN 1 AND {}, (SELECT AVG(b.few) FROM m b
+                                                            WHERE b.months BETWEEN a.months - 1 AND a.months), NULL)
+        FROM m a""",
+        "2", "3",
+    ),
+    Case(
+        "moving_average_is_blank_outside_the_year_of_its_own_metric",
+        {"metrics": [{"id": "order_count"},
+                     {"id": "order_count", "name": "average",
+                      "filters": [{"kind": "dimension", "op": "=", "value": "2017-01-01",
+                                   "dimension": {"id": "purchase_date", "grain": "year"}}],
+                      "calc": [{"type": "moving_average", "along": "purchase_date", "n": 3}]}],
+         "dimensions": [MONTH]},
+        """
+        , m AS (SELECT mon, COUNT(*) AS n FROM d GROUP BY 1 UNION ALL SELECT DATE '2016-11-01', 0)
+        SELECT a.mon, a.n, (SELECT IF(a.mon >= '2017-03-01' AND a.mon < '{}', AVG(b.n), NULL) FROM m b
+                            WHERE b.mon BETWEEN a.mon - INTERVAL 2 MONTH AND a.mon)
+        FROM m a""",
+        "2018-01-01", "2018-07-01",
+    ),
+    Case(
+        "moving_average_is_blank_beyond_its_own_metric_along_binned_days",
+        {"metrics": [{"id": "order_count"},
+                     {"id": "order_count", "name": "average",
+                      "filters": [{"kind": "dimension", "op": "<", "value": 20, "dimension": {
+                          "elapsed": {"start": "purchase_date", "end": "delivered_date", "unit": "day"}}}],
+                      "calc": [{"type": "moving_average", "along": "days", "n": 2}]}],
+         "dimensions": [{"elapsed": {"start": "purchase_date", "end": "delivered_date", "unit": "day"},
+                         "bins": [10, 20, 30], "labels": ["빠름", "보통", "느림", "아주 느림"], "name": "days"}],
+         "filters": [HALF]},
+        """
+        , e AS (SELECT delivered_at::DATE - purchased_at::DATE AS days FROM d
+                WHERE purchased_at >= '2018-01-01' AND purchased_at < '2018-07-01'),
+        m AS (SELECT CASE WHEN days < 10 THEN '빠름' WHEN days < 20 THEN '보통' WHEN days < 30 THEN '느림'
+                         WHEN days >= 30 THEN '아주 느림' END AS name, COUNT(*) AS n FROM e GROUP BY 1)
+        SELECT name, n, CASE WHEN name IN ('보통'{}) THEN (SELECT SUM(n) / 2 FROM m WHERE name IN ('빠름', '보통')) END
+        FROM m""",
+        "", ", '느림'",
+    ),
+    Case(
+        "moving_average_along_the_months_until_delivery",
+        {"metrics": [{"id": "order_count", "calc": [{"type": "moving_average", "along": "months", "n": 2}]}],
+         "dimensions": [{"elapsed": {"start": "purchase_date", "end": "delivered_date", "unit": "month"},
+                         "name": "months"}],
+         "filters": [HALF]},
+        """
+        , m AS (SELECT DATE_DIFF('month', mon, DATE_TRUNC('month', delivered_at)) AS months, COUNT(*) AS n FROM d
+                WHERE purchased_at >= '2018-01-01' AND purchased_at < '2018-07-01' GROUP BY 1)
+        SELECT a.months, IF(a.months IS NULL, NULL, (SELECT IF(COUNT(*) = {}, AVG(b.n), NULL) FROM m b
+                                                     WHERE b.months BETWEEN a.months - 1 AND a.months)) FROM m a""",
+        "2", "1",
+    ),
+    Case(
         "running_total_restarts_for_each_state",
         {"metrics": [{"id": "order_count", "calc": [RUNNING]}], "dimensions": [STATE, MONTH], "filters": [YEAR]},
         BY_STATE_MONTH + " SELECT a.s, a.mon, SUM(b.n) FROM m a JOIN m b ON {} GROUP BY 1, 2",
@@ -582,7 +840,8 @@ CALC_CASES = [
     ),
     Case(
         "change_follows_the_time_that_the_metric_is_split_by",
-        {"metrics": [{**SOLD, "split_by": {"purchase_date": "delivered_date"}, "calc": [DELIVERED_CHANGE]}],
+        {"metrics": [{**SOLD, "split_by": {"purchase_date": "delivered_date"},
+                      "calc": [DELIVERED_CHANGE]}],
          "dimensions": [MONTH], "having": IN_ROWS_OF_YEAR},
         BY_DELIVERED + """ SELECT a.k, a.n - COALESCE(b.n, 0) FROM m a LEFT JOIN m b ON {}
         WHERE a.k >= '2017-01-01' AND a.k < '2018-01-01'""",
@@ -1184,6 +1443,80 @@ BY_VALUE_CASES = [
         EVERY_ORDER_CATEGORY + """
         SELECT c, RANK() OVER (ORDER BY n DESC) FROM m WHERE {} QUALIFY c IN ('toys', '상품 없는 주문')""",
         "TRUE", "c <> '상품 없는 주문'",
+    ),
+    Case(
+        "asked_by_name_in_a_renamed_dimension",
+        {"metrics": [{"id": "order_count", "orders": "all"}],
+         "dimensions": [{"id": "product_category", "name": "category"}],
+         "filters": [{"kind": "dimension", "dimension": {"id": "product_category"}, "op": "in",
+                      "value": ["toys", "상품 없는 주문"]}],
+         "order_by": [{"by": "order_count", "direction": "desc"}], "limit": {"n": 5}},
+        EVERY_ORDER_CATEGORY + "SELECT c, n FROM m WHERE c IN ('toys', {})",
+        "'상품 없는 주문'", "'없음'",
+    ),
+    Case(
+        "asked_by_name_in_the_filters_of_a_metric",
+        {"metrics": [{"id": "order_count", "orders": "all",
+                      "filters": [{"kind": "dimension", "dimension": {"id": "product_category"}, "op": "in",
+                      "value": ["toys", "상품 없는 주문"]}]}],
+         "dimensions": [{"id": "product_category"}],
+         "order_by": [{"by": "order_count", "direction": "desc"}], "limit": {"n": 5}},
+        EVERY_ORDER_CATEGORY + "SELECT c, n FROM m WHERE c IN ('toys', {})",
+        "'상품 없는 주문'", "'없음'",
+    ),
+    Case(
+        "asked_by_name_in_a_binned_dimension",
+        {"metrics": [{"id": "order_count", "orders": "all"}],
+         "dimensions": [{"id": "payment_installments", "bins": [2, 6]}],
+         "filters": [{"kind": "dimension", "dimension": {"id": "payment_installments"}, "op": "=",
+                      "value": "결제 기록 없음"}],
+         "order_by": [{"by": "order_count", "direction": "desc"}], "limit": {"n": 5}},
+        """SELECT '결제 기록 없음', COUNT(*) FROM silver.orders
+        WHERE order_id {} IN (SELECT order_id FROM silver.order_payments)""",
+        "NOT", "",
+    ),
+    Case(
+        "asked_by_name_in_a_city_keeps_the_state_that_comes_with_it",
+        {"metrics": [{"id": "order_count", "orders": "all"}], "dimensions": [{"id": "seller_city"}],
+         "having": [{"dimension": "seller_city", "op": "in", "value": ["curitiba", "상품 없는 주문"]}],
+         "order_by": [{"by": "order_count", "direction": "desc"}], "limit": {"n": 5}},
+        """
+        SELECT COALESCE(s.seller_city, '상품 없는 주문'), COALESCE(s.seller_state, '상품 없는 주문'),
+            COUNT(DISTINCT order_id)
+        FROM silver.orders LEFT JOIN silver.order_items i USING (order_id)
+        LEFT JOIN gold.dim_sellers s USING (seller_id)
+        WHERE (s.seller_id IS NULL AND {}) OR s.seller_city = 'curitiba' GROUP BY 1, 2""",
+        "TRUE", "FALSE",
+    ),
+    Case(
+        "empty_city_means_orders_without_products",
+        {"metrics": [{"id": "order_count", "orders": "all"}], "dimensions": [{"id": "seller_city"}],
+         "having": [{"dimension": "seller_city", "op": "is_null"}],
+         "order_by": [{"by": "order_count", "direction": "desc"}], "limit": {"n": 5}},
+        """SELECT '상품 없는 주문', '상품 없는 주문', COUNT(*) FROM silver.orders
+        WHERE order_id NOT IN (SELECT order_id FROM silver.order_items) {}""",
+        "", "AND order_status = 'delivered'",
+    ),
+    Case(
+        "empty_category_does_not_mean_orders_without_products",
+        {"metrics": [{"id": "order_count", "orders": "all"}], "dimensions": [{"id": "product_category"}],
+         "having": [{"dimension": "product_category", "op": "is_null"}]},
+        EVERY_ORDER_CATEGORY + "SELECT c, n FROM m WHERE c IN ('카테고리 없음', {})",
+        "'없음'", "'상품 없는 주문'",
+    ),
+    Case(
+        "spread_columns_of_orders_without_products_get_no_rank",
+        {"metrics": [{"id": "order_count", "orders": "all", "name": "place",
+                      "calc": [{"type": "rank", "within": ["customer_state"]}]}],
+         "dimensions": [STATE, {"id": "product_category"}], "spread": {"dimension": "product_category"}},
+        """
+        , m AS (SELECT customer_state AS s, IF(i.order_id IS NULL, '상품 없는 주문',
+                    COALESCE(p.product_category_name_english, '카테고리 없음')) AS c, COUNT(DISTINCT order_id) AS n
+                FROM gold.fact_orders LEFT JOIN silver.order_items i USING (order_id)
+                LEFT JOIN gold.dim_products p USING (product_id) GROUP BY 1, 2)
+        SELECT s, c, IF(c = '상품 없는 주문', NULL, RANK() OVER (PARTITION BY s, {} ORDER BY n DESC)),
+            DENSE_RANK() OVER (ORDER BY c) FROM m""",
+        "c = '상품 없는 주문'", "TRUE",
     ),
     Case(
         "categories_chosen_by_count_leave_out_orders_without_products",

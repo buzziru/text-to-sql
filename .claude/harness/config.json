@@ -8,6 +8,7 @@
     "ontology/",
     "eval/"
   ],
+  "no_reevaluation": ["tests/", "eval/briefs/", "eval/runs/", "eval/measured/", "eval/costs.csv"],
   "library": [],
   "axes": {
     "독자": [
