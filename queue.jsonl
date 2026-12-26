@@ -972,3 +972,4 @@
 {"kind":"pr","date":"2026-12-26","at":"2026-12-26T15:20:02.331Z","task":"feat/multi-turn","start":"2026-12-26T13:50:06.000Z","harness":true}
 {"kind":"eval-start","date":"2026-12-26","at":"2026-12-26T15:45:51.815Z","task":"chore/harness-diet","agent":"code-evaluator","commit":"a4e6ac4a563a7436cabacc9e27bd733846edc169"}
 {"kind":"eval-start","date":"2026-12-26","at":"2026-12-26T15:45:58.935Z","task":"chore/harness-diet","agent":"pr-reviewer","commit":"a4e6ac4a563a7436cabacc9e27bd733846edc169"}
+{"kind":"round","date":"2026-12-26","at":"2026-12-26T15:46:36.540Z","task":"chore/harness-diet","n":1,"counts":[0,1]}

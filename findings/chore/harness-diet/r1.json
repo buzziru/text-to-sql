@@ -1,0 +1,6 @@
+{"task": "chore/harness-diet", "round": 1, "commit": "a4e6ac4a563a7436cabacc9e27bd733846edc169", "date": "2026-12-26",
+ "evaluator": "code-evaluator", "rubric": ".claude/rubrics/code.md",
+ "inputs": ["scripts/session_usage.py", "tests/test_agent_reads.py", "tests/test_hook_settings.py", "tests/test_look.py", "tests/test_lookup_total.py", "tests/test_read_limit.py", "tests/test_reader_scope.py", "tests/test_session_usage.py", "tests/test_shell_guard.py", "tests/test_stale_terms.py", "tests/test_test_marks.py", "tests/test_unchanged.py", "tests/unchanged.py"],
+ "findings": [
+  {"id": "F1", "item": "R4", "severity": "should", "file": "tests/unchanged.py", "line": 16, "summary": "test_agent_reads.py의 test_only_outputs_that_need_another_evaluation_are_stale는 node의 readConfig로 .claude/harness/config.json을 읽는데 READ_BY에 이 파일이 없어, outputs나 no_reevaluation만 바꾸면 기대값이 틀려져도 테스트를 건너뛴다(이 커밋 전부터 있던 누락)."}
+ ]}
