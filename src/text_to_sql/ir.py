@@ -478,8 +478,8 @@ class EntityDimension(Counted):
     주문의 판매자 수별 배송 일수는 per order, metric seller_count다. `filters`는 `MetricFilter`처럼
     이 개체별 집계에만 걸리고, 바깥 IR의 `filters`는 여기에 걸리지 않는다. 집계할 행이 없는 개체의
     값은 `MetricFilter`와 같다. 다만 `top_percent`와 `ntile`에서는 개수 지표도 그 개체를 순위에서 빼고 "값
-    없음"으로 남긴다. "값 없음" 행은 지표가 모두 비었거나 0이면 결과에서 뺀다(팔리지 않은 상품의
-    평균 판매 개수). 개체 속성이 온톨로지 차원으로 있으면 `DimensionRef`를 쓴다.
+    없음"으로 남긴다. "값 없음" 행은 지표로 집계할 원본 행이 있으면 지표가 비어도 남기고, 없으면
+    뺀다(팔리지 않은 상품의 평균 판매 개수). 개체 속성이 온톨로지 차원으로 있으면 `DimensionRef`를 쓴다.
 
     `bins`는 `DimensionRef`처럼 값을 구간으로 묶는다. `top_percent`는 값이 큰 개체부터 그 비율까지면
     참, 나머지면 거짓이다. 집계할 행이 있는 개체 수에 비율을 곱해 올림한 수만큼 고르고, 값이 같으면

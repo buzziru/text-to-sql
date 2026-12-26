@@ -218,6 +218,24 @@ ENTITY_CASES = [
         "", "WHERE k < 3",
     ),
     Case(
+        "orders_without_a_value_keep_an_empty_row",
+        {"metrics": [{"id": "average_review_score"}],
+         "dimensions": [{"metric": "average_review_score", "per": "customer", "bins": [3], "name": "score"}]},
+        """, c AS (SELECT customer_unique_id AS u, AVG(review_score) AS a FROM d GROUP BY 1)
+        SELECT CASE WHEN a < 3 THEN '3 미만' WHEN a >= 3 THEN '3 이상' ELSE '값 없음' END, AVG(review_score)
+        FROM d JOIN c ON u = customer_unique_id {} GROUP BY 1""",
+        "", "WHERE a IS NOT NULL",
+    ),
+    Case(
+        "divisor_does_not_keep_the_row_of_unsold_products",
+        {"metrics": [{"id": "order_item_count", "calc": [{"type": "divide", "metric": "product_count"}]}],
+         "dimensions": [{"metric": "product_amount", "per": "product", "bins": [100], "name": "amount"}]},
+        """, p AS (SELECT product_id, SUM(price) AS amount, COUNT(*) AS sold FROM i GROUP BY 1)
+        SELECT CASE WHEN amount < 100 THEN '100 미만' WHEN amount >= 100 THEN '100 이상' ELSE '값 없음' END,
+        COALESCE(SUM(sold), 0) / COUNT(*) FROM gold.dim_products {} JOIN p USING (product_id) GROUP BY 1""",
+        "INNER", "LEFT",
+    ),
+    Case(
         "last_group_has_no_next_even_with_unsold_products",
         {"metrics": [{"id": "product_count", "calc": [{"type": "step", "along": "amount", "to": "next"}]}],
          "dimensions": [{"metric": "product_amount", "per": "product", "bins": [100], "name": "amount"}]},

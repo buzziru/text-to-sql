@@ -1,6 +1,6 @@
 """`validate`를 통과한 IR을 SQL로 옮긴다. 옮기는 규칙은 `ontology/CLAUDE.md`에 있다."""
 
-from collections.abc import Collection
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import timedelta
 
@@ -8,6 +8,7 @@ from sqlglot import exp
 
 from text_to_sql.aggregate import (
     DIALECT,
+    HAS_ROWS,
     VALUE,
     aggregate,
     compare_value,
@@ -40,7 +41,6 @@ from text_to_sql.ir import (
     Filter,
     Having,
     Measure,
-    MetricRef,
     MetricUse,
     Minus,
     MovingAverage,
@@ -126,15 +126,14 @@ def compile_ir(ir: IR, ontology: Ontology) -> Compiled:
             tests.append(compare_value(metrics[having.column], having.op, listed(having.value)))
         else:
             tests.append(table.dimension_test(having))
-    asked = {having.dimension for having in ir.having if isinstance(having, DimensionHaving)}
-    kept = [table.has_value(metric, metrics[metric.ref]) for metric in ir.shown_metrics]
+    kept = [table.has_rows(metric) for metric in ir.shown_metrics]
     if len(table.dimensions) > 1 and table.time_to_fill() is not None:
         kept.append(_output(_IS_EMPTY, _KEYS))
-    has_value = exp.or_(*kept)
     tests += [
-        exp.or_(table.dimension_test(DimensionHaving(dimension=ref.ref, op=Op.IS_NOT_NULL)), has_value.copy())
-        for ref in table.dimensions
-        if isinstance(ref, EntityDimension) and ref.ref not in asked
+        exp.or_(
+            table.dimension_test(DimensionHaving(dimension=ref.ref, op=Op.IS_NOT_NULL)), *(row.copy() for row in kept)
+        )
+        for ref in table.drops_empty
     ]
     query = table.query(metrics, tests)
 
@@ -214,6 +213,8 @@ class _Table:
         self._rows_from: list[tuple[list[Dimension], list[Filter]]] = []
         self._counts: list[tuple[MetricUse, Change | None]] = []
         self._empty_names = self._names_of_empty_values()
+        asked = {having.dimension for having in ir.having if isinstance(having, DimensionHaving)}
+        self.drops_empty = [ref for ref in self.dimensions if isinstance(ref, EntityDimension) and ref.ref not in asked]
 
     def metric(self, metric: ResultMetric) -> exp.Expr:
         """지표 열의 식. 가짓수를 셌으면 `without_values`에 그 열의 빈 값을 더한다."""
@@ -223,14 +224,32 @@ class _Table:
         self.without_values += _without_values(metric.ref, self._counts, self._ontology)
         return value
 
-    def has_value(self, metric: ResultMetric, calculated: exp.Expr) -> exp.Expr:
-        """행에 지표 값이 있는지. 값이 없는 행에도 수가 나오는 순위와 누적은 계산하기 전의 값만 본다."""
+    def has_rows(self, metric: ResultMetric) -> exp.Expr:
+        """행에 지표로 집계한 원본 행이 있는지. 나누는 지표와, 모든 행에 같은 값을 붙이는 집계는 보지 않는다."""
         source = metric if isinstance(metric, ValueAggregate) else metric.id
-        values = [self.value(source, metric)]
-        values += [self.value(calc.metric, calc) for calc in metric.calc if isinstance(calc, Minus)]
-        if not any(isinstance(calc, (Rank, RunningTotal, MovingAverage)) for calc in metric.calc):
-            values.append(calculated)
-        return exp.or_(*(_is_filled(metric, value) for value in values))
+        values = self._aggregated(source, metric, metric.calc, None)
+        tables = {column.table for value in values for column in value.find_all(exp.Column)}
+        parts = {f"a{i}": part for i, part in enumerate(self._parts) if f"a{i}" in tables}
+        return exp.or_(exp.false(), *(
+            exp.func("COALESCE", _output(HAS_ROWS, table), exp.false())
+            for table, part in parts.items() if len(part.names) == len(self.names)
+        ))
+
+    def _aggregated(
+        self, metric: Aggregated, measure: Measure, calcs: Sequence[Calc], before: _Before | None
+    ) -> list[exp.Expr]:
+        """`calcs`를 하는 데 쓰는, 계산하기 전의 값들. 나누는 지표의 값은 넣지 않는다."""
+        if not calcs:
+            return [self.value(metric, measure, before)]
+        *earlier, calc = calcs
+        values = self._aggregated(metric, measure, earlier, before)
+        if isinstance(calc, Minus):
+            undivided = [item for item in earlier if not isinstance(item, Divide)]
+            values += self._aggregated(calc.metric, calc, undivided, before)
+        if isinstance(calc, Change):
+            column = next((ref.ref for ref in calc.compared_in(measure.split(self.dimensions))), None)
+            values += self._aggregated(metric, measure, earlier, _Before(calc, column))
+        return values
 
     def value(
         self, metric: Aggregated, measure: Measure, before: _Before | None = None,
@@ -261,11 +280,14 @@ class _Table:
         self._counts.append((use, before.change if before is not None and is_moved else None))
         if measure.each is not None:
             fills = self._is_filled(use) and not measure.each.skip_empty
-            return self._column(replace(part, query=self._each(use, measure.each, split)), fills)
+            query = self._marked(self._each(use, measure.each, split))
+            return self._column(replace(part, query=query), fills)
         if measure.top is not None:
-            return self._column(replace(part, query=self._top(use, measure.top, split)), self._is_filled(use))
+            query = self._marked(self._top(use, measure.top, split))
+            return self._column(replace(part, query=query), self._is_filled(use))
+        marks_rows = bool(self.drops_empty)
         values = [
-            self._column(replace(part, query=self._aggregate(base, split)), self._is_filled(base))
+            self._column(replace(part, query=self._aggregate(base, split, marks_rows)), self._is_filled(base))
             for base in self._bases(use)
         ]
         return ratio(*values) if len(values) > 1 else values[0]
@@ -485,9 +507,12 @@ class _Table:
             return [use]
         return [replace(use, metric=base.id) for base in self._ontology.base_metrics(use.metric)]
 
-    def _aggregate(self, use: MetricUse, split: Collection[str]) -> exp.Select:
+    def _aggregate(self, use: MetricUse, split: Collection[str], marks_rows: bool = False) -> exp.Select:
         renamed = {name: self._empty_names[name] for name in split if name in self._empty_names}
-        return aggregate(use, self._ontology, renamed=renamed)
+        return aggregate(use, self._ontology, renamed=renamed, marks_rows=marks_rows)
+
+    def _marked(self, query: exp.Select) -> exp.Select:
+        return query.select(exp.true().as_(HAS_ROWS, quoted=True)) if self.drops_empty else query
 
     def _top(self, use: MetricUse, top: Top, split: Collection[str]) -> exp.Select:
         """`top.per` 개체마다 집계한 값 가운데 행마다 큰 것 `top.n`개를 더한다."""
@@ -582,13 +607,6 @@ def _filled(value: exp.Expr) -> exp.Expr:
 
 def _interval(count: int, unit: str) -> exp.Interval:
     return exp.Interval(this=exp.Literal.string(str(count)), unit=exp.var(unit.upper()))
-
-
-def _is_filled(metric: ResultMetric, value: exp.Expr) -> exp.Expr:
-    """지표 값이 비지 않았는지. 온톨로지의 지표는 0도 빈 것으로 본다."""
-    if isinstance(metric, MetricRef):
-        return exp.func("COALESCE", value.copy(), exp.Literal.number(0)).neq(exp.Literal.number(0))
-    return exp.not_(exp.paren(value.copy()).is_(exp.null()))
 
 
 def _sort_key(name: str, dimensions: list[Dimension], table: str | None = None) -> exp.Expr:

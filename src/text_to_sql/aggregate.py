@@ -57,6 +57,7 @@ from text_to_sql.values import Aggregation, Grain, Op, Params, Scalar
 
 DIALECT = "duckdb"
 VALUE = "__value"
+HAS_ROWS = "__has_rows"
 _SECOND_VALUE = "__second_value"
 _PAIR = "pair"
 _NO_VALUE = "값 없음"
@@ -158,12 +159,14 @@ def _plan_of(use: MetricUse, ontology: Ontology) -> JoinPlan:
 
 
 def aggregate(
-    use: MetricUse, ontology: Ontology, entity_of: "_Scope | None" = None, renamed: dict[str, list[str]] | None = None
+    use: MetricUse, ontology: Ontology, entity_of: "_Scope | None" = None, renamed: dict[str, list[str]] | None = None,
+    marks_rows: bool = False,
 ) -> exp.Select:
     """비율이 아닌 지표나 차원값의 집계 하나를 차원으로 나눠 집계한다. 결과 열은 `use.per`의 식별자, 차원, 값 순서다.
 
     `entity_of`가 있으면 식별자로 나누지 않고 그 질의의 행이 가리키는 `use.per` 개체 하나의 값을 낸다. `renamed`는
-    다른 차원의 자리에 놓을 차원과, 그 자리의 차원에서 쓰는 빈 값의 이름이다.
+    다른 차원의 자리에 놓을 차원과, 그 자리의 차원에서 쓰는 빈 값의 이름이다. `marks_rows`이면 값 앞에 `HAS_ROWS` 열을
+    두어 집계한 원본 행이 있는지 적는다. 개체마다 구한 값을 집계하면 값을 구할 원본 행이 있는 개체가 있는지를 본다.
     """
     plan = _plan_of(use, ontology)
     scope = _Scope(plan.base, plan.joins, entity_of)
@@ -210,15 +213,29 @@ def aggregate(
     if not isinstance(use.metric, str) and len(per_concepts(use.metric.per)) > 1:
         entity_nodes = _entities(use.metric.per, ontology)
         keys = [scope.column(node, column) for node in entity_nodes for column in _identity(node, ontology)]
+    entity_row: exp.Expr | None = None
+    if marks_rows and not isinstance(use.metric, str) and isinstance(use.metric.of, EntityMetric):
+        entity_row = exp.column(_id_names(use.metric.per, ontology)[0], table=_ENTITY, quoted=True)
     if not keys or aggregation is Aggregation.COUNT_DISTINCT:
-        query = rows.select(*dimensions, collect(value).as_(use.name, quoted=True))
+        marks = [_has_rows(entity_row)] if marks_rows else []
+        query = rows.select(*dimensions, *marks, collect(value).as_(use.name, quoted=True))
     else:
-        once = rows.select(*keys, *dimensions, value.as_(VALUE)).distinct()
+        marked = [] if entity_row is None else [entity_row.as_(HAS_ROWS, quoted=True)]
+        once = rows.select(*keys, *dimensions, *marked, value.as_(VALUE)).distinct()
+        row = None if entity_row is None else exp.column(HAS_ROWS, table="once", quoted=True)
+        marks = [_has_rows(row)] if marks_rows else []
         query = exp.select(
             *(exp.column(name, quoted=True) for name in names),
+            *marks,
             collect(exp.column(VALUE)).as_(use.name, quoted=True),
         ).from_(once.subquery("once"))
     return query.group_by(*(exp.Literal.number(i + 1) for i in range(len(names))))
+
+
+def _has_rows(entity_row: exp.Expr | None) -> exp.Expr:
+    if entity_row is None:
+        return exp.true().as_(HAS_ROWS, quoted=True)
+    return (exp.Count(this=entity_row) > exp.Literal.number(0)).as_(HAS_ROWS, quoted=True)
 
 
 def without_value(value: ValueAggregate | ValueDivisor, use: MetricUse, ontology: Ontology) -> exp.Select:
