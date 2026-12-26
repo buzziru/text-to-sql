@@ -1,6 +1,6 @@
 """`validate`를 통과한 IR을 SQL로 옮긴다. 옮기는 규칙은 `ontology/CLAUDE.md`에 있다."""
 
-from collections.abc import Collection, Iterable, Sequence
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import timedelta
 
@@ -46,6 +46,7 @@ from text_to_sql.ir import (
     Minus,
     MovingAverage,
     PairDimension,
+    PeriodUnit,
     Rank,
     ResultMetric,
     RunningTotal,
@@ -60,8 +61,8 @@ from text_to_sql.ir import (
 )
 from text_to_sql.joins import aggregation_of, row_concept
 from text_to_sql.notes import basis_of, notes_of
-from text_to_sql.ontology import CategoryDimension, Ontology, RatioMetric
-from text_to_sql.periods import moved_back, time_bounds
+from text_to_sql.ontology import ANALYSIS_START_DATE, CategoryDimension, Ontology, RatioMetric
+from text_to_sql.periods import moved_back, period_start, time_bounds
 from text_to_sql.values import Grain, Op, Scalar
 
 _KEYS = "keys"
@@ -376,7 +377,7 @@ class _Table:
         source = metric if isinstance(metric, ValueAggregate) else metric.id
         whole = self.value(source, metric, None, [spread.dimension])
         is_left_out = exp.or_(
-            self.dimension_test(DimensionHaving(dimension=spread.dimension, op=Op.IS_NULL)),
+            self._is_blank(spread.dimension),
             *(
                 exp.not_(exp.paren(self.dimension_test(having))) for having in self._ir.having
                 if isinstance(having, DimensionHaving) and having.dimension == spread.dimension
@@ -415,6 +416,10 @@ class _Table:
         if shows_text and names:
             empty = value.isin(*names)
         if op is Op.IS_NULL:
+            missing = self._unlinked_names(ref)
+            own = [name for name in names if name not in missing]
+            if own and missing and is_text(ref, self._ontology):
+                return _output(having.dimension, _KEYS).isin(*own)
             return empty
         if op is Op.IS_NOT_NULL:
             return exp.not_(empty)
@@ -430,7 +435,12 @@ class _Table:
                 test = exp.or_(empty, test)
         return exp.not_(exp.paren(test)) if op.is_negative else test
 
-    def linked_tests(self, uses: Iterable[Measure], chooses_rows: bool = True) -> list[exp.Expr]:
+    def _is_blank(self, column: str) -> exp.Expr:
+        """차원값이 비었는지. 값을 가질 대상이 없는 행도 든다."""
+        has_value = self.dimension_test(DimensionHaving(dimension=column, op=Op.IS_NOT_NULL))
+        return exp.not_(exp.paren(has_value))
+
+    def linked_tests(self, uses: Sequence[Measure], chooses_rows: bool = True) -> list[exp.Expr]:
         """`uses`의 지표를 나누는 차원마다, 값을 가질 대상이 없는 행(상품 없는 주문의 카테고리)을 빼는 조건.
 
         질문이 그 행을 이름으로 골랐으면 빼지 않는다. 행을 고를 때(`chooses_rows`)는 열로 펼친 차원도 그대로 둔다.
@@ -438,33 +448,41 @@ class _Table:
         split = {ref.ref for use in uses for ref in use.split(self.dimensions)}
         if chooses_rows and self._ir.spread is not None:
             split.discard(self._ir.spread.dimension)
-        tests = [self._linked_test(ref) for ref in self.dimensions if ref.ref in split]
+        filters = [*self._ir.filters, *(item for use in uses for item in use.filters)]
+        tests = [self._linked_test(ref, filters) for ref in self.dimensions if ref.ref in split]
         return [test for test in tests if test is not None]
 
-    def _linked_test(self, ref: Dimension) -> exp.Expr | None:
-        names = self._empty_names[ref.ref]
-        own = self._ontology.dimensions[ref.id].null_label if isinstance(ref, DimensionRef) and ref.id else None
-        unlinked = {item.null_label for item in self._ontology.relationships.values()} - {own}
-        missing = [name for name in names if name in unlinked]
-        if not missing or self._is_chosen(ref, missing):
+    def _linked_test(self, ref: Dimension, filters: list[Filter]) -> exp.Expr | None:
+        names, missing = self._empty_names[ref.ref], self._unlinked_names(ref)
+        if not missing or self._is_chosen(ref, missing, filters):
             return None
         value = _output(ref.ref, _KEYS)
         has_value = exp.not_(value.is_(exp.null()))
-        if is_text(ref, self._ontology) or (isinstance(ref, DimensionRef) and ref.grain and ref.grain.number_names):
+        if is_text(ref, self._ontology):
             return exp.or_(exp.not_(has_value), exp.not_(value.isin(*missing)))
         if len(missing) < len(names):
             return None
         is_filled = len(self.dimensions) > 1 and self.time_to_fill() is not None
         return exp.or_(has_value, _output(_IS_EMPTY, _KEYS)) if is_filled else has_value
 
-    def _is_chosen(self, ref: Dimension, names: list[str]) -> bool:
-        """질문이 `ref`의 값으로 `names`나 빈 값을 골랐는지."""
-        having = [test for test in self._ir.having if isinstance(test, DimensionHaving) and test.dimension == ref.ref]
-        filters = [item for item in self._ir.filters if isinstance(item, DimensionFilter) and item.dimension == ref]
+    def _unlinked_names(self, ref: Dimension) -> list[str]:
+        """차원의 빈 값을 부르는 이름 가운데 값을 가질 대상이 없을 때의 것."""
+        own = self._ontology.dimensions[ref.id].null_label if isinstance(ref, DimensionRef) and ref.id else None
+        unlinked = {item.null_label for item in self._ontology.relationships.values()} - {own}
+        return [name for name in self._empty_names[ref.ref] if name in unlinked]
+
+    def _is_chosen(self, ref: Dimension, names: list[str], filters: list[Filter]) -> bool:
+        """질문이 대상이 없는 행을 골랐는지. 다른 차원으로 골라도 같은 행이면 고른 것이다."""
+        chosen = [(item.dimension == ref.ref, item) for item in self._ir.having if isinstance(item, DimensionHaving)]
+        chosen += [
+            (isinstance(ref, DimensionRef) and item.dimension.id == ref.id, item)
+            for item in filters if isinstance(item, DimensionFilter)
+        ]
+        is_only_blank = len(names) == len(self._empty_names[ref.ref])
         return any(
-            test.op is Op.IS_NULL
-            or (test.op.is_matching and not test.op.is_negative and not {*names}.isdisjoint(listed(test.value)))
-            for test in [*having, *filters]
+            is_same and is_only_blank if item.op is Op.IS_NULL
+            else item.op.is_matching and not item.op.is_negative and not {*names}.isdisjoint(listed(item.value))
+            for is_same, item in chosen
         )
 
     def null_labels(self) -> dict[str, str]:
@@ -591,6 +609,13 @@ class _Table:
             subtracted = self._calculated(calc.metric, calc, divided, before)
             difference = exp.paren(self._calculated(metric, measure, earlier, before)) - exp.paren(subtracted)
             return exp.Abs(this=difference) if calc.absolute else difference
+        ir = self._widened(measure, earlier, calc) if isinstance(calc, MovingAverage) and before is None else None
+        if ir is not None:
+            self.value(metric, measure)
+            query = compile_ir(ir, self._ontology).query.subquery("widened")
+            names = [ref.ref for ref in with_grouped(ir.dimensions, self._ontology)]
+            columns = [*map(_output, names), _output(ir.metrics[0].ref).as_(VALUE, quoted=True)]
+            return self._column(_Part(exp.select(*columns).from_(query), names, adds_rows=False), False)
         value = self._calculated(metric, measure, earlier, before)
         if isinstance(calc, Divide):
             return ratio(value, self.value(calc.metric, calc, before))
@@ -615,6 +640,40 @@ class _Table:
         ties = [exp.Ordered(this=_sort_key(name, self.dimensions, _KEYS), nulls_first=False) for name in self.names]
         return exp.Order(expressions=[exp.Ordered(this=value.copy(), desc=True, nulls_first=False), *ties])
 
+    def _widened(self, measure: Measure, earlier: list[Calc], calc: MovingAverage) -> IR | None:
+        """이동평균만 내되 질문한 기간의 앞을 채울 만큼 시간 범위를 넓힌 IR. 넓힐 기간이 없으면 `None`이다.
+
+        분석 시작일보다 앞으로는 넓히지 않는다. 범위가 기간의 중간에서 시작하거나, 앞 계산이 범위의 첫 행부터
+        쌓는 값이면 넓히지 않는다.
+        """
+        ref = next((ref for ref in self._ir.dimensions if ref.ref == calc.along), None)
+        if not isinstance(ref, DimensionRef) or ref.grain is None or ref.grain.is_extracted:
+            return None
+        metric = next((metric for metric in self._ir.metrics if metric is measure), None)
+        if metric is None or any(isinstance(item, (RunningTotal, Change, Step)) for item in earlier):
+            return None
+        filters = [*self._ir.filters, *metric.filters]
+        ranges = [item for item in filters if isinstance(item, TimeRangeFilter) and item.dimension == ref.id]
+        if len(ranges) != 1 or (start := time_bounds(ranges[0], self._ontology)[0]) is None:
+            return None
+        first = self._ontology.reference_dates[ANALYSIS_START_DATE].value
+        unit = PeriodUnit(ref.grain.value)
+        begins = [moved_back(start, count, unit) for count in range(calc.n)]
+        widest = min((day for day in begins if day >= first), default=start)
+        if widest == start or period_start(start, unit) != start:
+            return None
+
+        def moved(items: list[Filter]) -> list[Filter]:
+            end = time_bounds(ranges[0], self._ontology)[1]
+            wider = ranges[0].model_copy(update={"start": widest, "end": end, "last": None})
+            return [wider if item is ranges[0] else item for item in items]
+
+        shown = metric.model_copy(update={"calc": [*earlier, calc], "filters": moved(metric.filters), "hidden": False})
+        return self._ir.model_copy(update={
+            "metrics": [shown], "filters": moved(self._ir.filters), "having": [], "order_by": [], "limit": None,
+            "spread": None, "totals": None,
+        })
+
     def _window(self, value: exp.Expr, calc: RunningTotal | MovingAverage | Step) -> exp.Expr:
         if calc.along is None:
             frame = exp.WindowSpec(
@@ -627,7 +686,7 @@ class _Table:
         ])
         if isinstance(calc, Step):
             shifted = (exp.Lead if calc.to == "next" else exp.Lag)(this=value)
-            no_place = self.dimension_test(DimensionHaving(dimension=calc.along, op=Op.IS_NULL))
+            no_place = self._is_blank(calc.along)
             neighbor = exp.Window(this=shifted, partition_by=[*others, no_place], order=order)
             compared = ratio(neighbor, value.copy()) if calc.to == "next" else ratio(value.copy(), neighbor)
             return exp.Case(ifs=[exp.If(this=exp.not_(no_place.copy()), true=compared)])

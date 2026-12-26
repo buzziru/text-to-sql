@@ -25,6 +25,21 @@ def week_start(day: date) -> date:
     return day - timedelta(days=day.weekday())
 
 
+def period_start(day: date, unit: PeriodUnit) -> date:
+    """`day`가 든 기간의 첫날."""
+    match unit:
+        case PeriodUnit.DAY:
+            return day
+        case PeriodUnit.WEEK:
+            return week_start(day)
+        case PeriodUnit.MONTH:
+            return day.replace(day=1)
+        case PeriodUnit.QUARTER:
+            return day.replace(month=(day.month - 1) // 3 * 3 + 1, day=1)
+        case PeriodUnit.YEAR:
+            return day.replace(month=1, day=1)
+
+
 def moved_back(day: date, count: int, unit: PeriodUnit) -> date:
     """`count` 단위 앞의 날. 그 달에 같은 날이 없으면 말일이다."""
     if unit in (PeriodUnit.DAY, PeriodUnit.WEEK):
