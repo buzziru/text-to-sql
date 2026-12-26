@@ -106,8 +106,7 @@ class Elapsed(_Model):
     센다. `day`는 두 시점을 날짜로 자른 뒤 센 일수라서 같은 날이면 0이다. `week`는 그 일수를
     7로 나눈 몫이다. `month`는 두 시점을 달의 1일로 자른 뒤 센 달 수다(1월 31일 → 2월 1일은 1).
     `full_month`는 `start`의 날짜부터 꽉 찬 달 수다(1월 31일 → 2월 27일은 0, 2월 28일은 1). 첫 구매 달을
-    0으로 세는 "3개월 차"나 "그달에 처음 판"은 `month`, 어떤 날부터 재는 "첫 구매일부터 3개월 안에 산"은
-    `full_month`에 < 3이다.
+    0으로 세는 "n개월 차"는 `month`, 어떤 날부터 재는 "첫 구매일부터 n개월 안"은 `full_month`에 < n이다.
     """
 
     start: DimensionId
@@ -177,9 +176,9 @@ class DimensionRef(_Model):
 class DimensionFilter(_Model):
     """차원 값에 거는 조건. 날짜 범위는 `TimeRangeFilter`로 적는다.
 
-    두 시간 차원을 견주는 조건은 값에 차원을 적지 않고 `elapsed`에 건다. 달마다 산 고객 수 옆에 그달에 처음 산
-    고객 수를 놓으려면 결과를 purchase_date의 month로 나누고, 둘째 지표의 `filters`에 start
-    first_purchase_date, end purchase_date, unit month인 `elapsed`가 = 0이라는 조건을 건다.
+    두 시간 차원을 견주는 조건은 값에 차원을 적지 않고 `elapsed`에 건다. 주문한 날 바로
+    승인된 주문만 고르려면 start purchase_date, end approved_date, unit day인 `elapsed`가 = 0이라는 조건을 건다.
+    한 지표만 좁히려면 이 조건을 그 지표의 `filters`에 둔다.
     """
 
     kind: Literal["dimension"]
@@ -263,7 +262,7 @@ class EntityOperand(_Model):
     """개체마다 집계한 지표를 나눌 다른 지표.
 
     두 지표를 개체마다 따로 집계한 뒤 계산한다. `filters`를 적지 않으면 앞 지표의 `filters`가 그대로 걸리고, 적으면
-    그것만 걸린다(두 번째 구매 금액에서 첫 구매 금액을 뺄 때).
+    그것만 걸린다(두 지표의 기간이 다를 때).
     """
 
     metric: str
@@ -303,23 +302,23 @@ class MetricFilter(Counted):
     걸리지 않는다. 개체 속성이 온톨로지 차원으로 있으면(고객의 평생 구매 횟수) 차원 조건으로
     적는다.
 
-    `minus`가 있으면 개체마다 두 지표의 차이를 구해 조건을 건다(결제 금액과 주문 금액이 1 넘게
-    다른 주문). `divide`가 있으면 나눈 값에 건다(배송비가 상품 매출의 30%를 넘는 주문은 metric freight_amount,
-    divide product_amount, > 0.3). `orders`는 두 지표에 모두 걸린다. 계산한 값이 비면 그 개체는 남기지 않는다.
+    `minus`가 있으면 개체마다 두 지표의 차이를 구해 조건을 건다(배송비가 상품 매출보다
+    많은 판매자). `divide`가 있으면 나눈 값에 건다(주문당 상품 수가 3개를 넘는 판매자는 metric order_item_count,
+    divide order_count, > 3). `orders`는 두 지표에 모두 걸린다. 계산한 값이 비면 그 개체는 남기지 않는다.
 
     `per`에 개체를 둘 이상 적으면 그 조합마다 집계하고, 조건을 만족하는 조합에 든 행만 남긴다. "한
-    주문에서 같은 상품을 2개 이상"은 per ["order", "product"], metric order_item_count, >= 2다. per가
-    order면 서로 다른 상품을 하나씩 담은 주문도 남는다. "같은 판매자에게 두 번 이상 주문한 고객"은 per
-    ["customer", "seller"], metric order_count, >= 2다. 적은 순서는 뜻이 없다.
+    주문에 한 판매자의 상품이 5개 이상"은 per ["order", "seller"], metric order_item_count, >= 5다. per가
+    order면 여러 판매자의 상품을 더해 5개인 주문도 남는다. "같은 상품을 세 번 이상 주문한 고객"은 per
+    ["customer", "product"], metric order_count, >= 3이다. 적은 순서는 뜻이 없다.
 
     함께 적는 개체는 어떤 개념의 한 행에서 하나씩 정해져야 한다. 주문과 상품은 상품 항목 한 행에서
     정해지고, 상품과 결제는 그런 행이 없어 적지 못한다. 한 개체가 다른 개체를 정하면(주문과 그 주문의
     고객) 정하는 개체 하나만 적는다.
 
-    조합 조건은 조합에 든 행만 남기므로, 그 고객이 다른 판매자에게 한 주문은 빠진다. 조합 조건에 맞는
+    조합 조건은 조합에 든 행만 남기므로, 그 고객이 산 다른 상품은 빠진다. 조합 조건에 맞는
     고객을 통째로 고르거나 빼려면 per customer, metric order_count를 하나 더 두고 그 `filters`에 조합
-    조건을 넣는다. 맞는 조합이 있는 고객은 >= 1, 하나도 없는 고객은 = 0이다. 조합 조건을 < 2로 바꿔서는
-    하나도 없는 고객을 고르지 못한다. 한 번만 주문한 판매자가 있는 고객이 모두 남는다.
+    조건을 넣는다. 맞는 조합이 있는 고객은 >= 1, 하나도 없는 고객은 = 0이다. 조합 조건을 < 3으로 바꿔서는
+    하나도 없는 고객을 고르지 못한다. 한 번만 주문한 상품이 있는 고객이 모두 남는다.
     """
 
     kind: Literal["metric"]
@@ -499,9 +498,9 @@ class EntityDimension(Counted):
     같은 `MetricFilter`를 이 `filters`에 적는다. 고르지 않은 개체는 결과에서도 빠지므로 IR의 `filters`에
     되풀이하지 않는다. IR의 `filters`에만 적으면 등급은 모든 개체에서 매긴다.
 
-    `per`에 개체를 둘 이상 적는 방법과 `minus`, `divide`는 `MetricFilter`와 같다. 상품의 평균 판매 가격 구간은
-    metric product_amount, divide order_item_count, per product다. 한 주문에서 같은 상품을 산 개수별 매출은 per
-    ["order", "product"], metric order_item_count다.
+    `per`에 개체를 둘 이상 적는 방법과 `minus`, `divide`는 `MetricFilter`와 같다. 판매자의 주문당 매출 구간은
+    metric product_amount, divide order_count, per seller다. 한 주문에 든 한 판매자의 상품 수로 나누려면 per
+    ["order", "seller"], metric order_item_count다.
     """
 
     metric: str
@@ -754,8 +753,8 @@ class Change(_Model):
 
     결과를 그 시간 차원으로 나눴으면 행마다 비교하고(월별 매출의 전월 대비), 나누지 않았으면
     그 차원에 걸린 범위(IR이나 지표의 `filters`)를 통째로 비교 기간으로 옮긴다(올해 1~8월과 작년 1~8월). 이때 범위에는
-    시작과 끝이 모두 있어야 한다. 이 경우 비교 기간에만 있는 차원값도 행으로 남긴다(8월에 판매가 없어진
-    판매자의 7월 대비 매출). 지표마다 기간을 `filters`로 나눠 적지 않고 이 계산을 쓴다.
+    시작과 끝이 모두 있어야 한다. 이 경우 비교 기간에만 있는 차원값도 행으로 남긴다(올해 매출이 없는
+    카테고리의 지난해 대비 매출). 지표마다 기간을 `filters`로 나눠 적지 않고 이 계산을 쓴다.
 
     비교 기간의 값은 IR의 시간 범위 밖에 있어도 가져온다. 시간 차원으로 나눴으면 `unit`은 비교할 시점이 그 grain의
     시작 시점이 되는 단위만 쓴다(월별 결과에 day나 week는 쓰지 않는다). 비교할 달에 같은 날이 없으면 그 달의 말일과
@@ -773,7 +772,7 @@ class Change(_Model):
     옮기면 그 주문은 작년에 배송되어, 올해 배송 월의 행이나 올해 배송 기간에 남지 않는다. 다른 시각의 요일과 시간대는
     쓸 수 있다.
 
-    `pct_change`는 비율이다(30% 감소는 -0.3). `having`의 값도 비율로 적는다.
+    `pct_change`는 비율이다(12% 감소는 -0.12). `having`의 값도 비율로 적는다.
     """
 
     type: Literal["change"]
@@ -1001,11 +1000,11 @@ class ValueAggregate(Measure, _ValueSummary):
     값이 없는 개체는 빼고 센다. 두 시점의 순서가 뒤바뀐 기간은 음수로 두고 함께 집계한다. 같은 뜻의 지표가
     있으면 그 지표를 쓰고, 개체마다 지표를 집계한 값으로 나누거나 거르려면 `EntityDimension`이나 `MetricFilter`를 쓴다.
 
-    개체마다 지표를 집계한 값을 다시 집계하려면 `of`에 `EntityMetric`을 적는다. 고객마다 구한 첫 구매 금액의 중앙값은
-    aggregate median, per customer이고 of는 metric product_amount, filters purchase_number = 1이다. `percentile`은 값이
-    작은 쪽부터 센 위치의 값이고 위치는 `at`에 적는다. 팔린 상품 가격의 하위 25%가 갈리는 값은 at 25, per
-    order_item, of metric product_amount다. 상위 25%가 갈리는 값은 at 75다. `per`에 개체를 둘 이상 적으면 조합마다
-    한 번 센다.
+    개체마다 지표를 집계한 값을 다시 집계하려면 `of`에 `EntityMetric`을 적는다. 주문마다 구한 배송비의 중앙값은
+    aggregate median, per order이고 of는 metric freight_amount다. 개체마다 집계할 때 거는 조건은 of의
+    `filters`에 적는다. `percentile`은 값이 작은 쪽부터 센 위치의 값이고 위치는 `at`에 적는다. 판매자별 주문
+    수의 하위 10%가 갈리는 값은 at 10, per seller, of metric order_count다. 상위 10%가 갈리는 값은 at 90이다.
+    `per`에 개체를 둘 이상 적으면 조합마다 한 번 센다.
     `hidden`은 `MetricRef`와 같다.
     """
 
@@ -1078,7 +1077,7 @@ class Having(Counted):
 class ColumnHaving(_Model):
     """결과 행마다 지표 열의 값에 거는 조건. `column`은 `metrics`의 참조 이름이다.
 
-    `calc`, `filters`, `split_by`, `each`를 모두 마친 값과 비교한다(전월보다 30% 넘게 준 판매자). 이
+    `calc`, `filters`, `split_by`, `each`를 모두 마친 값과 비교한다(비중이 5% 이상인 카테고리). 이
     가운데 아무것도 없는 지표 열은 `Having`으로 적고, 차원값을 집계한 열은 늘 여기에 적는다.
     """
 
@@ -1098,7 +1097,7 @@ class DimensionHaving(_Model):
     """결과 행의 차원 값에 거는 조건. `dimension`은 `dimensions`의 참조 이름이다.
 
     `filters`와 달리 집계와 `calc`를 마친 뒤 행만 거르므로 비중의 분모, 누적값, 비교 기간의 값이 바뀌지
-    않는다. 코호트 전체를 분모로 두고 1~3개월 차만 보일 때 쓴다.
+    않는다. 전체를 분모로 둔 비중에서 일부 차원값만 보일 때 쓴다.
     `bins`로 묶은 차원에는 쓰지 않는다.
     """
 
