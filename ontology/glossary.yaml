@@ -38,3 +38,9 @@ defined_terms:
     description: 상품 한 개당 평균 배송비. 배송비의 합을 주문 상품 수로 나눈다.
   - term: 두 시점 사이의 일수
     description: 시각을 버리고 날짜끼리 뺀 값. 같은 날이면 0일이다.
+  - term: 기간의 기준
+    description: >
+      어느 날짜인지 밝히지 않은 기간은 주문일(purchase_date)로 본다. "2017년에 배송 완료된 주문"은 2017년에 주문해 배송 완료
+      상태인 주문이다. 도착하거나 받은 때를 말하면 수령일(delivered_date)로 본다.
+  - term: 상위 n%
+    description: 전체 수에 비율을 곱해 올림한 수만큼 고른다. 값이 같으면 식별자 순서로 고른다.
