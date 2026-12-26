@@ -206,8 +206,8 @@ def read_rows(paths: list[Path]) -> list[Record]:
 
 
 def not_asked(questions: list[Question], rows: list[Record]) -> list[Question]:
-    asked = {row["id"] for row in rows}
-    return [question for question in questions if question.id not in asked]
+    asked = {(row["id"], row["sentence"]) for row in rows}
+    return [question for question in questions if (question.id, question.sentences[0]) not in asked]
 
 
 def kept_rows(rows: list[Record], asked: set[tuple[str, str]], methods: Collection[str]) -> list[Record]:
@@ -302,7 +302,7 @@ if __name__ == "__main__":
     parser.add_argument("--rounds", type=int, default=3)
     parser.add_argument("--methods", nargs="+", choices=METHODS, default=["ir"])
     parser.add_argument("--baseline", type=Path, nargs="+", default=[])
-    parser.add_argument("--only-new", action="store_true", help="--baseline에 없는 문항만 잰다")
+    parser.add_argument("--only-new", action="store_true", help="--baseline에 없거나 문장이 바뀐 문항만 잰다")
     args = parser.parse_args()
     main(
         args.name, args.model, args.effort, args.ids, args.every_sentence, args.rounds, args.methods, args.baseline,

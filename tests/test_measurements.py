@@ -94,10 +94,11 @@ def test_kept_rows_need_every_sentence_asked_now(tmp_path: Path) -> None:
         kept_rows(read_rows([path]), {("D01", "고친 질문"), ("D02", "질문")}, ["ir"])
 
 
-def test_only_questions_without_an_earlier_record_are_asked() -> None:
+def test_only_new_or_reworded_questions_are_asked() -> None:
     questions = load_questions(Path("eval/dev.jsonl"))[:3]
-    left = not_asked(questions, [row("schema", questions[1].id, 1, False)])
-    assert left == [questions[0], questions[2]]
+    now, changed = questions[1], questions[2]
+    rows = [row("schema", now.id, 1, False, now.sentences[0]), row("schema", changed.id, 1, False, "바꾸기 전 문장")]
+    assert not_asked(questions, rows) == [questions[0], changed]
 
 
 def test_an_answer_that_cannot_run_is_wrong_and_its_error_is_kept() -> None:
