@@ -13,3 +13,5 @@ at,model,commit,set,methods,questions,rounds,calls,cost,note
 2026-12-26T01:31Z,claude-haiku-5-5,9296c6d,dev,ir,53,3,177,0.2618,결과 파일에서 옮김. 시각은 커밋한 때
 2026-12-26T01:32Z,claude-haiku-5-5,9296c6d,misread,ir,10,3,33,0.0250,결과 파일에서 옮김. 시각은 커밋한 때
 2026-12-26T01:37Z,claude-haiku-5-5,,dev,ir,1,1,1,0.0048,문항을 골라 시험
+2026-12-26T01:48Z,claude-haiku-5-5,f5f0f63,dev,ir,53,3,190,0.2662,
+2026-12-26T01:49Z,claude-haiku-5-5,f5f0f63,misread,ir,10,3,31,0.0227,
