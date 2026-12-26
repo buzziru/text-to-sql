@@ -52,8 +52,8 @@ def _ranges_left_out(ir: IR) -> Iterator[str]:
             if not written or (item.filters and not has_range):
                 yield (
                     f"per {per}, metric {item.metric}의 filters에 기간이 없어 전체 기간으로 집계한다. "
-                    f"바깥의 {', '.join(ranges)} 범위는 여기에 걸리지 않는다. 같은 기간으로 집계하려면 그 "
-                    "time_range를 이 filters에도 적고, 전체 기간이 맞으면 "
+                    f"바깥의 {', '.join(ranges)} 범위는 여기에 걸리지 않는다. 같은 기간으로 집계하려면 이미 "
+                    "적은 조건은 그대로 두고 그 time_range를 이 filters에 더한다. 전체 기간이 맞으면 "
                     f"{'그대로 답한다' if written else 'filters를 []로 적는다'}"
                 )
 
