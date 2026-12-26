@@ -164,9 +164,9 @@
 | 2026-12-25 | 보완 | workflow | `.claude/skills/extend-ontology-ir/SKILL.md` | 온톨로지에 정의가 없는 개념은 질문마다 처리 방법을 묻지 않고 정의부터 정하게 함 | 첫 구매와 두 번째 구매의 정의가 없는데 질문마다 기준을 따로 물었음 | 장치 없음: 같은 개념에서 나온 질문인지는 뜻을 읽어야 앎 | 요청: 2026-12-25 |
 | 2026-12-25 | 보완 | domain-fact | `eval/CLAUDE.md` | 양쪽 평가셋이 모든 IR 형태를 덮게 하던 것을, 문항이 둘 이상인 형태만 양쪽에 두게 함 | 새 형태는 문항이 하나뿐이라, 한쪽을 채우려면 질문을 억지로 만들어야 했음 | `tests/test_eval_set.py` | 요청: 2026-12-25(질문을 억지로 만들지 않음) |
 | 2026-12-25 | 보완 | domain-fact | `.claude/harness/check_irs.py`, `extend-ontology-ir` 스킬 | 숨긴 정렬 기준은 순서를 비교하지 않게 하고, 스킬에서 이미 규칙이 정한 문장을 지움 | 숨긴 지표로 정렬한 IR을 결과가 같아도 문제로 냈음 | `tests/test_check_irs.py` | 앞 PR 검토의 should |
-| 2026-12-25 | 추가 | workflow | `run-evaluation` 스킬 | 개발용은 검토 없이 재고 테스트용은 검토를 마친 뒤 재게 함. 잰 뒤 바뀐 것에 따라 다시 잴지 정하는 표를 둠 | 지적이 없을 때까지 검토한 뒤 재는 것은 비효율적이고, 개발용은 다시 재는 비용이 작음 | 다음 측정 | 요청: 2026-12-25 |
-| 2026-12-25 | 추가 | domain-fact | `eval/CLAUDE.md` | LLM에 넘기는 설명과 예시 IR에 테스트용 문항과 같은 계산을 쓰지 않게 함 | IR 설명의 예시 넷이 테스트용 문항과 같았음 | 다음 PR 전 검토 | PR 전 검토의 should |
-| 2026-12-25 | 추가 | domain-fact | `.claude/rules/docs.md` | 기록 층에 `docs/evaluation_notes.md`를 더함 | 측정 결과의 해석과 외부 자료 비교를 둘 자리가 없었음 | 다음 측정 보고 | 요청: 2026-12-25(정리해서 기록) |
-| 2026-12-26 | 추가 | workflow | `CLAUDE.md`, `scripts/with_llm_keys.sh` | 키를 Doppler에서 받는다고 적고, 스크립트가 Claude 키도 넘기게 함 | 키를 받는 방법이 핸드오프에만 있어 세션이 환경 변수에서 키를 찾았음 | `scripts/with_llm_keys.sh` | 요청: 2026-12-26 |
-| 2026-12-26 | 추가 | workflow | `.claude/harness/resume_branch.py`, `.claude/cloud/start.sh`, `.claude/rules/workflow.md` | 클라우드 세션을 시작할 때 환경을 갖추기 전에 남은 작업 브랜치로 옮김 | 세션이 `main`에서 새 브랜치를 만들어 앞 작업이 이어지지 않고, DB도 `main` 기준으로 만들어졌음 | `tests/test_resume_branch.py` | 요청: 2026-12-26 |
+| 2026-12-25 | 보완 | workflow | `run-evaluation` 스킬 | 개발용은 검토 없이 재고 테스트용은 검토를 마친 뒤 재게 함. 잰 뒤 바뀐 것에 따라 다시 잴지 정하는 표를 둠 | 지적이 없을 때까지 검토한 뒤 재는 것은 비효율적이고, 개발용은 다시 재는 비용이 작음 | 다음 측정 | 요청: 2026-12-25 |
+| 2026-12-25 | 보완 | domain-fact | `eval/CLAUDE.md` | LLM에 넘기는 설명과 예시 IR에 테스트용 문항과 같은 계산을 쓰지 않게 함 | IR 설명의 예시 넷이 테스트용 문항과 같았음 | 다음 PR 전 검토 | PR 전 검토의 should |
+| 2026-12-25 | 보완 | domain-fact | `.claude/rules/docs.md` | 기록 층에 `docs/evaluation_notes.md`를 더함 | 측정 결과의 해석과 외부 자료 비교를 둘 자리가 없었음 | 다음 측정 보고 | 요청: 2026-12-25(정리해서 기록) |
+| 2026-12-26 | 보완 | workflow | `CLAUDE.md`, `scripts/with_llm_keys.sh` | 키를 Doppler에서 받는다고 적고, 스크립트가 Claude 키도 넘기게 함 | 키를 받는 방법이 핸드오프에만 있어 세션이 환경 변수에서 키를 찾았음 | `scripts/with_llm_keys.sh` | 요청: 2026-12-26 |
+| 2026-12-26 | 보완 | workflow | `.claude/harness/resume_branch.py`, `.claude/cloud/start.sh`, `.claude/rules/workflow.md` | 클라우드 세션을 시작할 때 환경을 갖추기 전에 남은 작업 브랜치로 옮김 | 세션이 `main`에서 새 브랜치를 만들어 앞 작업이 이어지지 않고, DB도 `main` 기준으로 만들어졌음 | `tests/test_resume_branch.py` | 요청: 2026-12-26 |
 | 2026-12-26 | 보완 | workflow | `.claude/hooks/test_marks.py`, `.claude/cloud/start.sh`, `run-evaluation` 스킬 | push한 커밋의 `테스트:` 줄을 git note로도 받고, 세션을 시작할 때 note를 받아 옴 | 빠뜨린 채 push하면 force push 없이 고칠 수 없는데 그것이 막혀 있어 새 커밋을 모두 막았음 | `tests/test_test_marks.py` | 요청: 2026-12-26 |
