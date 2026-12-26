@@ -111,7 +111,7 @@ SAME_DAY_NOTE = "같은 날의 배송 완료 주문은 한 번의 구매로 묶�
 
 def notes_of(ir: IR, ontology: Ontology) -> list[str]:
     kinds = (_overlap_notes, _dimension_notes, _disordered_notes, _month_end_notes, _cut_week_notes,
-             _same_day_notes)
+             _same_day_notes, _judged_only_notes)
     return [note for notes in kinds for note in notes(ir, ontology)]
 
 
@@ -138,6 +138,17 @@ def _overlap_notes(ir: IR, ontology: Ontology) -> list[str]:
         if any(ontology.counts_again(item, node.concept) for node in nodes):
             names[label_of(item)] = None
     return [f"{name}: 한 대상을 여러 행에서 셀 수 있어, 행의 합이 전체보다 클 수 있다." for name in names]
+
+
+def _judged_only_notes(ir: IR, ontology: Ontology) -> list[str]:
+    """업무 규칙이 일부 대상만 판정하면(`applies_when`) 그 대상을 알린다. 주문 상태는 `basis_of`가 낸다."""
+    refs = referenced_ids(ir)
+    read = [id_ for kind, id_ in refs if kind == "rule"]
+    metrics = [metric for kind, id_ in refs if kind == "metric" for metric in ontology.base_metrics(id_)]
+    read += [item.rule for metric in metrics for item in metric.default_filters]
+    judged = [rule for id_ in read for rule in ontology.rule_chain(id_)[1:] if rule.scope.concept != "order"]
+    texts = [rule.description.split(". ")[0].strip().rstrip(".") for rule in judged]
+    return [f"{text}만 판정했다." for text in dict.fromkeys(texts)]
 
 
 def _same_day_notes(ir: IR, ontology: Ontology) -> list[str]:

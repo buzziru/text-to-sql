@@ -1,6 +1,6 @@
 """`validate`를 통과한 IR을 SQL로 옮긴다. 옮기는 규칙은 `ontology/CLAUDE.md`에 있다."""
 
-from collections.abc import Collection, Sequence
+from collections.abc import Collection, Iterable, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import timedelta
 
@@ -98,6 +98,7 @@ class SpreadColumn:
     place: int
     null_label: str
     missing: int | None
+    divides_columns: bool
 
 
 @dataclass(frozen=True)
@@ -137,8 +138,17 @@ class Compiled:
         names = [name for i, name in enumerate(self.columns[:self.dimensions]) if i != place]
         names += [self.spread.null_label if value is None else str(value) for value in values]
         return names, [
-            (*kept, *(found.get(value, self.spread.missing) for value in values)) for kept, found in cells.items()
+            (*kept, *(found.get(value, self._missing(value, found, cells.values())) for value in values))
+            for kept, found in cells.items()
         ]
+
+    def _missing(
+        self, value: object, row: dict[object, object], rows: Iterable[dict[object, object]]
+    ) -> int | None:
+        """집계할 행이 없는 칸의 값. 분모를 함께 쓰는 칸이 모두 비었으면 분모가 0이라 이 칸도 비운다."""
+        assert self.spread is not None
+        peers = (found.get(value) for found in rows) if self.spread.divides_columns else row.values()
+        return None if all(peer is None for peer in peers) else self.spread.missing
 
     def sql(self, dialect: str = DIALECT) -> str:
         return self.query.sql(dialect=dialect, pretty=True)
@@ -354,9 +364,11 @@ class _Table:
             return None
         [metric] = self._ir.shown_metrics
         [use] = [use for use in self._ir.metric_uses() if use.name == metric.ref and use.per is None][:1]
-        fills = self._is_filled(use) and not metric.calc and metric.each is None
+        shares = [calc for calc in metric.calc if isinstance(calc, Share)]
+        fills = self._is_filled(use) and metric.each is None and metric.calc in ([], shares[:1])
+        by_column = any(spread.dimension in calc.within for calc in shares)
         label = next(iter(self._empty_names[spread.dimension]), "값 없음")
-        return SpreadColumn(self.names.index(spread.dimension), label, 0 if fills else None)
+        return SpreadColumn(self.names.index(spread.dimension), label, 0 if fills else None, by_column)
 
     def dimension_test(self, having: DimensionHaving) -> exp.Expr:
         """결과 행의 차원값에 거는 조건. 빈 값은 그 이름을 값으로 본다."""

@@ -7,6 +7,9 @@ aliases:
   - 고객 주
   - 고객 지역
 
+description: >
+  주문의 배송지다. 고객 한 명이 여러 곳에서 주문했으면 곳마다 센다.
+
 source:
   concept: order_customer
   attribute: customer_state

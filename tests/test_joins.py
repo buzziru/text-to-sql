@@ -267,6 +267,10 @@ def test_default_filters_and_prerequisite_rules_are_joined() -> None:
     assert [join.right.table for join in result.joins] == ["gold.fact_orders"]
 
 
+def test_repeat_within_judges_only_observable_customers() -> None:
+    assert [item.id for item in ONTOLOGY.rule_chain("repeat_within")] == ["repeat_within", "observable"]
+
+
 def test_per_concept_is_treated_as_a_grouping() -> None:
     condition = MetricFilter(kind="metric", metric="order_count", per="seller", op=Op.GTE, value=2)
     assert plan("order_count", per="seller").distinct_key == ("order_id",)

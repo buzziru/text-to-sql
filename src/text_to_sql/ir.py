@@ -1120,6 +1120,7 @@ class Spread(_Model):
     주 3개를 열로 보려면 `dimensions`에 주문 요일과 customer_state를 두고 `spread`에 customer_state와 3을
     적는다. `n`이 없으면 모든 값이 열이 된다. 질문이 열이나 교차표를 말했을 때만 쓴다. "표로 보여 줘"만으로는
     쓰지 않는다. 그때는 두 차원을 모두 행으로 둔다. 열마다 조건을 적을 수 있으면 지표별 `filters`로도 된다.
+    집계할 행이 없는 칸은 개수와 합, 그 비중이면 0이고 그 밖의 지표는 빈 값이다.
     """
 
     dimension: str

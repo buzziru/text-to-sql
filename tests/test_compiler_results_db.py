@@ -1625,6 +1625,42 @@ def test_spread_puts_values_in_columns(con: duckdb.DuckDBPyConnection, case: Spr
     assert same_result(con.sql(FACTS + case.sql).fetchall(), rows, 1, [0])
 
 
+class BlankCell(NamedTuple):
+    calc: list[dict[str, Any]]
+    metric: str
+    blank: int | None
+
+
+BLANK_CELLS = {
+    "count": BlankCell([], "payment_count", 0),
+    "sum": BlankCell([], "payment_amount", 0),
+    "share_of_row": BlankCell([{**SHARE, "within": ["customer_state"]}], "payment_amount", 0),
+    "share_of_column": BlankCell([{**SHARE, "within": ["payment_type"]}], "payment_amount", 0),
+    "ratio": BlankCell([{"type": "divide", "metric": "order_count"}], "payment_amount", None),
+}
+
+
+@pytest.mark.parametrize("case", BLANK_CELLS.values(), ids=BLANK_CELLS.keys())
+def test_cells_without_rows_follow_the_metric(con: duckdb.DuckDBPyConnection, case: BlankCell) -> None:
+    result = compiled({
+        "metrics": [{"id": case.metric, "name": "value", "calc": case.calc}],
+        "dimensions": [STATE, {"id": "payment_type"}], "spread": {"dimension": "payment_type"},
+    })
+    names, rows = result.shown(con.sql(result.sql()).fetchall())
+    (roraima,) = [dict(zip(names, row, strict=True)) for row in rows if row[0] == "RR"]
+    assert roraima["voucher"] == case.blank
+    assert roraima["credit_card"]
+
+
+def test_share_is_blank_when_its_denominator_is_zero() -> None:
+    result = compiled({
+        "metrics": [{"id": "payment_amount", "name": "value", "calc": [{**SHARE, "within": ["customer_state"]}]}],
+        "dimensions": [STATE, {"id": "payment_type"}], "spread": {"dimension": "payment_type"},
+    })
+    _, rows = result.shown([("A", "x", None, 1), ("B", "x", 0.4, 1), ("B", "y", 0.6, 2)])
+    assert rows == [("A", None, None), ("B", 0.4, 0.6)]
+
+
 class SameDayCase(NamedTuple):
     query: dict[str, Any]
     noted: bool
@@ -1646,6 +1682,39 @@ SAME_DAY_CASES = [
 @pytest.mark.parametrize("case", SAME_DAY_CASES)
 def test_merging_orders_of_a_day_is_noted(case: SameDayCase) -> None:
     assert (SAME_DAY_NOTE in compiled(case.query).notes) == case.noted
+
+
+class JudgedCase(NamedTuple):
+    query: dict[str, Any]
+    noted: bool
+
+
+JUDGED_CASES = {
+    "rate": JudgedCase({"metrics": [{"id": "repeat_rate_within", "params": {"days": 90}}]}, True),
+    "count": JudgedCase({"metrics": [{"id": "repeat_customer_count_within", "params": {"days": 90}}]}, True),
+    "filter": JudgedCase(
+        {"metrics": [{"id": "product_amount"}],
+         "filters": [{"kind": "segment", "rule": "repeat_within", "params": {"days": 90}}]}, True),
+    "late_orders": JudgedCase({"metrics": [{"id": "late_order_count"}]}, False),
+}
+
+
+@pytest.mark.parametrize("case", JUDGED_CASES.values(), ids=JUDGED_CASES.keys())
+def test_customers_a_rule_can_judge_are_noted(case: JudgedCase) -> None:
+    assert any("관측 종료일" in note for note in compiled(case.query).notes) == case.noted
+
+
+def test_repeat_count_and_rate_use_the_same_customers(con: duckdb.DuckDBPyConnection) -> None:
+    days = {"days": 90}
+    result = compiled({"metrics": [
+        {"id": "repeat_customer_count_within", "params": days}, {"id": "observable_customer_count", "params": days},
+        {"id": "repeat_rate_within", "params": days},
+        {"id": "customer_count", "name": "chosen", "filters": [
+            {"kind": "segment", "rule": "repeat_within", "params": days}]},
+    ]})
+    ((repeated, observable, rate, chosen),) = con.sql(result.sql()).fetchall()
+    assert rate == repeated / observable
+    assert chosen == repeated
 
 
 def test_notes_of_the_dimension_are_shown_once() -> None:
