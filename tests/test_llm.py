@@ -49,7 +49,7 @@ def test_system_message_and_schema_are_cached_together() -> None:
     [request] = sent
     [system] = request["system"]
     assert system["text"].startswith("지시\n")
-    assert json.dumps(SCHEMA.json_schema(), separators=(",", ":")) in system["text"]
+    assert "type Response = Record<string, integer>" in system["text"]
     assert system["cache_control"] == {"type": "ephemeral"}
     assert request["messages"] == [{"role": "user", "content": "질문"}]
     assert model.calls == [Usage(input=10, output=20, cache_write=30, cache_read=40)]

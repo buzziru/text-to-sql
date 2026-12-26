@@ -1,6 +1,5 @@
 """LLM 제공자를 부르는 어댑터."""
 
-import json
 import os
 from collections.abc import Sequence
 from dataclasses import dataclass, field
@@ -16,6 +15,8 @@ from openai.types.chat import (
     ChatCompletionUserMessageParam,
 )
 from pydantic import TypeAdapter, ValidationError
+
+from text_to_sql.schema_types import type_definitions
 
 type Effort = Literal["low", "medium", "high", "xhigh", "max"]
 
@@ -193,7 +194,7 @@ def _gemma(api_key: str) -> OpenAICompatibleLLM:
 
 
 def _system_with_schema[T](messages: Sequence[Message], response_schema: TypeAdapter[T]) -> str:
-    schema = json.dumps(response_schema.json_schema(), ensure_ascii=False, separators=(",", ":"))
+    schema = type_definitions(response_schema.json_schema())
     system = [message.content for message in messages if message.role == "system"]
     return "\n".join([*system, "## 응답 스키마\n", schema])
 
