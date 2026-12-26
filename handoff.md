@@ -68,6 +68,15 @@
 
 ## 다음 작업 PR에 함께 넣을 것
 
+- PR 전 검토 2라운드(`0f43d49`, ready)와 평가 r18의 should. 앞의 넷은 LLM이 받는 글이라 고치면 다시 재야 한다.
+  - `MetricRef` 설명이 `running_total` 뒤에 `minus`만 둔다고 적음(`divide`도 받음).
+  - `Step` 설명에 `along` 값이 빈 행은 이웃으로 보지 않는다는 말이 없음.
+  - `Change` 설명에 `pct_change`가 비율(30% 감소는 -0.3)이라는 말이 없음. 되짚기는 절댓값 5 미만을 묻지 않는다.
+  - `Divide` 설명은 IR에서 붙인 이름을 받는다고 하지만 `ValueAggregate`의 이름은 거절함(r18 F7). 받을지 함께 정한다.
+  - `running_total`의 `largest_first`에 묶음마다 누적하는 `within`이 없음. 지금은 `share within` 뒤에 쓰면 거절한다.
+  - `ontology/CLAUDE.md`의 "값 없음" 묶음 설명에, 지표가 모두 비었거나 0이면 그 행을 결과에서 뺀다는 예외를 적기.
+  - `.claude/cloud/start.sh`가 이어 연 세션(resume, clear, compact)에서는 `origin/main`을 받지 않음. `resume_branch.py`를 부르기 전에 `git fetch -q origin +refs/heads/main:refs/remotes/origin/main`을 넣는다(변경 이력도).
+  - `docs/ideas.md`의 "6%쯤만 준다"는 수치를 기록 층으로 옮기거나 빼기.
 - Databricks 방언을 확인할 때 경과 기간의 `month`를 본다. DuckDB의 `DATE_DIFF`는 달의 경계를 세는데, Databricks의 `DATEDIFF(MONTH, ...)`는 꽉 찬 달을 세는 것으로 안다(문서로 확인하지 않음).
 - 이미 막힌 답에서 난 양쪽 수정을 세션을 시작할 때 알릴지 사용자가 정한다(#56 남은 지적 3).
 - 안내를 조건으로 짐작하지 않고 결과에 나온 주마다 판정하는 방안을 4단계에서 함께 할지 사용자에게 묻는다(#50 첫 댓글).
