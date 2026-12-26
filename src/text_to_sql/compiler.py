@@ -625,15 +625,17 @@ class _Table:
             subtracted = self._calculated(calc.metric, calc, divided, before)
             difference = exp.paren(self._calculated(metric, measure, earlier, before)) - exp.paren(subtracted)
             return exp.Abs(this=difference) if calc.absolute else difference
-        if isinstance(calc, MovingAverage) and self._widened_from is None:
+        value = self._calculated(metric, measure, earlier, before)
+        if isinstance(calc, MovingAverage):
             shown = next(item for item in self._ir.metrics if item is measure)
-            if (first := self._first_period(shown, calc)) is not None:
-                self.value(metric, measure)
+            first = self._first_period(shown, calc) if self._widened_from is None else None
+            if first is None:
+                value = self._in_its_periods(value, shown, calc)
+            else:
                 wide = self._widened(shown, calc, first)
                 table = compile_ir(wide, self._ontology, widened_from=first).query.subquery("widened")
                 columns = [*map(_output, self.names), _output(shown.ref).as_(VALUE, quoted=True)]
                 return self._column(_Part(exp.select(*columns).from_(table), self.names, adds_rows=False), False)
-        value = self._calculated(metric, measure, earlier, before)
         if isinstance(calc, Divide):
             return ratio(value, self.value(calc.metric, calc, before))
         if isinstance(calc, Share):
@@ -675,6 +677,24 @@ class _Table:
         unit = PeriodUnit(ref.grain.value)
         begins = [moved_back(period_start(max(starts), unit), count, unit) for count in range(-1, calc.n)]
         return min((day for day in begins if day >= analysis_start), default=None)
+
+    def _in_its_periods(self, value: exp.Expr, metric: ResultMetric, calc: MovingAverage) -> exp.Expr:
+        """지표에 건 기간 조건이 받지 않는 기간의 값을 비운다. 그런 기간의 행은 다른 지표가 만든다."""
+        ref = self._averaged_time(metric, calc)
+        filters = [*self._ir.filters, *metric.filters]
+        is_limited = any(
+            (isinstance(item, TimeRangeFilter) and item.dimension == ref.id)
+            or (isinstance(item, DimensionFilter) and item.dimension.id == ref.id)
+            for item in filters
+        )
+        if ref.id is None or ref.grain is None or ref.grain.is_extracted or not is_limited:
+            return value
+        key = _output(ref.ref, _KEYS)
+        after = exp.cast(exp.Max(this=key) + _interval(1, ref.grain), "DATE")
+        bounds = exp.select(exp.Min(this=key).as_("first"), after.as_("last")).from_(_KEYS)
+        days, day = days_between(bounds, filters, ref.id, self._ontology)
+        periods = days.select(_shown_time(day, ref.grain).as_(ref.ref, quoted=True))
+        return exp.Case(ifs=[exp.If(this=key.copy().isin(query=periods), true=value)])
 
     def _averaged_time(self, metric: ResultMetric, calc: MovingAverage) -> DimensionRef:
         [ref] = [ref for ref in metric.split(self.dimensions) if ref.ref == calc.along]

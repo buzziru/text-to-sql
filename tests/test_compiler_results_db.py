@@ -655,7 +655,34 @@ CALC_CASES = [
               WHERE day >= '2018-01-01' AND day < '2018-07-01')
         SELECT k.day, (SELECT IF({}, COUNT(*) / 7, NULL) FROM m WHERE m.day BETWEEN k.day - 6 AND k.day)
         FROM k""",
-        "TRUE", "k.day >= '2018-01-07' AND FALSE",
+        "TRUE", "k.day - 6 >= (SELECT MIN(day) FROM m WHERE day >= '2017-12-26')",
+    ),
+    Case(
+        "moving_average_is_blank_outside_the_range_of_its_own_metric",
+        {"metrics": [{"id": "order_count"},
+                     {"id": "order_count", "name": "average", "filters": [during("2018-01-01", "2018-04-01")],
+                      "calc": [{"type": "moving_average", "along": "purchase_date", "n": 3}]}],
+         "dimensions": [MONTH], "filters": [during("2017-07-01", "2018-07-01")]},
+        """
+        , m AS (SELECT mon, COUNT(*) AS n FROM d GROUP BY 1)
+        SELECT a.mon, a.n, (SELECT IF(a.mon BETWEEN '2018-01-01' AND '2018-03-01' {}, AVG(b.n), NULL) FROM m b
+                            WHERE b.mon BETWEEN a.mon - INTERVAL 2 MONTH AND a.mon)
+        FROM m a WHERE a.mon >= '2017-07-01' AND a.mon < '2018-07-01'""",
+        "", "OR TRUE",
+    ),
+    Case(
+        "moving_average_is_blank_after_its_range_where_another_date_makes_the_row",
+        {"metrics": [{"id": "order_count", "name": "average",
+                      "calc": [{"type": "moving_average", "along": "purchase_date", "n": 3}]},
+                     {"id": "order_count", "name": "delivered", "split_by": {"purchase_date": "delivered_date"}}],
+         "dimensions": [MONTH], "filters": [HALF]},
+        """
+        , m AS (SELECT mon, COUNT(*) AS n FROM d WHERE purchased_at < '2018-07-01' GROUP BY 1),
+        t AS (SELECT DATE_TRUNC('month', delivered_at)::DATE AS mon, COUNT(*) AS n FROM d
+              WHERE purchased_at >= '2018-01-01' AND purchased_at < '2018-07-01' GROUP BY 1)
+        SELECT t.mon, (SELECT IF(t.mon < '2018-07-01' {}, SUM(b.n) / 3, NULL) FROM m b
+                       WHERE b.mon BETWEEN t.mon - INTERVAL 2 MONTH AND t.mon), t.n FROM t""",
+        "", "OR t.mon < '2018-09-01'",
     ),
     Case(
         "moving_average_along_the_months_until_delivery",
@@ -1391,8 +1418,8 @@ BY_VALUE_CASES = [
          "having": [{"dimension": "seller_city", "op": "is_null"}],
          "order_by": [{"by": "order_count", "direction": "desc"}], "limit": {"n": 5}},
         """SELECT '상품 없는 주문', '상품 없는 주문', COUNT(*) FROM silver.orders
-        WHERE order_id NOT IN (SELECT order_id FROM silver.order_items) HAVING {}""",
-        "TRUE", "FALSE",
+        WHERE order_id NOT IN (SELECT order_id FROM silver.order_items) {}""",
+        "", "AND order_status = 'delivered'",
     ),
     Case(
         "empty_category_does_not_mean_orders_without_products",
