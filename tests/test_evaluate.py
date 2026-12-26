@@ -35,6 +35,15 @@ def test_gold_answers_are_right(question: Question, con: duckdb.DuckDBPyConnecti
         assert graded(question, SqlAnswer(kind="answer", sql=sql), con) == Grade(True)
 
 
+@pytest.mark.parametrize(
+    "question", [q for q in QUESTIONS if q.kind == "normal" and not q.ir], ids=lambda question: question.id
+)
+def test_answers_are_graded_without_gold_ir(question: Question, con: duckdb.DuckDBPyConnection) -> None:
+    sql = question.sql[0]
+    assert graded(question, SqlAnswer(kind="answer", sql=sql), con) == Grade(True)
+    assert graded(question, SqlAnswer(kind="answer", sql=f"SELECT * FROM ({sql}) LIMIT 0"), con) == Grade(False)
+
+
 def clarification(*terms: str) -> Clarification:
     options = ["가", "나"]
     return Clarification.model_validate(

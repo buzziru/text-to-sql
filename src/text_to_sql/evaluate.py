@@ -75,7 +75,10 @@ def confidence(right: float, total: int) -> tuple[float, float]:
 
 
 def _is_right(question: Question, rows: Sequence[Row], run: Run, ontology: Ontology) -> bool:
+    """정답 IR이 없는 문항은 모든 열의 값을 견주고 행 순서는 보지 않는다."""
     blanks = {TOTAL}.union(*(ontology.null_labels(id_) for id_ in ontology.dimensions))
+    if not question.ir:
+        return any(same_answer(run(sql), rows, 0, blanks=blanks) for sql in question.sql)
     for ir, sql in zip(question.ir, question.sql, strict=True):
         spread = ir.spread.dimension if ir.spread else None
         dimensions = [ref for ref in with_grouped(ir.dimensions, ontology) if ref.ref != spread]
