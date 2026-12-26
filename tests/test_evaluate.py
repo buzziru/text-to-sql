@@ -14,7 +14,7 @@ from text_to_sql.evaluate import Grade, Question, confidence, grade, load_questi
 from text_to_sql.ir import IR
 from text_to_sql.response import Answer, Clarification, Rejection
 
-QUESTIONS = [question for name in ("dev", "test") for question in load_questions(EVAL / f"{name}.jsonl")]
+QUESTIONS = [question for path in sorted(EVAL.glob("*.jsonl")) for question in load_questions(path)]
 BY_ID = {question.id: question for question in QUESTIONS}
 
 
