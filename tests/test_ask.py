@@ -81,6 +81,7 @@ def test_choice_left_out_is_asked_once_and_a_broken_second_answer_is_not_used() 
 
 YEAR = {"kind": "time_range", "dimension": "purchase_date", "start": "2017-01-01", "end": "2018-01-01"}
 REPEAT = {"kind": "metric", "metric": "order_count", "per": "customer", "op": ">=", "value": 2}
+SP = {"kind": "dimension", "dimension": {"id": "customer_state"}, "op": "=", "value": "SP"}
 CUSTOMERS = {"id": "customer_count"}
 SHARE = {"id": "payment_amount", "name": "share", "calc": [{"type": "share"}]}
 AMOUNT = {"id": "payment_amount"}
@@ -101,6 +102,15 @@ REVISIONS = {
         {"metrics": [CUSTOMERS], "filters": [YEAR, REPEAT]}, {"metrics": [CUSTOMERS], "filters": [YEAR]}, False),
     "값을 물어 열을 더함": Revised(
         {**BY_TYPE, "metrics": [SHARE]}, {**BY_TYPE, "metrics": [AMOUNT, {**SHARE, "name": "ratio"}]}, True),
+    "기간을 물어 minus까지 기간을 더함": Revised(
+        {"metrics": [CUSTOMERS], "filters": [YEAR, {**REPEAT, "minus": {"metric": "order_count", "filters": [SP]}}]},
+        {"metrics": [CUSTOMERS], "filters": [YEAR, {
+            **REPEAT, "filters": [YEAR], "minus": {"metric": "order_count", "filters": [YEAR, SP]}}]}, True),
+    "기간을 물어 기간을 더하며 조건의 순서를 바꿈": Revised(
+        {"metrics": [CUSTOMERS], "filters": [YEAR, SP, REPEAT]},
+        {"metrics": [CUSTOMERS], "filters": [{**REPEAT, "filters": [YEAR]}, SP, YEAR]}, True),
+    "값을 물어 감춘 열을 보임": Revised(
+        {**BY_TYPE, "metrics": [SHARE, {**AMOUNT, "hidden": True}]}, {**BY_TYPE, "metrics": [SHARE, AMOUNT]}, True),
     "값을 물었는데 비중을 지움": Revised({**BY_TYPE, "metrics": [SHARE]}, {**BY_TYPE, "metrics": [AMOUNT]}, False),
 }
 

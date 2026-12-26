@@ -893,8 +893,9 @@ class Divide(Measure):
     `ValueAggregate`에 붙인 이름은 적지 못한다.
 
     `filters`, `split_by`, `each`는 `Minus`처럼 나눌 지표에만 걸린다(그날 판매 수를 앞 기간의
-    하루 평균으로 나눔). `split_by`를 적지 않으면 열에 있는 같은 지표의 것을 따른다. 두 지표의 `filters`와 `split_by`가
-    같고 온톨로지에 그 비율 지표가 있으면 그 지표를 쓴다.
+    하루 평균으로 나눔). `split_by`를 적지 않으면 열에 있는 같은 지표의 것을 따른다. 같은
+    지표의 열이 둘 이상이거나 그 열이 `null`로 나누지 않은 값이면 따르지 않는다. 두 지표의 `filters`와
+    `split_by`가 같고 온톨로지에 그 비율 지표가 있으면 그 지표를 쓴다.
     같은 지표를 더 넓은 묶음의 값으로 나눌 때는 `share`를 쓴다. 행마다의 비율 옆에 전체 비율을 놓으려면
     나누어질 지표와 `divide`의 `split_by`에 모두 `null`을 적는다.
 
@@ -1120,7 +1121,8 @@ class Spread(_Model):
     주 3개를 열로 보려면 `dimensions`에 주문 요일과 customer_state를 두고 `spread`에 customer_state와 3을
     적는다. `n`이 없으면 모든 값이 열이 된다. 질문이 열이나 교차표를 말했을 때만 쓴다. "표로 보여 줘"만으로는
     쓰지 않는다. 그때는 두 차원을 모두 행으로 둔다. 열마다 조건을 적을 수 있으면 지표별 `filters`로도 된다.
-    집계할 행이 없는 칸은 개수와 합, 그 비중이면 0이고 그 밖의 지표는 빈 값이다.
+    집계할 행이 없는 칸은 개수와 합, 그 비중이면 0이고 그 밖의 지표는 빈 값이다. 지표에 `having`을 걸면 조건에
+    맞지 않는 칸과 집계할 행이 없는 칸이 모두 빈 값이다.
     """
 
     dimension: str
@@ -1188,6 +1190,7 @@ def _dimension_refs(dimensions: list[object]) -> dict[str, str]:
         (item, item) if isinstance(item, str) else (item.get("id"), item.get("name") or item.get("id"))
         for item in dimensions if isinstance(item, str | dict)
     ]
+    pairs = [(id_, ref) for id_, ref in pairs if isinstance(id_, str | None) and isinstance(ref, str)]
     ids = [id_ for id_, _ in pairs]
     by_id = {id_: ref for id_, ref in pairs if id_ and ref and ids.count(id_) == 1}
     return by_id | {ref: ref for _, ref in pairs if ref}
@@ -1288,14 +1291,17 @@ class IR(_Model):
     def _move_named_filters(cls, data: object) -> object:
         """`filters`에 결과 차원의 이름으로 적은 조건을 `having`으로 옮긴다.
 
-        `calc`, `totals`, `spread`가 있으면 어디에 거느냐에 따라 값이 달라지므로 옮기지 않는다.
+        `calc`, `totals`, `spread`가 있거나 `split_by`로 나누지 않은 지표가 있으면 어디에 거느냐에 따라 값이
+        달라지므로 옮기지 않는다.
         """
         if not isinstance(data, dict) or data.get("totals") or data.get("spread"):
             return data
         metrics, dimensions, filters = (data.get(key) or [] for key in ("metrics", "dimensions", "filters"))
         if not all(isinstance(items, list) for items in (metrics, dimensions, filters)):
             return data
-        if any(isinstance(item, dict) and item.get("calc") for item in metrics):
+        columns = [item for item in metrics if isinstance(item, dict)]
+        splits = [split for item in columns if isinstance(split := item.get("split_by"), dict)]
+        if any(item.get("calc") for item in columns) or any(None in split.values() for split in splits):
             return data
         names = {item["name"] for item in dimensions if isinstance(item, dict) and isinstance(item.get("name"), str)}
         moved = [item for item in filters if _named_dimension(item) in names]
@@ -1312,7 +1318,6 @@ class IR(_Model):
     def _check(self) -> Self:
         object.__setattr__(self, "filters", self._with_chosen_entities())
         object.__setattr__(self, "having", self._with_columns_resolved())
-        object.__setattr__(self, "totals", self._with_needed_totals())
         self._check_divisor_names()
         object.__setattr__(self, "metrics", self._with_divisors_resolved())
         dimension_refs = [d.ref for d in self.dimensions]
@@ -1497,12 +1502,6 @@ class IR(_Model):
         """등급을 매길 개체를 고른 조건을 결과 전체에도 건다."""
         chosen = [item for ref in self.dimensions if isinstance(ref, EntityDimension) for item in ref.chosen_by]
         return [*self.filters, *(item for i, item in enumerate(chosen) if item not in [*self.filters, *chosen[:i]])]
-
-    def _with_needed_totals(self) -> Literal["all", "shown"] | None:
-        """차원마다 값 하나만 남긴 결과는 한 행이라, 보이는 행의 합계가 그 행과 같으므로 뺀다."""
-        fixed = {item.dimension for item in self.having if isinstance(item, DimensionHaving) and item.op == "="}
-        one_row = bool(self.dimensions) and {d.ref for d in self.dimensions} <= fixed
-        return None if self.totals == "shown" and one_row else self.totals
 
     def _with_columns_resolved(self) -> list[Having | ColumnHaving | DimensionHaving]:
         """`Having.metric`에 적은 지표 이름을 그 열에 거는 조건으로 바꾼다."""

@@ -2,6 +2,7 @@
 
 from collections.abc import Iterator
 
+from text_to_sql.compare import ir_key
 from text_to_sql.ir import (
     IR,
     Change,
@@ -11,6 +12,7 @@ from text_to_sql.ir import (
     DimensionRef,
     Divide,
     EntityDimension,
+    Filter,
     MetricFilter,
     MetricRef,
     Minus,
@@ -46,18 +48,25 @@ def changes_not_asked(before: Response, after: Response, doubts: list[str], onto
         if _without_inner_ranges(before.ir) != _without_inner_ranges(after.ir):
             return ["개체별 집계의 기간을 물었는데 다른 것을 바꿨다"]
     elif set(doubts) <= set(_values_left_out(before.ir)):
-        kept = [metric.model_dump(exclude={"name"}) for metric in after.ir.metrics]
-        if any(metric.model_dump(exclude={"name"}) not in kept for metric in before.ir.metrics):
+        kept = [metric.model_dump(exclude={"name", "hidden"}) for metric in after.ir.metrics]
+        if any(metric.model_dump(exclude={"name", "hidden"}) not in kept for metric in before.ir.metrics):
             return ["값의 열을 물었는데 있던 지표를 바꿨다"]
     return []
 
 
 def _without_inner_ranges(ir: IR) -> str:
-    """개체별 집계의 `filters`에서 기간을 뺀 IR."""
+    """개체별 집계와 그 `minus`, `divide`의 `filters`에서 기간을 뺀 IR의 `ir_key`."""
     copied = ir.model_copy(deep=True)
     for item, _ in copied.entities():
-        item.filters[:] = [inside for inside in item.filters if not isinstance(inside, TimeRangeFilter)]
-    return copied.model_dump_json()
+        for filters in _entity_scopes(item):
+            filters[:] = [inside for inside in filters if not isinstance(inside, TimeRangeFilter)]
+    return ir_key(copied)
+
+
+def _entity_scopes(item: PerEntity) -> list[list[Filter]]:
+    """개체별 집계가 쓰는 `filters`. `minus`와 `divide`는 따로 적은 것만 낸다."""
+    operands = [operand.filters for operand in (item.minus, item.divide) if operand is not None]
+    return [item.filters, *(filters for filters in operands if filters is not None)]
 
 
 def _ranges_left_out(ir: IR, ontology: Ontology) -> Iterator[str]:
@@ -75,13 +84,15 @@ def _ranges_left_out(ir: IR, ontology: Ontology) -> Iterator[str]:
             inner = [(item, per) for item, per in ir.entities() if not isinstance(item, MetricFilter)] + inner
         for item, per in inner:
             written = "filters" in item.model_fields_set
-            has_range = any(isinstance(inside, TimeRangeFilter) for inside in item.filters)
             loose = [used for used in ranges if all(
                 ontology.graph.fan_outs(concept, ontology.dimension_concept(used)) for concept in per_concepts(per)
             )]
             if not loose:
                 continue
-            if not written or (item.filters and not has_range):
+            if not written or any(
+                filters and not any(isinstance(inside, TimeRangeFilter) for inside in filters)
+                for filters in _entity_scopes(item)
+            ):
                 yield (
                     f"per {per}, metric {item.metric}의 filters에 기간이 없어 전체 기간으로 집계한다. "
                     f"바깥의 {', '.join(loose)} 범위는 여기에 걸리지 않는다. 같은 기간으로 집계하려면 이미 "

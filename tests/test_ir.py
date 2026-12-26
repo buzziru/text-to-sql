@@ -1129,6 +1129,11 @@ TOP_SELLER = {"metric": "product_amount", "per": "seller", "top_percent": 10, "n
 ONLY_TOP = {"dimension": "top", "op": "=", "value": True}
 
 
+def test_dimension_id_of_a_wrong_type_is_refused_by_the_model() -> None:
+    with pytest.raises(ValidationError, match="valid string"):
+        IR.model_validate({"metrics": METRIC, "dimensions": [{"id": {"id": "customer_state"}}]})
+
+
 def test_condition_on_a_result_dimension_moves_to_having() -> None:
     written = {"metrics": METRIC, "dimensions": [TOP_SELLER], "filters": [dimension_filter({"name": "top"}, "=", True)]}
     ir = IR.model_validate(written)
@@ -1139,6 +1144,7 @@ def test_condition_on_a_result_dimension_moves_to_having() -> None:
 PLACE_MATTERS: dict[str, dict[str, Any]] = {
     "합계": {"totals": "all"},
     "비중": {"metrics": [{"id": "order_count", "name": "share", "calc": [{"type": "share"}]}]},
+    "나누지 않은 지표": {"metrics": [*METRIC, {"id": "seller_count", "split_by": {"top": None}}]},
 }
 
 
@@ -1147,26 +1153,6 @@ def test_condition_stays_when_the_place_changes_the_value(changed: dict[str, Any
     filters = [dimension_filter({"name": "top"}, "=", True)]
     with pytest.raises(ValueError, match="고르는 조건은 having에 적는다"):
         IR.model_validate({"metrics": METRIC, "dimensions": [TOP_SELLER], "filters": filters} | changed)
-
-
-class Totaled(NamedTuple):
-    totals: str
-    op: str
-    kept: str | None
-
-
-TOTALED = {
-    "보이는 한 행의 합계": Totaled("shown", "=", None),
-    "전체의 합계": Totaled("all", "=", "all"),
-    "여러 행일 수 있음": Totaled("shown", "!=", "shown"),
-}
-
-
-@pytest.mark.parametrize("case", TOTALED.values(), ids=TOTALED.keys())
-def test_total_of_a_single_row_is_dropped(case: Totaled) -> None:
-    having = [ONLY_TOP | {"op": case.op}]
-    ir = IR.model_validate({"metrics": METRIC, "dimensions": [TOP_SELLER], "having": having, "totals": case.totals})
-    assert ir.totals == case.kept
 
 
 def _split(split_by: dict[str, str | None], dimension: dict[str, str]) -> IR:

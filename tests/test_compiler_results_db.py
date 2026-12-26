@@ -1617,7 +1617,28 @@ ORDERS_BY_MONTH: dict[str, Any] = {
         """SELECT customer_state, COUNT(*) FILTER (mon = '2018-01-01'), COUNT(*) FILTER (mon = '2018-02-01')
         FROM d WHERE purchased_at >= '2018-01-01' AND purchased_at < '2018-03-01' GROUP BY 1 ORDER BY 1""",
         ["customer_state", "2018-01-01", "2018-02-01"]),
-], ids=["top_values", "share_before_choosing_columns", "every_value"])
+    SpreadCase(
+        {**ORDERS_BY_MONTH, "having": [{"metric": "order_count", "op": ">=", "value": 700}],
+         "spread": {"dimension": "customer_state", "n": 2}},
+        f"""SELECT mon, CASE WHEN sp >= 700 THEN sp END, CASE WHEN rj >= 700 THEN rj END
+        FROM ({TOP_STATES.replace("SP')", "SP') AS sp").replace("RJ')", "RJ') AS rj")}) ORDER BY 1""",
+        ["purchase_date", "SP", "RJ"]),
+    SpreadCase(
+        {**ORDERS_BY_MONTH, "having": [{"dimension": "customer_state", "op": "!=", "value": "SP"}],
+         "spread": {"dimension": "customer_state", "n": 1}},
+        f"SELECT mon, COUNT(*) FILTER (customer_state = 'RJ') FROM d WHERE {IN_HALF} GROUP BY 1 ORDER BY 1",
+        ["purchase_date", "RJ"]),
+    SpreadCase(
+        {**ORDERS_BY_MONTH, "filters": [during("2016-10-01", "2017-02-01")],
+         "spread": {"dimension": "customer_state", "n": 1}},
+        """SELECT m.mon, COUNT(d.mon) FROM (
+            VALUES (DATE '2016-10-01'), (DATE '2016-11-01'), (DATE '2016-12-01'), (DATE '2017-01-01')
+        ) AS m(mon) LEFT JOIN d ON d.mon = m.mon AND d.customer_state = 'SP' GROUP BY 1 ORDER BY 1""",
+        ["purchase_date", "SP"]),
+], ids=[
+    "top_values", "share_before_choosing_columns", "every_value", "cells_cut_by_a_condition_are_blank",
+    "columns_are_chosen_after_a_condition_on_them", "periods_without_rows",
+])
 def test_spread_puts_values_in_columns(con: duckdb.DuckDBPyConnection, case: SpreadCase) -> None:
     result = compiled(case.ir)
     names, rows = result.shown(con.sql(result.sql()).fetchall())
@@ -1764,3 +1785,40 @@ def test_month_without_orders_stays_when_split_by_entity_groups(con: duckdb.Duck
     assert con.sql("SELECT COUNT(*) FROM gold.fact_orders WHERE order_status = 'delivered' "
                    "AND DATE_TRUNC('month', purchased_at) = DATE '2016-11-01'").fetchall() == [(0,)]
     assert [row for row in rows if row[0] == november] == [(november, None, 0)]
+
+
+def test_cell_of_a_share_is_blank_when_its_denominator_has_no_rows() -> None:
+    result = compiled({
+        "metrics": [{"id": "order_count", "calc": [{**SHARE, "within": ["purchase_date", "customer_state"]}]}],
+        "dimensions": [MONTH, {"id": "payment_type"}, STATE], "spread": {"dimension": "customer_state"},
+    })
+    rows = [("1월", "boleto", "SP", 1.0, 1), ("2월", "boleto", "SP", 1.0, 1), ("2월", "voucher", "RJ", 1.0, 2)]
+    assert result.shown(rows)[1] == [
+        ("1월", "boleto", 1.0, None), ("2월", "boleto", 1.0, 0), ("2월", "voucher", 0, 1.0),
+    ]
+
+
+class Totaled(NamedTuple):
+    dimension: dict[str, Any]
+    condition: dict[str, Any]
+    totals: str
+    is_kept: bool
+
+
+TOP_SELLER = {"metric": "product_amount", "per": "seller", "top_percent": 10, "name": "top"}
+TOTALED = {
+    "보이는 한 행의 합계": Totaled(TOP_SELLER, {"dimension": "top", "op": "=", "value": True}, "shown", False),
+    "전체의 합계": Totaled(TOP_SELLER, {"dimension": "top", "op": "=", "value": True}, "all", True),
+    "여러 행일 수 있음": Totaled(TOP_SELLER, {"dimension": "top", "op": "!=", "value": True}, "shown", True),
+    "이름이 같은 도시가 여러 주에 있음": Totaled(
+        {"id": "customer_city"}, {"dimension": "customer_city", "op": "=", "value": "santa rita"}, "shown", True),
+}
+
+
+@pytest.mark.parametrize("case", TOTALED.values(), ids=TOTALED.keys())
+def test_total_of_a_single_row_is_dropped(case: Totaled) -> None:
+    result = compiled({
+        "metrics": [{"id": "order_count"}], "dimensions": [case.dimension], "having": [case.condition],
+        "totals": case.totals,
+    })
+    assert result.has_total == case.is_kept
