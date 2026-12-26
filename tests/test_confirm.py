@@ -21,11 +21,14 @@ class Asked(NamedTuple):
     points: int
 
 
+CHOSEN = {"dimension": "top", "op": "=", "value": True}
+DROP = {"id": "product_amount", "name": "drop", "calc": [
+    {"type": "change", "time_dimension": "purchase_date", "shift": 1, "unit": "month", "output": "pct_change"}]}
 SHARE = {"id": "customer_count", "name": "share", "calc": [{"type": "share"}]}
 
 CASES = {
     "바깥 기간이 걸리지 않는 상위 비율": Asked(
-        {"metrics": [{"id": "product_amount"}], "dimensions": [TOP], "filters": [YEAR]}, 1),
+        {"metrics": [{"id": "product_amount"}], "dimensions": [TOP], "filters": [YEAR], "having": [CHOSEN]}, 1),
     "바깥 기간이 걸리지 않는 개체 조건": Asked({"metrics": CUSTOMERS, "filters": [YEAR, REPEAT]}, 1),
     "지표에 건 기간": Asked({"metrics": [{"id": "customer_count", "filters": [YEAR, REPEAT]}]}, 1),
     "기간을 적음": Asked({"metrics": CUSTOMERS, "filters": [YEAR, {**REPEAT, "filters": [YEAR]}]}, 0),
@@ -46,6 +49,19 @@ CASES = {
         {"metrics": [{"id": "order_count", "calc": [{"type": "divide", "metric": "sellers"}]},
                      {"id": "seller_count", "name": "sellers", "hidden": True}],
          "dimensions": STATE}, 1),
+    "상위와 나머지 가운데 고르지 않음": Asked({"metrics": [{"id": "product_amount"}], "dimensions": [TOP]}, 1),
+    "상위만 고름": Asked({"metrics": [{"id": "product_amount"}], "dimensions": [TOP], "having": [CHOSEN]}, 0),
+    "증감률을 퍼센트로 적음": Asked(
+        {"metrics": [DROP], "dimensions": STATE, "filters": [YEAR],
+         "having": [{"column": "drop", "op": "<", "value": -30}]}, 1),
+    "증감률을 비율로 적음": Asked(
+        {"metrics": [DROP], "dimensions": STATE, "filters": [YEAR],
+         "having": [{"column": "drop", "op": "<", "value": -0.3}]}, 0),
+    "나눌 값만 보임": Asked(
+        {"metrics": [{"id": "product_count"}, {"id": "order_item_count", "name": "each", "calc": [
+            {"type": "divide", "metric": "product_count"}]}]}, 1),
+    "비율만 있음": Asked(
+        {"metrics": [{"id": "order_item_count", "calc": [{"type": "divide", "metric": "product_count"}]}]}, 0),
     "비중만 있고 값이 없음": Asked({"metrics": [SHARE], "dimensions": STATE}, 1),
     "비중 옆에 값이 있음": Asked({"metrics": [SHARE, *CUSTOMERS], "dimensions": STATE}, 0),
     "비중 옆의 값을 숨김": Asked(

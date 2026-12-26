@@ -4,8 +4,12 @@ from collections.abc import Iterator
 
 from text_to_sql.ir import (
     IR,
+    Change,
+    ColumnHaving,
+    DimensionHaving,
     DimensionRef,
     Divide,
+    EntityDimension,
     MetricFilter,
     MetricRef,
     Minus,
@@ -17,13 +21,16 @@ from text_to_sql.ir import (
 from text_to_sql.ontology import Ontology
 from text_to_sql.response import Answer, Response
 
+_LEAST_PERCENT = 5
+
 
 def points_to_confirm(response: Response, ontology: Ontology) -> list[str]:
     """답의 IR에서 적지 않고 넘어간 선택. 적어도 되고 비워도 되는 칸이라 검증에는 걸리지 않는다."""
     if not isinstance(response, Answer):
         return []
     ir = response.ir
-    return [*_ranges_left_out(ir), *_places_left_out(ir, ontology), *_wholes_left_out(ir), *_values_left_out(ir)]
+    return [*_ranges_left_out(ir), *_places_left_out(ir, ontology), *_wholes_left_out(ir), *_values_left_out(ir),
+            *_percents_written_whole(ir), *_top_not_chosen(ir)]
 
 
 def _ranges_left_out(ir: IR) -> Iterator[str]:
@@ -61,14 +68,48 @@ def _wholes_left_out(ir: IR) -> Iterator[str]:
 
 
 def _values_left_out(ir: IR) -> Iterator[str]:
-    """비중 열만 있고 비중을 구한 값의 열은 없는 지표."""
+    """비중을 구한 값이나, 나눌 값은 있는데 나누어질 값의 열이 없는 지표."""
     shown = [metric for metric in ir.shown_metrics if isinstance(metric, MetricRef)]
     plain = {metric.id for metric in shown if not metric.calc}
-    for id_ in dict.fromkeys(metric.id for metric in shown if metric.calc and isinstance(metric.calc[0], Share)):
-        if id_ not in plain:
+    asked: dict[str, None] = {}
+    for metric in shown:
+        first = metric.calc[0] if metric.calc else None
+        if metric.id in plain:
+            continue
+        if isinstance(first, Share) or (isinstance(first, Divide) and first.metric in plain):
+            asked[metric.id] = None
+    for id_ in asked:
+        yield (
+            f"{id_}: 계산한 비중이나 비율만 결과에 나오고 {id_} 값은 나오지 않는다. 질문이 값도 물었으면 calc 없는 "
+            f"{id_}를 metrics에 더하고, 누적 비중과 비중을 함께 물었으면 열을 따로 적는다. 묻지 않았으면 그대로 답한다"
+        )
+
+
+def _percents_written_whole(ir: IR) -> Iterator[str]:
+    """증감률 열에 퍼센트로 적은 것으로 보이는 조건."""
+    rates = {
+        metric.ref
+        for metric in ir.metrics
+        if metric.calc and isinstance(last := metric.calc[-1], Change) and last.output == "pct_change"
+    }
+    for having in ir.having:
+        if isinstance(having, ColumnHaving) and having.column in rates:
+            values = having.value if isinstance(having.value, list) else [having.value]
+            if any(abs(value) >= _LEAST_PERCENT for value in values):
+                yield (
+                    f"{having.column}: 증감률은 비율이라 30% 감소는 -0.3이다. 조건 {having.op} {having.value}이 "
+                    "퍼센트로 적은 것이면 100으로 나눠 적고, 정말 몇 배인지를 뜻하면 그대로 답한다"
+                )
+
+
+def _top_not_chosen(ir: IR) -> Iterator[str]:
+    """상위와 나머지를 나누고 어느 쪽을 볼지 적지 않은 차원."""
+    chosen = {having.dimension for having in ir.having if isinstance(having, DimensionHaving)}
+    for dimension in ir.dimensions:
+        if isinstance(dimension, EntityDimension) and dimension.top_percent and dimension.ref not in chosen:
             yield (
-                f"{id_}: 비중만 결과에 나오고 {id_} 값은 나오지 않는다. 질문이 값도 물었으면 calc 없는 {id_}를 "
-                "metrics에 더하고, 누적 비중과 비중을 함께 물었으면 열을 따로 적는다. 비중만 물었으면 그대로 답한다"
+                f"{dimension.ref}: 상위와 나머지가 모두 행으로 나온다. 질문이 상위만 물었으면 having에 "
+                f"{dimension.ref} = true를 적고, 둘을 견주는 질문이면 그대로 답한다"
             )
 
 
