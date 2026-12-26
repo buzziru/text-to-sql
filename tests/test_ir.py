@@ -194,7 +194,7 @@ INVALID = {
             {"type": "share", "within": ["purchase_date"]}, {"type": "running_total", "largest_first": True}]}],
          "dimensions": [STATE, {"id": "purchase_date", "grain": "month"}]}),
     "서로 다른 순서로 쌓은 값을 뺌": Invalid(
-        "largest_first 뒤에 minus를 쓰지 않고 먼저 뺀다",
+        "largest_first 뒤에 minus를 쓰지 않는다",
         {"metrics": [{"id": "product_amount", "calc": [
             {"type": "running_total", "largest_first": True}, {"type": "minus", "metric": "freight_amount"}]}],
          "dimensions": [STATE]}),

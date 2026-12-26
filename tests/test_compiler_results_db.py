@@ -203,6 +203,21 @@ ENTITY_CASES = [
         "INNER", "LEFT",
     ),
     Case(
+        "value_to_subtract_keeps_the_row_of_customers_without_reviews",
+        {"metrics": [{"id": "review_count", "calc": [
+            {"type": "running_total", "along": "score"}, {"type": "minus", "metric": "order_count"}]}],
+         "dimensions": [{"metric": "average_review_score", "per": "customer", "bins": [3], "name": "score"}]},
+        """, c AS (SELECT customer_unique_id AS u, AVG(review_score) AS a FROM d GROUP BY 1),
+        g AS (SELECT CASE WHEN a < 3 THEN 1 WHEN a >= 3 THEN 2 ELSE 3 END AS k, order_id
+            FROM d LEFT JOIN c ON u = customer_unique_id),
+        n AS (SELECT k, COUNT(DISTINCT review_id) AS reviewed, COUNT(DISTINCT order_id) AS orders
+            FROM g LEFT JOIN silver.order_reviews USING (order_id) GROUP BY 1)
+        SELECT CASE k WHEN 1 THEN '3 미만' WHEN 2 THEN '3 이상' ELSE '값 없음' END,
+        (SUM(reviewed - orders) OVER (ORDER BY k))::BIGINT
+        FROM n {}""",
+        "", "WHERE k < 3",
+    ),
+    Case(
         "last_group_has_no_next_even_with_unsold_products",
         {"metrics": [{"id": "product_count", "calc": [{"type": "step", "along": "amount", "to": "next"}]}],
          "dimensions": [{"metric": "product_amount", "per": "product", "bins": [100], "name": "amount"}]},

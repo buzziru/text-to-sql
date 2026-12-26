@@ -227,6 +227,7 @@ class _Table:
         """행에 지표 값이 있는지. 값이 없는 행에도 수가 나오는 순위와 누적은 계산하기 전의 값만 본다."""
         source = metric if isinstance(metric, ValueAggregate) else metric.id
         values = [self.value(source, metric)]
+        values += [self.value(calc.metric, calc) for calc in metric.calc if isinstance(calc, Minus)]
         if not any(isinstance(calc, (Rank, RunningTotal, MovingAverage)) for calc in metric.calc):
             values.append(calculated)
         return exp.or_(*(_is_filled(metric, value) for value in values))
