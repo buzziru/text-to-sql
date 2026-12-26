@@ -685,6 +685,63 @@ CALC_CASES = [
         "", "OR t.mon < '2018-09-01'",
     ),
     Case(
+        "moving_average_is_blank_beyond_the_elapsed_months_of_its_own_metric",
+        {"metrics": [{"id": "order_count"},
+                     {"id": "order_count", "name": "average",
+                      "filters": [{"kind": "dimension", "op": "<=", "value": 1, "dimension": {
+                          "elapsed": {"start": "purchase_date", "end": "delivered_date", "unit": "month"}}}],
+                      "calc": [{"type": "moving_average", "along": "months", "n": 2}]}],
+         "dimensions": [{"elapsed": {"start": "purchase_date", "end": "delivered_date", "unit": "month"},
+                         "name": "months"}],
+         "filters": [HALF]},
+        """
+        , e AS (SELECT DATE_DIFF('month', mon, DATE_TRUNC('month', delivered_at)) AS months,
+                    delivered_at::DATE - purchased_at::DATE AS days
+                FROM d WHERE purchased_at >= '2018-01-01' AND purchased_at < '2018-07-01'),
+        m AS (SELECT months, COUNT(*) AS n, COUNT(*) FILTER (WHERE months <= 1) AS few
+              FROM e GROUP BY 1)
+        SELECT a.months, a.n, IF(a.months BETWEEN 1 AND {}, (SELECT AVG(b.few) FROM m b
+                                                            WHERE b.months BETWEEN a.months - 1 AND a.months), NULL)
+        FROM m a""",
+        "1", "3",
+    ),
+    Case(
+        "moving_average_is_blank_beyond_the_elapsed_days_of_its_own_metric",
+        {"metrics": [{"id": "order_count"},
+                     {"id": "order_count", "name": "average",
+                      "filters": [{"kind": "dimension", "op": "<=", "value": 40, "dimension": {
+                          "elapsed": {"start": "purchase_date", "end": "delivered_date", "unit": "day"}}}],
+                      "calc": [{"type": "moving_average", "along": "months", "n": 2}]}],
+         "dimensions": [{"elapsed": {"start": "purchase_date", "end": "delivered_date", "unit": "month"},
+                         "name": "months"}],
+         "filters": [HALF]},
+        """
+        , e AS (SELECT DATE_DIFF('month', mon, DATE_TRUNC('month', delivered_at)) AS months,
+                    delivered_at::DATE - purchased_at::DATE AS days
+                FROM d WHERE purchased_at >= '2018-01-01' AND purchased_at < '2018-07-01'),
+        m AS (SELECT months, COUNT(*) AS n, COUNT(*) FILTER (WHERE days <= 40) AS few
+              FROM e GROUP BY 1)
+        SELECT a.months, a.n, IF(a.months BETWEEN 1 AND {}, (SELECT AVG(b.few) FROM m b
+                                                            WHERE b.months BETWEEN a.months - 1 AND a.months), NULL)
+        FROM m a""",
+        "2", "3",
+    ),
+    Case(
+        "moving_average_is_blank_outside_the_year_of_its_own_metric",
+        {"metrics": [{"id": "order_count"},
+                     {"id": "order_count", "name": "average",
+                      "filters": [{"kind": "dimension", "op": "=", "value": "2017-01-01",
+                                   "dimension": {"id": "purchase_date", "grain": "year"}}],
+                      "calc": [{"type": "moving_average", "along": "purchase_date", "n": 3}]}],
+         "dimensions": [MONTH], "filters": [during("2017-01-01", "2018-07-01")]},
+        """
+        , m AS (SELECT mon, COUNT(*) AS n FROM d GROUP BY 1)
+        SELECT a.mon, a.n, (SELECT IF(a.mon >= '2017-03-01' AND a.mon < '{}', AVG(b.n), NULL) FROM m b
+                            WHERE b.mon BETWEEN a.mon - INTERVAL 2 MONTH AND a.mon)
+        FROM m a WHERE a.mon >= '2017-01-01' AND a.mon < '2018-07-01'""",
+        "2018-01-01", "2018-07-01",
+    ),
+    Case(
         "moving_average_along_the_months_until_delivery",
         {"metrics": [{"id": "order_count", "calc": [{"type": "moving_average", "along": "months", "n": 2}]}],
          "dimensions": [{"elapsed": {"start": "purchase_date", "end": "delivered_date", "unit": "month"},

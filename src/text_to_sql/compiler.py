@@ -664,7 +664,7 @@ class _Table:
 
         분석 시작일보다 앞서지 않는다. 시작일이 기간의 중간이면 그다음 기간이다."""
         ref = self._averaged_time(metric, calc)
-        if ref.grain is None or ref.grain.is_extracted:
+        if ref.grain is None:
             return None
         starts = [
             start for item in [*self._ir.filters, *metric.filters]
@@ -681,13 +681,16 @@ class _Table:
     def _in_its_periods(self, value: exp.Expr, metric: ResultMetric, calc: MovingAverage) -> exp.Expr:
         """지표에 건 기간 조건이 받지 않는 기간의 값을 비운다. 그런 기간의 행은 다른 지표가 만든다."""
         ref = self._averaged_time(metric, calc)
+        if ref.elapsed is not None:
+            return self._in_its_elapsed(value, metric, ref)
+        assert ref.id is not None and ref.grain is not None
         filters = [*self._ir.filters, *metric.filters]
         is_limited = any(
             (isinstance(item, TimeRangeFilter) and item.dimension == ref.id)
             or (isinstance(item, DimensionFilter) and item.dimension.id == ref.id)
             for item in filters
         )
-        if ref.id is None or ref.grain is None or ref.grain.is_extracted or not is_limited:
+        if not is_limited:
             return value
         key = _output(ref.ref, _KEYS)
         after = exp.cast(exp.Max(this=key) + _interval(1, ref.grain), "DATE")
@@ -695,6 +698,21 @@ class _Table:
         days, day = days_between(bounds, filters, ref.id, self._ontology)
         periods = days.select(_shown_time(day, ref.grain).as_(ref.ref, quoted=True))
         return exp.Case(ifs=[exp.If(this=key.copy().isin(query=periods), true=value)])
+
+    def _in_its_elapsed(self, value: exp.Expr, metric: ResultMetric, ref: DimensionRef) -> exp.Expr:
+        """지표의 조건이 받지 않는 경과 기간의 값을 비운다.
+
+        `ref`와 단위가 다른 조건이면 받는 기간이 정해지지 않아, 집계할 행이 없는 기간을 모두 비운다."""
+        assert ref.elapsed is not None
+        tests: list[exp.Expr] = []
+        for item in metric.filters:
+            span = item.dimension.elapsed if isinstance(item, DimensionFilter) else None
+            if span == ref.elapsed:
+                assert isinstance(item, DimensionFilter)
+                tests.append(self.dimension_test(DimensionHaving(dimension=ref.ref, op=item.op, value=item.value)))
+            elif span is not None and (span.start, span.end) == (ref.elapsed.start, ref.elapsed.end):
+                value = value.this if isinstance(value, exp.Coalesce) else value
+        return exp.Case(ifs=[exp.If(this=exp.and_(*tests), true=value)]) if tests else value
 
     def _averaged_time(self, metric: ResultMetric, calc: MovingAverage) -> DimensionRef:
         [ref] = [ref for ref in metric.split(self.dimensions) if ref.ref == calc.along]
