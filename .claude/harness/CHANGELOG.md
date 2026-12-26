@@ -167,3 +167,5 @@
 | 2026-12-25 | 추가 | workflow | `run-evaluation` 스킬 | 개발용은 검토 없이 재고 테스트용은 검토를 마친 뒤 재게 함. 잰 뒤 바뀐 것에 따라 다시 잴지 정하는 표를 둠 | 지적이 없을 때까지 검토한 뒤 재는 것은 비효율적이고, 개발용은 다시 재는 비용이 작음 | 다음 측정 | 요청: 2026-12-25 |
 | 2026-12-25 | 추가 | domain-fact | `eval/CLAUDE.md` | LLM에 넘기는 설명과 예시 IR에 테스트용 문항과 같은 계산을 쓰지 않게 함 | IR 설명의 예시 넷이 테스트용 문항과 같았음 | 다음 PR 전 검토 | PR 전 검토의 should |
 | 2026-12-25 | 추가 | domain-fact | `.claude/rules/docs.md` | 기록 층에 `docs/evaluation_notes.md`를 더함 | 측정 결과의 해석과 외부 자료 비교를 둘 자리가 없었음 | 다음 측정 보고 | 요청: 2026-12-25(정리해서 기록) |
+| 2026-12-26 | 추가 | workflow | `CLAUDE.md`, `scripts/with_llm_keys.sh` | 키를 Doppler에서 받는다고 적고, 스크립트가 Claude 키도 넘기게 함 | 키를 받는 방법이 핸드오프에만 있어 세션이 환경 변수에서 키를 찾았음 | `scripts/with_llm_keys.sh` | 요청: 2026-12-26 |
+| 2026-12-26 | 추가 | workflow | `.claude/harness/resume_branch.py`, `.claude/cloud/start.sh`, `.claude/rules/workflow.md` | 클라우드 세션을 시작할 때 환경을 갖추기 전에 남은 작업 브랜치로 옮김 | 세션이 `main`에서 새 브랜치를 만들어 앞 작업이 이어지지 않고, DB도 `main` 기준으로 만들어졌음 | `tests/test_resume_branch.py` | 요청: 2026-12-26 |
