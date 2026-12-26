@@ -186,6 +186,11 @@ class Invalid(NamedTuple):
     ir: Item
 
 
+SPREAD: dict[str, Any] = {
+    "metrics": [{"id": "order_count"}],
+    "dimensions": [{"id": "purchase_date", "grain": "month"}, {"id": "customer_state"}],
+    "spread": {"dimension": "customer_state", "n": 3},
+}
 PAIR = {"pair": "product_category", "name": "category"}
 INVALID = {
     "묶음마다 구한 비중을 전체에서 누적": Invalid(
@@ -214,14 +219,34 @@ INVALID = {
         "metrics": [{"id": "order_count"}], "dimensions": [PAIR, {"pair": "seller", "name": "seller"}]}),
     "짝의 둘째 열과 이름이 같은 지표": Invalid("짝의 둘째 열 이름", {
         "metrics": [{"id": "order_count", "name": "category_2"}], "dimensions": [PAIR]}),
-    "짝의 비중": Invalid("calc, each, split_by", {
-        "metrics": [{"id": "order_count", "calc": [{"type": "share"}]}], "dimensions": [PAIR]}),
-    "짝으로 나눈 월평균": Invalid("calc, each, split_by", {
+    "짝의 순위": Invalid("share 말고 다른 calc", {
+        "metrics": [{"id": "order_count", "calc": [{"type": "rank"}]}], "dimensions": [PAIR]}),
+    "짝을 이룰 차원이 같은 짝": Invalid("다른 차원을 적는다", {
+        "metrics": [{"id": "order_count"}], "dimensions": [{**PAIR, "same": [PAIR["pair"]]}]}),
+    "열로 놓을 차원이 없음": Invalid("열로 놓을 수 있는 IR의 차원이 아니다", {
+        **SPREAD, "spread": {"dimension": "seller_state"}}),
+    "행에 남을 차원이 없는 교차표": Invalid("행에 남을 차원이 하나 이상", {
+        **SPREAD, "dimensions": [{"id": "customer_state"}]}),
+    "지표가 둘인 교차표": Invalid("지표 하나만", {
+        **SPREAD, "metrics": [{"id": "order_count"}, {"id": "customer_count"}]}),
+    "limit이 있는 교차표": Invalid("limit이나 totals와", {
+        **SPREAD, "order_by": [{"by": "purchase_date"}], "limit": {"n": 3}}),
+    "지표로 정렬한 교차표": Invalid("행에 남은 차원으로만", {**SPREAD, "order_by": [{"by": "order_count"}]}),
+    "열로 놓을 차원을 묶은 교차표": Invalid("split_by를 쓰지 않는다", {
+        **SPREAD, "metrics": [
+            {"id": "customer_count", "hidden": True}, {"id": "order_count", "split_by": {"customer_state": None}}],
+        "having": [{"metric": "customer_count", "op": ">", "value": 1}]}),
+    "다른 행을 본 값으로 고른 행끼리의 순위": Invalid("after_having을 함께 쓰지 않는다", {
+        "metrics": [
+            {"id": "order_count", "name": "place", "calc": [{"type": "rank", "after_having": True}]},
+            {"id": "order_count", "name": "other", "calc": [{"type": "rank"}]}],
+        "dimensions": [{"id": "customer_state"}], "having": [{"column": "other", "op": "<=", "value": 5}]}),
+    "짝으로 나눈 월평균": Invalid("share 말고 다른 calc와 each, split_by", {
         "metrics": [{"id": "order_count", "each": {"dimension": "purchase_date", "grain": "month", "stat": "avg"}}],
         "dimensions": [PAIR]}),
-    "지표 하나만 짝으로 나눔": Invalid("calc, each, split_by", {
+    "지표 하나만 짝으로 나눔": Invalid("share 말고 다른 calc와 each, split_by", {
         "metrics": [{"id": "order_count", "split_by": {"category": None}}], "dimensions": [PAIR]}),
-    "짝으로 나눈 차원값의 집계": Invalid("calc, each, split_by", {
+    "짝으로 나눈 차원값의 집계": Invalid("share 말고 다른 calc와 each, split_by", {
         "metrics": [{"aggregate": "avg", "of": {"id": "review_score"}, "per": "order", "name": "score"}],
         "dimensions": [PAIR]}),
     "짝의 합계 행": Invalid("totals와 개체별 집계 차원", {
@@ -578,8 +603,10 @@ INVALID = {
         "EntityDimension]\n  Value error, bins는 비어 있지 않은 오름차순 경계 목록이다",
         {"metrics": METRIC, "dimensions": [SELLERS | {"bins": [3, 2]}]}),
     "top_percent가 100": Invalid(
-        "EntityDimension].top_percent\n  Input should be less than 100",
+        "top_percent의 경계는 0과 100 사이의 퍼센트다",
         {"metrics": METRIC, "dimensions": [SELLERS | {"top_percent": 100}]}),
+    "top_percent의 경계가 내림차순": Invalid(
+        "오름차순 경계 목록", {"metrics": METRIC, "dimensions": [SELLERS | {"top_percent": [20, 5]}]}),
     "each에 끝이 있는 시간 범위가 없다": Invalid(
         "시작과 끝이 있는 시간 범위가 없어 셀 기간이 정해지지 않는다",
         {
@@ -683,9 +710,9 @@ INVALID = {
             {"type": "divide", "metric": "customer_count", "split_by": {"customer_state": None}},
             {"type": "minus", "metric": "order_count"}]}],
          "dimensions": [STATE]}),
-    "개체별 집계 차원의 filters에 개체별 지표 조건": Invalid(
+    "개체별 집계 차원의 filters에 다른 개체의 지표 조건": Invalid(
         "개체마다 집계하는 값의 filters에는 개체별 지표 조건을 쓰지 않는다",
-        {"metrics": METRIC, "dimensions": [SELLERS | {"filters": [HAS_ITEM]}]}),
+        {"metrics": METRIC, "dimensions": [SELLERS | {"filters": [HAS_ITEM | {"per": "customer"}]}]}),
     "개체별 집계 차원을 다른 차원으로 바꾼다": Invalid(
         "split_by의 'sellers'는 온톨로지 차원이 아니라",
         {"metrics": [*METRIC, {"id": "order_count", "name": "b", "split_by": {"sellers": "seller_state"}}],

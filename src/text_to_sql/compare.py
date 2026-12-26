@@ -179,6 +179,8 @@ def ir_key(model: IR) -> str:
         if "column" in having:
             having["column"] = metrics[having["column"]]
     key["having"] = _unordered(key["having"])
+    if model.spread is not None:
+        key["spread"]["dimension"] = dimensions[model.spread.dimension]
     if model.limit is None:
         del key["order_by"]
     else:

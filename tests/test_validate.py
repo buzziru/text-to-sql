@@ -716,8 +716,13 @@ UNFIT = [
     ),
     Unfit("짝과 상품 항목의 차원", {"metrics": ORDERS, "dimensions": [PAIR, {"id": "seller_state"}]},
           "seller_state: 상품 항목의 값이라"),
-    Unfit("짝과 상품 항목의 조건", {"metrics": ORDERS, "dimensions": [PAIR], "filters": [
-        {"kind": "dimension", "dimension": {"id": "seller_state"}, "op": "=", "value": "SP"}]}, "상품 항목의 값이라"),
+    Unfit("한 값만 고른 짝", {"metrics": ORDERS, "dimensions": [PAIR], "filters": [
+        {"kind": "dimension", "dimension": {"id": PAIR["pair"]}, "op": "=", "value": "toys"}]}, "짝이 없다"),
+    Unfit("짝의 양쪽이 같은 주문의 값", {"metrics": ORDERS, "dimensions": [{**PAIR, "same": ["customer_state"]}]},
+          "same에 쓰지 못한다"),
+    Unfit("함께 나누는 차원이 있는 열", {
+        "metrics": ORDERS, "dimensions": [{"id": "purchase_date", "grain": "month"}, {"id": "customer_city"}],
+        "spread": {"dimension": "customer_city"}}, "열로 놓지 못한다"),
     Unfit("범주 차원의 구간", {"metrics": ORDERS, "dimensions": [{"id": "customer_state", "bins": [1, 2]}]}, "bins"),
     Unfit("시간 차원의 구간", {"metrics": ORDERS, "dimensions": [{"id": "purchase_date", "bins": [1, 2]}]}, "bins"),
     Unfit("범주 차원의 날짜 범위", {"metrics": ORDERS, "filters": [

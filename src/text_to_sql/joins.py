@@ -25,7 +25,7 @@ from text_to_sql.ir import (
     ValueDivisor,
     per_concepts,
 )
-from text_to_sql.ontology import DELIVERED_RULE, ORDER_ITEM, Ontology, RuleRef, Step
+from text_to_sql.ontology import DELIVERED_RULE, ORDER_ITEM, PRODUCT, Ontology, RuleRef, Step
 from text_to_sql.values import Aggregation, Op, Params
 
 VALID_ORDER = SegmentFilter(kind="segment", rule=DELIVERED_RULE)
@@ -192,6 +192,15 @@ def releases_orders(metric: str, ontology: Ontology) -> bool:
     )
 
 
+def releases_values(metric: ValueAggregate | ValueDivisor, ontology: Ontology) -> bool:
+    """차원값의 집계에서 배송 완료 조건을 풀 수 있는지 본다.
+
+    주문 하나에 속하는 개체와, 주문 상태에 따라 값이 바뀌지 않는 상품의 속성만 푼다.
+    """
+    concept = row_concept(metric.per, ontology)
+    return in_one_order(concept, ontology) or (concept == PRODUCT and isinstance(metric.of, DimensionRef))
+
+
 def value_dimensions(metric: ValueAggregate | ValueDivisor, ontology: Ontology) -> list[DimensionRef]:
     """집계할 차원값. 가짓수를 셀 때는 늘 함께 나누는 차원(`group_with`)까지 한 값으로 본다.
 
@@ -286,7 +295,8 @@ def plan_joins(
         for rule in item.default_rules
         if orders == "delivered" or rule != VALID_ORDER.rule
     ]
-    to_orders = frozenset(ontology.graph.fan_outs(item.base.concept, _order_concept(ontology)))
+    fan_outs_to_orders = ontology.graph.fan_outs(item.base.concept, _order_concept(ontology))
+    to_orders = frozenset(fan_outs_to_orders if orders == "delivered" else ())
     conditions = [*defaults, *filters]
     try:
         _place_filters(conditions, _Joins(item.base, ontology), to_orders, ontology)
@@ -392,10 +402,12 @@ class _Joins:
         self._nodes.add(join.right)
 
 
-def pair_joins(ref: PairDimension, ontology: Ontology) -> tuple[Node, list[Join]]:
-    """상품 항목에서 주문과 짝을 이룰 값까지의 조인."""
+def pair_joins(ref: PairDimension, filters: list[Filter], ontology: Ontology) -> tuple[Node, list[Join]]:
+    """상품 항목에서 주문, 짝을 이룰 값, 양쪽이 같아야 할 값, 짝에 건 조건까지의 조인."""
     joins = _Joins(identity_node(ORDER_ITEM, ontology), ontology)
-    for node in (*dimension_nodes(ref, ontology), *_source_nodes(ref.pair, ontology)):
+    values = [node for id_ in (ref.pair, *ref.same) for node in _source_nodes(id_, ontology)]
+    conditions = [node for item in filters for node in filter_nodes(item, ontology)]
+    for node in (*dimension_nodes(ref, ontology), *values, *conditions):
         joins.reach(node)
     return joins.base, joins.joins
 
@@ -403,6 +415,11 @@ def pair_joins(ref: PairDimension, ontology: Ontology) -> tuple[Node, list[Join]
 def comes_from_items(node: Node, ontology: Ontology) -> bool:
     """주문에서 상품 항목을 거쳐야 정해지는 개념인지 본다."""
     return any(step.target == ORDER_ITEM for step in ontology.graph.path(_order_concept(ontology), node.concept))
+
+
+def narrows_pair(condition: Filter, ontology: Ontology) -> bool:
+    """짝을 이룰 상품 항목마다 거는 조건인지."""
+    return any(comes_from_items(node, ontology) for node in filter_nodes(condition, ontology))
 
 
 def identity_node(concept: str, ontology: Ontology) -> Node:

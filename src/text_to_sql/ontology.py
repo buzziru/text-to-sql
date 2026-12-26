@@ -555,6 +555,7 @@ DELIVERED_RULE = "valid_order"
 ORDER_STATUS = "order_status"
 DELIVERED = "delivered"
 ORDER_ITEM = "order_item"
+PRODUCT = "product"
 AS_OF_DATE = "as_of_date"
 
 SECTIONS = {

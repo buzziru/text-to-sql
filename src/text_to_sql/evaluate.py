@@ -12,7 +12,7 @@ from text_to_sql.baseline import SqlAnswer
 from text_to_sql.compare import Row, ir_key, same_answer
 from text_to_sql.compiler import TOTAL, compile_ir
 from text_to_sql.grouped import with_grouped
-from text_to_sql.ir import IR, PairDimension
+from text_to_sql.ir import IR, Dimension, EntityDimension, PairDimension
 from text_to_sql.ontology import Ontology
 from text_to_sql.response import Answer, Clarification, Rejection
 
@@ -53,7 +53,8 @@ def grade(
     match question.kind, response:
         case "normal", Answer(ir=ir):
             right_ir = ir_key(ir) in {ir_key(gold) for gold in question.ir}
-            return Grade(_is_right(question, run(compile_ir(ir, ontology).sql()), run, ontology), right_ir)
+            compiled = compile_ir(ir, ontology)
+            return Grade(_is_right(question, compiled.shown(run(compiled.sql()))[1], run, ontology), right_ir)
         case "normal", SqlAnswer(sql=sql):
             return Grade(_is_right(question, run(sql), run, ontology))
         case "ambiguous", Clarification():
@@ -76,11 +77,19 @@ def confidence(right: float, total: int) -> tuple[float, float]:
 def _is_right(question: Question, rows: Sequence[Row], run: Run, ontology: Ontology) -> bool:
     blanks = {TOTAL}.union(*(ontology.null_labels(id_) for id_ in ontology.dimensions))
     for ir, sql in zip(question.ir, question.sql, strict=True):
-        dimensions = with_grouped(ir.dimensions, ontology)
-        ranges = [i for i, item in enumerate(dimensions) if not isinstance(item, PairDimension) and item.bins]
+        spread = ir.spread.dimension if ir.spread else None
+        dimensions = [ref for ref in with_grouped(ir.dimensions, ontology) if ref.ref != spread]
+        ranges = [i for i, item in enumerate(dimensions) if _names_ranges(item)]
         if same_answer(run(sql), rows, len(dimensions), _asked_order(ir, len(dimensions)), ranges, blanks):
             return True
     return False
+
+
+def _names_ranges(ref: Dimension) -> bool:
+    """구간의 이름을 답마다 달리 지을 수 있는 차원인지."""
+    if isinstance(ref, PairDimension):
+        return False
+    return bool(ref.bins) or (isinstance(ref, EntityDimension) and isinstance(ref.top_percent, list))
 
 
 def _asked_order(ir: IR, keys: int) -> list[int]:

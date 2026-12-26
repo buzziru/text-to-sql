@@ -42,12 +42,14 @@ from text_to_sql.joins import (
     Rejection,
     SplitCondition,
     comes_from_items,
+    dimension_node,
     dimension_nodes,
     filter_nodes,
     in_one_order,
     meet_in_one_row,
     plan_joins,
     releases_orders,
+    releases_values,
     row_concept,
     value_fan_outs,
 )
@@ -84,7 +86,7 @@ def validate(ir: IR, ontology: Ontology) -> Problems:
         return Problems(sorted(missing), [])
     checks = [
         ir_params_problems, _dimension_problems, _pair_problems, ir_value_problems, ir_per_problems, ir_order_problems,
-        ir_calc_problems, _top_problems,
+        ir_calc_problems, _top_problems, _spread_problems,
     ]
     rejected = [problem for check in checks for problem in check(ir, ontology)]
     return Problems([], list(dict.fromkeys(rejected or _join_problems(ir, ontology))))
@@ -98,7 +100,7 @@ def referenced_ids(ir: IR) -> set[Reference]:
         if isinstance(ref, EntityDimension):
             entity(ref, ref.per)
         elif isinstance(ref, PairDimension):
-            refs.add(("dimension", ref.pair))
+            refs.update(("dimension", id_) for id_ in (ref.pair, *ref.same))
         elif ref.id is not None:
             refs.add(("dimension", ref.id))
             if ref.grain is not None:
@@ -271,6 +273,9 @@ def _pair_problems(ir: IR, ontology: Ontology) -> Iterator[str]:
     for pair in ir.dimensions:
         if not isinstance(pair, PairDimension):
             continue
+        for id_ in pair.same:
+            if not comes_from_items(dimension_node(id_, ontology), ontology):
+                yield f"{id_}: 상품 항목마다 정해지는 값이 아니라 same에 쓰지 못한다"
         for use in ir.metric_uses():
             if pair not in use.dimensions or not isinstance(use.metric, str):
                 continue
@@ -279,12 +284,25 @@ def _pair_problems(ir: IR, ontology: Ontology) -> Iterator[str]:
                 if base.aggregation.counts_every_row or comes_from_items(grain, ontology):
                     yield f"{base.id}: 행을 모두 더하거나 상품 항목을 집계하는 지표라 짝으로 나누지 못한다"
             nodes = {ref.ref: dimension_nodes(ref, ontology) for ref in use.dimensions}
-            nodes |= {
-                item.model_dump_json(exclude_none=True): filter_nodes(item, ontology) for item in use.filters
-            }
+            for item in use.filters:
+                if isinstance(item, SegmentFilter):
+                    nodes[item.rule] = filter_nodes(item, ontology)
+                elif isinstance(item, DimensionFilter) and item.dimension.id == pair.pair and _picks_one(item):
+                    yield f"{pair.pair}: 조건이 짝의 양쪽에 걸리므로 한 값만 고르면 짝이 없다"
             for name, found in nodes.items():
                 if any(comes_from_items(node, ontology) for node in found):
                     yield f"{name}: 상품 항목의 값이라 짝으로 나눌 때 함께 쓰지 못한다"
+
+
+def _picks_one(item: DimensionFilter) -> bool:
+    return item.op is Op.EQ or (item.op is Op.IN and isinstance(item.value, list) and len(set(item.value)) == 1)
+
+
+def _spread_problems(ir: IR, ontology: Ontology) -> Iterator[str]:
+    """열로 놓을 차원이 혼자 나뉘는지 본다."""
+    for ref in ir.dimensions:
+        if ir.spread is not None and ref.ref == ir.spread.dimension and len(with_grouped([ref], ontology)) > 1:
+            yield f"{ref.ref}: 늘 함께 나누는 차원(group_with)이 있어 열로 놓지 못한다"
 
 
 def _condition_problems(
@@ -294,7 +312,7 @@ def _condition_problems(
         return
     values = value if isinstance(value, list) else [value]
     if isinstance(ref, EntityDimension) or ref.id is None:
-        is_flag = isinstance(ref, EntityDimension) and ref.top_percent is not None
+        is_flag = isinstance(ref, EntityDimension) and isinstance(ref.top_percent, float)
         name = ref.name if isinstance(ref, EntityDimension) else "elapsed"
         grades = ref.grades if isinstance(ref, EntityDimension) else []
         if (is_flag or grades) and not op.is_matching:
@@ -330,7 +348,7 @@ def ir_order_problems(ir: IR, ontology: Ontology) -> Iterator[str]:
             if isinstance(use.metric, str):
                 releasable = releases_orders(use.metric, ontology)
             else:
-                releasable = in_one_order(row_concept(use.metric.per, ontology), ontology)
+                releasable = releases_values(use.metric, ontology)
             if not releasable:
                 yield f"{use.name}: 배송 완료 주문으로만 정의된 지표라 orders에 all을 쓰지 못한다"
         elif any(isinstance(ref, DimensionRef) and ref.id == ORDER_STATUS for ref in _read_dimensions(use)) or any(

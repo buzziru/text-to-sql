@@ -139,6 +139,23 @@ def test_group_of_entities_is_explained() -> None:
     }) == [f"top_seller: 판매자 중 상품 매출 상위 10% ({SHOWN_2017})", "결과 행: top_seller 해당"]
 
 
+def test_tiers_of_entities_are_explained() -> None:
+    tiers = {"per": "seller", "metric": "product_amount", "top_percent": [5, 20], "name": "tier"}
+    assert shown({"dimensions": [tiers]}) == ["tier: 상품 매출 내림차순으로 판매자 수의 상위 5%, 20%에서 나눈 구간"]
+
+
+def test_condition_on_both_sides_of_a_pair_is_told() -> None:
+    pair = {"pair": "product", "same": ["seller"], "name": "sold"}
+    assert shown({"dimensions": [pair], "filters": [IN_2017, where({"id": "seller_state"}, "=", "SP")]}) == [
+        SHOWN_2017, "짝의 양쪽 모두 판매자 주(State): SP", "짝의 양쪽이 같은 것: 판매자",
+    ]
+
+
+def test_values_put_in_columns_are_told() -> None:
+    texts = shown({"dimensions": [MONTH, SELLER], "spread": {"dimension": "seller", "n": 5}})
+    assert texts == ["결과 열: 판매자 가운데 전체 값이 큰 5개"]
+
+
 def test_rows_chosen_from_the_result_are_shown() -> None:
     assert shown({
         "dimensions": [MONTH, SELLER], "having": [{"metric": "order_count", "op": ">=", "value": 1000}],

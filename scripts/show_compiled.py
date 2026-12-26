@@ -31,7 +31,7 @@ def main(ids: list[str]) -> None:
                     print(f"== {row['id']} {json.dumps(raw, ensure_ascii=False)}")
                     print(f"-- 정답 SQL\n{sql}\n-- 컴파일한 SQL\n{compiled}")
                     print("정답:", con.sql(sql).fetchall()[:SHOWN_ROWS])
-                    print("컴파일:", con.sql(compiled).fetchall()[:SHOWN_ROWS])
+                    print("컴파일:", result.shown(con.sql(compiled).fetchall())[1][:SHOWN_ROWS])
                     print("기준:", ", ".join(result.basis))
                     print("조건:", " / ".join(result.conditions))
                     for empty in result.without_values:

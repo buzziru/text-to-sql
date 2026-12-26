@@ -26,6 +26,11 @@ DROP = {"id": "product_amount", "name": "drop", "calc": [
     {"type": "change", "time_dimension": "purchase_date", "shift": 1, "unit": "month", "output": "pct_change"}]}
 SHARE = {"id": "customer_count", "name": "share", "calc": [{"type": "share"}]}
 
+GRADES = {"metric": "product_amount", "per": "seller", "ntile": 4, "name": "grade"}
+BUSY = {"kind": "metric", "metric": "order_count", "per": "seller", "op": ">=", "value": 50}
+PLACE = {"id": "order_count", "name": "place"}
+RANKED = {"dimensions": STATE, "having": [{"metric": "order_count", "op": ">=", "value": 300}]}
+
 CASES = {
     "바깥 기간이 걸리지 않는 상위 비율": Asked(
         {"metrics": [{"id": "product_amount"}], "dimensions": [TOP], "filters": [YEAR], "having": [CHOSEN]}, 1),
@@ -36,6 +41,15 @@ CASES = {
     "바깥에 기간이 없음": Asked({"metrics": CUSTOMERS, "filters": [REPEAT]}, 0),
     "판매자 수를 고객의 주로 나눔": Asked({"metrics": [{"id": "seller_count"}], "dimensions": STATE}, 1),
     "분모의 판매자 수를 고객의 주로 나눔": Asked({"metrics": [PER_SELLER], "dimensions": STATE}, 1),
+    "고르기 전의 판매자에서 매긴 등급": Asked(
+        {"metrics": CUSTOMERS, "dimensions": [GRADES], "filters": [BUSY]}, 1),
+    "고른 판매자끼리 매긴 등급": Asked(
+        {"metrics": CUSTOMERS, "dimensions": [{**GRADES, "filters": [BUSY]}]}, 0),
+    "다른 개체를 고른 등급": Asked(
+        {"metrics": CUSTOMERS, "dimensions": [GRADES], "filters": [REPEAT]}, 0),
+    "빠지는 행까지 넣은 순위": Asked({**RANKED, "metrics": [{**PLACE, "calc": [{"type": "rank"}]}]}, 1),
+    "빠지는 행까지 넣는다고 적은 순위": Asked(
+        {**RANKED, "metrics": [{**PLACE, "calc": [{"type": "rank", "after_having": False}]}]}, 0),
     "판매자의 주로 나눔": Asked(
         {"metrics": [{"id": "seller_count", "split_by": {"customer_state": "seller_state"}}], "dimensions": STATE}, 0),
     "고객의 주가 맞다고 적음": Asked({"metrics": [{"id": "seller_count", "split_by": {}}], "dimensions": STATE}, 0),

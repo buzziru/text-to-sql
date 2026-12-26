@@ -15,8 +15,10 @@ from text_to_sql.ir import (
     Minus,
     Per,
     PerEntity,
+    Rank,
     Share,
     TimeRangeFilter,
+    per_concepts,
 )
 from text_to_sql.ontology import Ontology
 from text_to_sql.response import Answer, Response
@@ -30,7 +32,8 @@ def points_to_confirm(response: Response, ontology: Ontology) -> list[str]:
         return []
     ir = response.ir
     return [*_ranges_left_out(ir), *_places_left_out(ir, ontology), *_wholes_left_out(ir), *_values_left_out(ir),
-            *_percents_written_whole(ir), *_top_not_chosen(ir)]
+            *_percents_written_whole(ir), *_top_not_chosen(ir), *_graded_before_choosing(ir),
+            *_ranked_before_having(ir)]
 
 
 def _ranges_left_out(ir: IR) -> Iterator[str]:
@@ -85,6 +88,33 @@ def _values_left_out(ir: IR) -> Iterator[str]:
         )
 
 
+def _graded_before_choosing(ir: IR) -> Iterator[str]:
+    """개체를 지표로 골랐는데 등급은 고르기 전의 모든 개체에서 매기는 차원."""
+    for ref in ir.dimensions:
+        if not isinstance(ref, EntityDimension) or not ref.is_ranked or ref.chosen_by:
+            continue
+        concepts = set(per_concepts(ref.per))
+        if any(isinstance(item, MetricFilter) and set(per_concepts(item.per)) == concepts for item in ir.filters):
+            yield (
+                f"{ref.name}: IR의 filters로 고른 개체가 아니라 모든 개체에서 등급을 매긴다. 고른 개체끼리 매기려면 "
+                "그 조건을 이 차원의 filters로 옮기고, 전체에서 매긴 등급이 맞으면 그대로 답한다"
+            )
+
+
+def _ranked_before_having(ir: IR) -> Iterator[str]:
+    """having으로 거르기 전의 행까지 넣어 매긴 순위."""
+    if not ir.having:
+        return
+    ranked = {having.column for having in ir.having if isinstance(having, ColumnHaving)}
+    for metric in ir.metrics:
+        for calc in metric.calc:
+            if isinstance(calc, Rank) and "after_having" not in calc.model_fields_set and metric.ref not in ranked:
+                yield (
+                    f"{metric.ref}: having으로 빠지는 행도 넣어 순위를 매긴다. 남은 행끼리 매기려면 after_having을 "
+                    "true로, 전체에서의 순위가 맞으면 false로 적는다"
+                )
+
+
 def _percents_written_whole(ir: IR) -> Iterator[str]:
     """증감률 열에 퍼센트로 적은 것으로 보이는 조건."""
     rates = {
@@ -106,7 +136,8 @@ def _top_not_chosen(ir: IR) -> Iterator[str]:
     """상위와 나머지를 나누고 어느 쪽을 볼지 적지 않은 차원."""
     chosen = {having.dimension for having in ir.having if isinstance(having, DimensionHaving)}
     for dimension in ir.dimensions:
-        if isinstance(dimension, EntityDimension) and dimension.top_percent and dimension.ref not in chosen:
+        is_top = isinstance(dimension, EntityDimension) and isinstance(dimension.top_percent, float)
+        if is_top and dimension.ref not in chosen:
             yield (
                 f"{dimension.ref}: 상위와 나머지가 모두 행으로 나온다. 질문이 상위만 물었으면 having에 "
                 f"{dimension.ref} = true를 적고, 둘을 견주는 질문이면 그대로 답한다"
