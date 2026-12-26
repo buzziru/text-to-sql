@@ -51,14 +51,12 @@
 
 ## 다음 세션이 할 일
 
-1. 개발용은 사용자가 재라고 하면 검토 없이 바로 잰다. 다시 잴지 정하는 기준은 `run-evaluation` 스킬에 있다(사용자 결정, 2026-12-25).
-2. 사용자가 재라고 하면 잰다. 코드가 커밋돼 있어야 파일을 쓴다. 키는 `scripts/with_llm_keys.sh`가 Doppler에서 받아 그 명령에만 넘긴다.
-   - A와 B, 새 13문항만 세 번: `scripts/with_llm_keys.sh uv run python scripts/evaluate.py --model google/gemma-4-31b-it --methods schema sql --only-new --baseline eval/runs/dev-gemma-4-31b-it-86b4fb8.jsonl`. 나온 파일로 고정한다.
-   - IR 방식, 개발용 53문항 세 번: `scripts/with_llm_keys.sh uv run python scripts/evaluate.py --model google/gemma-4-31b-it --baseline eval/runs/dev-gemma-4-31b-it-86b4fb8.jsonl <새로 나온 파일>`. 기존 40문항과 새 13문항의 점수가 따로 나온다.
-   - 오역 문항, IR 방식: 같은 명령에 `--set misread`를 붙이고 `--baseline`은 뺀다.
-   - 견줄 값(기존 40문항, `f70bbed`): 평균 37.0, 첫 응답 33.0, 오역 10/10. 고정값은 기준선 6.3, 정의까지 준 SQL 33.3이다.
-   - 오류 없이 틀린 답(기존 40문항, 120번 가운데): IR 방식 `86b4fb8` 8, `f70bbed` 6, 정의까지 준 SQL 18, 기준선 100. 새 측정의 보고에도 방식마다 적는다(사용자 지시). 요약에 함께 나온다.
+1. 모델을 Claude Haiku 5.5로 바꿨다(사용자 결정, 2026-12-26). Gemma 점수와는 견주지 않는다. `b9c281e`에서 개발용 세 방식과 오역 문항을 쟀다(`eval/runs/`의 `claude-haiku-5-5` 파일 셋).
+   - 53문항 평균: 기준선 7.7, 정의까지 준 SQL 43.3, IR 방식 42.7. 오류 없이 틀린 답은 119, 29, 21(159번 가운데). 오역 10/10.
+   - 기존 40문항: 6.7, 34.0, 34.7. 새 13문항: 1.0, 9.3, 8.0. IR 방식은 D22, D48, D52, D55를 세 번 모두 틀린다.
+2. 이전 버전 `f70bbed`를 Haiku로 재어 이번 개선의 효과를 볼지 사용자에게 물었다. 기존 40문항, IR 방식 세 번이고, 40문항은 두 버전에서 같다. 답을 받으면 별도 worktree에서 그 버전의 DB를 만들어 잰다. 두 측정을 동시에 돌리면 조직의 동시 요청 한도(429)에 걸린다.
    - 테스트용은 재지 않는다.
+   - `b9c281e`에 `테스트:` 줄이 없어 git note로 달았으나, 클라우드의 git 프록시가 `refs/notes/commits` push를 403으로 막는다. 원격에 note가 없으면 새 세션에서 커밋이 막힌다.
 3. 측정 결과를 보고한 뒤 평가 r18과 PR 전 검토 2라운드를 병렬로 받는다. `record.mjs checks`, `review_diffs.py make`(기준은 `8b8d702`) 순서다. 지적을 반영했으면 스킬의 표로 다시 잴지 정하고 PR을 연다.
 4. IR을 더 넓히거나 프롬프트를 고치기 전에 이슈 [#63](https://github.com/buzziru/text-to-sql/issues/63)을 확인한다. LLM의 부담을 줄이는 방법 넷과 우선순위를 정리했고, 우선순위는 아직 사용자가 확정하지 않았다.
 
