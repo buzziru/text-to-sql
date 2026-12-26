@@ -6,6 +6,7 @@ from text_to_sql.ir import (
     IR,
     Change,
     ColumnHaving,
+    DimensionFilter,
     DimensionHaving,
     DimensionRef,
     Divide,
@@ -33,7 +34,8 @@ def points_to_confirm(response: Response, ontology: Ontology) -> list[str]:
     ir = response.ir
     return [*_ranges_left_out(ir), *_places_left_out(ir, ontology), *_wholes_left_out(ir), *_values_left_out(ir),
             *_percents_written_whole(ir), *_top_not_chosen(ir), *_graded_before_choosing(ir),
-            *_ranked_before_having(ir), *_last_place_first(ir), *_off_the_default_date(ir, ontology)]
+            *_ranked_before_having(ir), *_last_place_first(ir), *_off_the_default_date(ir, ontology),
+            *_later_orders_of_new_customers(ir, ontology)]
 
 
 def _ranges_left_out(ir: IR) -> Iterator[str]:
@@ -175,6 +177,29 @@ def _last_place_first(ir: IR) -> Iterator[str]:
         if order.by in ranks and order.direction == "desc":
             yield (
                 f"{order.by}: 값이 순위라 desc로 정렬하면 순위가 낮은 행부터 놓인다. 1위부터 놓으려면 asc로 적는다"
+            )
+
+
+def _later_orders_of_new_customers(ir: IR, ontology: Ontology) -> Iterator[str]:
+    """첫 구매일로 고른 고객을 지역마다 세면서, 첫 구매 주문만 남기지 않은 고객 수."""
+    places = [item.id for item in ir.dimensions
+              if isinstance(item, DimensionRef) and item.id
+              and ontology.dimension_concept(item.id) == "order_customer"]
+    if not places:
+        return
+    (customer,) = ontology.concepts["customer"].identity_columns
+    for metric in ir.metrics:
+        if not isinstance(metric, MetricRef) or metric.id not in ontology.metrics:
+            continue
+        if not any(base.source.column == customer for base in ontology.base_metrics(metric.id)):
+            continue
+        scope = (*ir.filters, *metric.filters)
+        chosen = any(isinstance(item, TimeRangeFilter) and item.dimension == "first_purchase_date" for item in scope)
+        first_only = any(isinstance(item, DimensionFilter) and item.dimension.id == "purchase_number" for item in scope)
+        if chosen and not first_only:
+            yield (
+                f"{metric.ref}: 첫 구매로 고른 고객을 모든 주문의 {', '.join(places)}로 나눈다. "
+                "고객 수라면 purchase_number가 1인 주문만 센다. 첫 구매 뒤의 주문까지 세는 질문이면 그대로 답한다"
             )
 
 

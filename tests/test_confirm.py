@@ -30,6 +30,8 @@ GRADES = {"metric": "product_amount", "per": "seller", "ntile": 4, "name": "grad
 BUSY = {"kind": "metric", "metric": "order_count", "per": "seller", "op": ">=", "value": 50}
 PLACE = {"id": "order_count", "name": "place"}
 RANKED = {"dimensions": STATE, "having": [{"metric": "order_count", "op": ">=", "value": 300}]}
+NEW = YEAR | {"dimension": "first_purchase_date"}
+FIRST_ORDER = {"kind": "dimension", "dimension": {"id": "purchase_number"}, "op": "=", "value": 1}
 
 CASES = {
     "바깥 기간이 걸리지 않는 상위 비율": Asked(
@@ -106,6 +108,12 @@ CASES = {
         {"metrics": [{"id": "product_amount"}], "filters": [YEAR | {"dimension": "delivered_date"}]}, 1),
     "리뷰 수의 기간을 작성일에 걺": Asked(
         {"metrics": [{"id": "review_count"}], "filters": [YEAR | {"dimension": "review_created_date"}]}, 1),
+    "첫 구매 고객을 모든 주문의 주로 셈": Asked({"metrics": CUSTOMERS, "dimensions": STATE, "filters": [NEW]}, 1),
+    "첫 구매 고객을 첫 주문의 주로 셈": Asked(
+        {"metrics": CUSTOMERS, "dimensions": STATE, "filters": [NEW, FIRST_ORDER]}, 0),
+    "첫 구매 고객을 지역으로 나누지 않음": Asked({"metrics": CUSTOMERS, "filters": [NEW]}, 0),
+    "첫 구매 고객의 매출을 주로 나눔": Asked(
+        {"metrics": [{"id": "product_amount"}], "dimensions": STATE, "filters": [NEW]}, 0),
     "기준 날짜가 없는 지표": Asked({"metrics": [{"id": "product_count"}], "filters": [YEAR]}, 0),
     "비율 지표의 기간을 분모의 기준이 아닌 날짜에 걺": Asked(
         {"metrics": [{"id": "late_delivery_rate"}], "filters": [YEAR | {"dimension": "delivered_date"}]}, 1),
