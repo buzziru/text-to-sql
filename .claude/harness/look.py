@@ -72,7 +72,21 @@ def notebook_entries(path: Path) -> Iterator[Entry]:
         yield Entry(f"{path.as_posix()} 셀 {index}", str(index), f"{cell['cell_type']}: {first}", body)
 
 
-READERS = {".py": python_entries, ".yaml": yaml_entries, ".ipynb": notebook_entries}
+def jsonl_entries(path: Path) -> Iterator[Entry]:
+    """평가셋의 문항과 측정 결과의 답. 한 문항을 여러 번 잰 결과는 이름이 같다."""
+    for number, line in enumerate(path.read_text(encoding="utf-8").split("\n"), 1):
+        if not line:
+            continue
+        row = json.loads(line)
+        body = "\n".join(
+            f"{key}: {value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)}"
+            for key, value in row.items()
+        )
+        summary = row.get("sentence") or next(iter(row.get("sentences", ())), line)
+        yield Entry(f"{path.as_posix()}:{number}", str(row.get("id", number)), summary, body)
+
+
+READERS = {".py": python_entries, ".yaml": yaml_entries, ".ipynb": notebook_entries, ".jsonl": jsonl_entries}
 
 
 def entries(paths: list[Path]) -> Iterator[Entry]:
@@ -93,8 +107,8 @@ def look(paths: list[Path], find: str | None, show: list[str]) -> list[str]:
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description="파이썬 정의, 온톨로지 항목, 노트북 셀의 자리를 찾는다")
-    parser.add_argument("paths", nargs="+", type=Path, help="파일이나 폴더(.py, .yaml, .ipynb)")
+    parser = argparse.ArgumentParser(description="파이썬 정의, 온톨로지 항목, 노트북 셀, 평가셋 문항을 찾는다")
+    parser.add_argument("paths", nargs="+", type=Path, help="파일이나 폴더(.py, .yaml, .ipynb, .jsonl)")
     parser.add_argument("--find", help="이름이나 본문에서 찾을 정규식")
     parser.add_argument("--show", nargs="+", default=[], help="본문을 볼 이름(메서드는 클래스.메서드), id, 셀 번호")
     args = parser.parse_args()
