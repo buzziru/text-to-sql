@@ -46,3 +46,6 @@ at,model,commit,set,methods,questions,rounds,calls,cost,note
 2026-12-26T07:25Z,claude-haiku-5-5,f749576,dev,ir,10,3,41,0.1348,문항을 골라 시험
 2026-12-26T07:36Z,claude-haiku-5-5,ec6c52b,dev,ir,9,3,44,0.1260,문항을 골라 시험
 2026-12-26T07:38Z,claude-haiku-5-5,ec6c52b,-,ir,5,2,20,0.0121,되물어야 할 질문을 개발용 밖에서 시험
+2026-12-26T07:40Z,claude-haiku-5-5,8efcbf7,dev,schema,2,3,6,0.0037,
+2026-12-26T07:41Z,claude-haiku-5-5,8efcbf7,dev,sql,65,3,198,0.2756,
+2026-12-26T07:44Z,claude-haiku-5-5,8efcbf7,dev,ir,65,3,245,0.3580,
