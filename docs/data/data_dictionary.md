@@ -277,6 +277,7 @@ NULL은 비교할 값이 없다는 뜻이다. 시각 비교는 한쪽 시각이 
 | `customer_unique_id` | VARCHAR | | 실제 고객 식별자 |
 | `first_purchase_at` | TIMESTAMP | 있음 | 첫 구매의 시각 |
 | `last_purchase_at` | TIMESTAMP | 있음 | 마지막 주문 시각 |
+| `recency_days` | BIGINT | 있음 | 마지막 구매일부터 기준일(2018-09-01)까지의 일수 |
 | `purchase_date_count` | BIGINT | | 주문한 날짜 수. 같은 날 여러 주문은 하루로 센다 |
 | `second_purchase_at` | TIMESTAMP | 있음 | 두 번째 구매의 시각. 첫 구매와 다른 날짜다. 재구매하지 않았으면 NULL |
 | `first_purchase_late` | BOOLEAN | 있음 | 첫 구매의 주문 가운데 하나라도 배송 예정일보다 늦게 왔는지 |
@@ -289,7 +290,7 @@ NULL은 비교할 값이 없다는 뜻이다. 시각 비교는 한쪽 시각이 
 | 컬럼 | 타입 | NULL | 의미 |
 | --- | --- | --- | --- |
 | `customer_unique_id` | VARCHAR | | 실제 고객 식별자 |
-| `recency_days` | BIGINT | | 마지막 주문일부터 기준일까지의 일수 |
+| `recency_days` | BIGINT | | `gold.dim_customers`의 값 |
 | `monetary` | DOUBLE | | 주문한 날 하루당 평균 상품 금액 |
 | `r_score` | INTEGER | | 최근성 점수. 60일 이하 3, 365일 이하 2, 그보다 길면 1 |
 | `f_score` | INTEGER | | 빈도 점수. 주문한 날짜가 2일 이상이면 2, 하루면 1 |

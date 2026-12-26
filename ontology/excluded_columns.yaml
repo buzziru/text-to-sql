@@ -51,3 +51,8 @@ excluded_columns:
       - gold.fact_orders.product_amount
       - gold.fact_orders.freight_amount
       - gold.fact_orders.order_total_amount
+
+  - id: rfm_recency
+    reason: gold.dim_customers의 값을 RFM 대상 고객만 옮긴 것이다. 경과일은 모든 고객의 값으로 묻는다.
+    columns:
+      - gold.customer_rfm.recency_days

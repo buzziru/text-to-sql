@@ -151,7 +151,8 @@ GOLD_SQL = ONTOLOGY.parent / "sql" / "gold"
 
 GOLD_DATE_ALIASES = {"start_date": "analysis_start_date", "as_of_date": "as_of_date"}
 GOLD_FILE_DATE_ALIASES = {
-    "05_customer_rfm.sql": {"start_date", "as_of_date"},
+    "04_dim_customers.sql": {"as_of_date"},
+    "05_customer_rfm.sql": {"start_date"},
     "06_dim_sellers.sql": {"start_date"},
 }
 
@@ -178,8 +179,8 @@ def test_gold_sql_dates_are_reference_dates() -> None:
 def test_gold_date_check_finds_violations_per_file() -> None:
     start = f"DATE '{REFERENCE_DATES['analysis_start_date']}' AS start_date"
     as_of = f"DATE '{REFERENCE_DATES['as_of_date']}' AS as_of_date"
-    assert gold_date_problems({"05_customer_rfm.sql": f"{start}, {as_of}", "06_dim_sellers.sql": start}) == []
-    assert gold_date_problems({"05_customer_rfm.sql": f"{start}, {as_of}", "06_dim_sellers.sql": "SELECT 1"}) == [
+    assert gold_date_problems({"04_dim_customers.sql": as_of, "06_dim_sellers.sql": start}) == []
+    assert gold_date_problems({"04_dim_customers.sql": as_of, "06_dim_sellers.sql": "SELECT 1"}) == [
         "06_dim_sellers.sql: 기준일 별칭이 기대와 다르다"]
     assert gold_date_problems({"06_dim_sellers.sql": "DATE '2000-01-01' AS start_date"}) == [
         "06_dim_sellers.sql: start_date=2000-01-01"]

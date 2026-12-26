@@ -1,8 +1,6 @@
 CREATE OR REPLACE TABLE gold.customer_rfm AS
 WITH params AS (
-    SELECT
-        DATE '2017-01-01' AS start_date,
-        DATE '2018-09-01' AS as_of_date
+    SELECT DATE '2017-01-01' AS start_date
 ),
 
 amounts AS (
@@ -17,7 +15,7 @@ amounts AS (
 rfm AS (
     SELECT
         d.customer_unique_id,
-        DATE_DIFF('day', d.last_purchase_at::DATE, p.as_of_date) AS recency_days,
+        d.recency_days,
         d.purchase_date_count,
         a.product_amount / d.purchase_date_count AS monetary
     FROM gold.dim_customers d
