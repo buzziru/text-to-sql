@@ -1,0 +1,4 @@
+{"task": "feat/final-measurement", "round": 2, "commit": "4d8469d3a0adb6e9c2d55d81c39d4190ce4e38f1", "date": "2026-12-26",
+ "evaluator": "code-evaluator", "rubric": ".claude/rubrics/code.md",
+ "inputs": ["ontology/glossary.yaml", "src/text_to_sql/aggregate.py", "src/text_to_sql/catalog.py", "src/text_to_sql/compiler.py", "src/text_to_sql/ir.py", "tests/test_compiler_results_db.py", "tests/test_ir.py", "tests/test_shell_guard.py", "tests/unchanged.py", "eval/costs.csv", "eval/runs/dev-claude-haiku-5-5-126c2bb-medium-ir-x3.jsonl", "eval/runs/dev-claude-haiku-5-5-126c2bb-medium-sql-x3.jsonl", "eval/runs/misread-claude-haiku-5-5-126c2bb-medium-ir-x3.jsonl"],
+ "findings": []}

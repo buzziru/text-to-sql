@@ -1,0 +1,50 @@
+[
+  {
+    "test": "test_result_follows_the_rule",
+    "expected": "rows_without_a_place_are_not_neighbors: 행은 넷(100 미만, 100 이상, 값 없음, 상품 없는 주문)이다. 상반기에 팔리지 않은 상품의 주문은 주문 수로 셀 원본 행이 있어 값 없음 행이 남고, 이어진 상품이 없는 주문은 관계의 이름으로 따로 남는다. 다음 행의 비율은 100 미만에만 (100 이상의 주문 수 / 100 미만의 주문 수)로 나온다. 100 이상은 다음 자리가 없고, 값 없음과 상품 없는 주문은 along 값이 비어 이웃도 아니고 자기 값도 비므로 셋 다 NULL이다.",
+    "canon": "src/text_to_sql/ir.py:686, ontology/CLAUDE.md:66",
+    "wrong_reading": "along 값이 빈 두 행끼리는 이웃으로 보아, 값 없음 행에 상품 없는 주문 수를 나눈 비율을 낸다"
+  },
+  {
+    "test": "test_result_follows_the_rule",
+    "expected": "hidden_metric_does_not_drop_the_row_with_a_value: 숨긴 주문 수로 생긴 (평점 구간, 고객 주) 행마다, 고객 주로 나누지 않은 상품 항목 수를 구간 전체의 값으로 놓는다. 리뷰 없는 고객의 주문에도 상품 항목이 있으므로 값 없음 구간의 행도 모두 남는다. 숨긴 지표는 결과 열로 내지 않는다.",
+    "canon": "ontology/CLAUDE.md:66, src/text_to_sql/ir.py:617, src/text_to_sql/ir.py:938",
+    "wrong_reading": "split_by로 고객 주를 뺀 지표는 원본 행을 판정하는 데 쓰지 않는다고 보고, 보이는 지표에 값이 있는 값 없음 행까지 뺀다"
+  },
+  {
+    "test": "test_result_follows_the_rule",
+    "expected": "each_does_not_keep_the_row_of_entities_without_rows: 2018년 상반기 상품 금액을 주문마다 구하고, 금액 구간과 월마다 평균한 뒤 월 평균들을 다시 평균한다. 결과는 100 미만과 100 이상 두 행이다. 상반기 밖의 주문은 금액이 비어 값 없음에 들지만, 평균할 개체별 값의 원본 행도 상반기로 좁혀져 하나도 없으므로 그 행을 뺀다. 평균 지표라 행이 없는 달은 월 평균에 넣지 않는다.",
+    "canon": "ontology/CLAUDE.md:66, src/text_to_sql/ir.py:481, src/text_to_sql/ir.py:581, src/text_to_sql/ir.py:825",
+    "wrong_reading": "각 기간에 개체가 있으면 집계할 값이 없어도 원본 행이 있다고 보고, 값이 NULL인 값 없음 행을 남긴다"
+  },
+  {
+    "test": "test_result_follows_the_rule",
+    "expected": "divisor_of_an_entity_does_not_keep_the_row: 상품마다 2018년 상반기 금액을 2017년 판매 개수로 나누고, 2017년 판매가 없으면 비운 뒤, 상반기 금액의 구간마다 평균한다. 결과는 100 미만과 100 이상 두 행이다. 2017년에만 팔린 상품은 값 없음 구간에 나눌 지표의 원본 행만 있고, 나누는 지표의 원본 행은 보지 않으므로 그 행을 뺀다.",
+    "canon": "ontology/CLAUDE.md:66, src/text_to_sql/ir.py:303, src/text_to_sql/ir.py:824",
+    "wrong_reading": "개체마다 나눌 지표의 원본 행도 지표로 집계한 행으로 보고, 값이 NULL인 값 없음 행을 남긴다"
+  },
+  {
+    "test": "test_divisor_named_in_the_ir_becomes_that_metric",
+    "expected": "조건 없는 지표의 이름이 id와 같고 나눌 때만 조건을 적음: 적은 그대로다. order_count에 이름으로 붙은 조건이 없으므로 divide의 order_count는 지표 id이고, orders=all은 그 나눌 지표에 거는 조건이다. 나누어질 지표의 orders도 all이라 규칙에 맞는다.",
+    "canon": "src/text_to_sql/ir.py:860, src/text_to_sql/ir.py:870, src/text_to_sql/ir.py:1338",
+    "wrong_reading": "이름이 id와 같으면 조건이 없는 지표도 이름을 가리킨 것으로 보고, divide의 조건이 다르다며 거절한다"
+  },
+  {
+    "test": "test_divisor_named_in_the_ir_becomes_that_metric",
+    "expected": "id와 같은 이름에 같은 조건을 다시 적음: 적은 그대로다. 이름으로 읽어 조건을 가져와도, id로 읽고 적은 조건을 걸어도 나눌 지표가 order_count, orders=all, filters=[YEARS]로 같다. 다른 조건일 때만 거절한다.",
+    "canon": "src/text_to_sql/ir.py:860, src/text_to_sql/ir.py:1338",
+    "wrong_reading": "조건을 건 지표의 이름이 id와 같으면 조건이 같아도 모호하다고 보고 거절한다"
+  },
+  {
+    "test": "test_divisor_named_in_the_ir_becomes_that_metric",
+    "expected": "조건 없는 지표의 이름이 id와 같음: 적은 그대로다. 이름으로 읽으나 id로 읽으나 조건 없는 order_count로 나눈다.",
+    "canon": "src/text_to_sql/ir.py:860, src/text_to_sql/ir.py:1338",
+    "wrong_reading": "이름이 id와 같다는 것만으로 거절한다"
+  },
+  {
+    "test": "test_divisor_named_in_the_ir_becomes_that_metric",
+    "expected": "이름이 id와 같은 지표를 그 id로 나눔: 적은 그대로다. calc가 붙은 지표의 이름은 divide에서 가리킬 수 없으므로 order_count는 id이고, 기간 조건 없이 orders=all만 건 주문 수로 나눈다.",
+    "canon": "src/text_to_sql/ir.py:860, src/text_to_sql/ir.py:870",
+    "wrong_reading": "자기 이름을 가리킨 것으로 보아 자기 filters를 나눌 지표에 옮기거나, 조건이 다르다며 거절한다"
+  }
+]
