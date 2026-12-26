@@ -68,7 +68,7 @@
 
 ## 다음 작업 PR에 함께 넣을 것
 
-- 평가 r20의 should 둘. `compiler.py`의 `has_value`가 누적이 없는 `minus`에서도 뺄 지표를 봐, `split_by`가 null이면 빈 "값 없음" 행이 남는다. 계산마다 예외를 두지 말고 집계한 원본 행이 있었는지를 직접 보게 바꾸는 안을 PR 첫 댓글에서 사용자에게 물었다. 다른 하나는 `minus` 뒤의 `running_total`을 받을지다.
+- 평가 r20의 should 둘. `compiler.py`의 `has_value`가 누적이 없는 `minus`에서도 뺄 지표를 봐, `split_by`가 null이면 빈 "값 없음" 행이 남는다. 계산마다 예외를 두지 말고 집계한 원본 행이 있었는지를 직접 보게 바꾸는 안을 PR 첫 댓글에 적었다. 사용자 결정: 다음 PR에서 관련 내용(지금 판정 방식, 예외가 생긴 사례, 바꿀 때 달라지는 결과)을 설명 듣고 정한다. 설명하기 전에 구현하지 않는다. 다른 하나는 `minus` 뒤의 `running_total`을 받을지다.
 - PR 전 검토 2라운드(`0f43d49`, ready)와 평가 r18의 should. 앞의 넷은 LLM이 받는 글이라 고치면 다시 재야 한다.
   - `MetricRef` 설명이 `running_total` 뒤에 `minus`만 둔다고 적음(`divide`도 받음).
   - `Step` 설명에 `along` 값이 빈 행은 이웃으로 보지 않는다는 말이 없음.
