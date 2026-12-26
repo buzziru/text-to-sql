@@ -2,7 +2,7 @@
 
 from collections.abc import Collection, Sequence
 from dataclasses import dataclass, field, replace
-from datetime import timedelta
+from datetime import date, timedelta
 
 from sqlglot import exp
 
@@ -170,9 +170,10 @@ def _without_needless_total(ir: IR, ontology: Ontology) -> IR:
     return ir.model_copy(update={"totals": None}) if ir.totals == "shown" and names and names <= fixed else ir
 
 
-def compile_ir(ir: IR, ontology: Ontology) -> Compiled:
+def compile_ir(ir: IR, ontology: Ontology, fills_averages: bool = True) -> Compiled:
+    """`fills_averages`이면 이동평균의 앞부분을 시간 범위보다 앞선 기간의 값으로 채운다."""
     ir = _without_needless_total(ir, ontology)
-    table = _Table(ir, ontology)
+    table = _Table(ir, ontology, fills_averages=fills_averages)
     metrics = {metric.ref: table.metric(metric) for metric in ir.metrics}
     tests: list[exp.Expr] = []
     for having in ir.having:
@@ -277,12 +278,13 @@ class _Table:
     `is_total`이면 차원으로 나누지 않고 다시 집계하는 합계 행이다.
     """
 
-    def __init__(self, ir: IR, ontology: Ontology, is_total: bool = False) -> None:
+    def __init__(self, ir: IR, ontology: Ontology, is_total: bool = False, fills_averages: bool = True) -> None:
         self.dimensions = [] if is_total else with_grouped(ir.dimensions, ontology)
         self.names = [ref.ref for ref in self.dimensions]
         self._ir = ir
         self._ontology = ontology
         self._is_total = is_total
+        self._fills_averages = fills_averages
         self.without_values: list[WithoutValue] = []
         self._parts: list[_Part] = []
         self._rows_from: list[tuple[list[Dimension], list[Filter]]] = []
@@ -454,7 +456,7 @@ class _Table:
 
     def _linked_test(self, ref: Dimension, filters: list[Filter]) -> exp.Expr | None:
         names, missing = self._empty_names[ref.ref], self._unlinked_names(ref)
-        if not missing or self._is_chosen(ref, missing, filters):
+        if not missing or self._is_chosen(missing, filters):
             return None
         value = _output(ref.ref, _KEYS)
         has_value = exp.not_(value.is_(exp.null()))
@@ -471,18 +473,23 @@ class _Table:
         unlinked = {item.null_label for item in self._ontology.relationships.values()} - {own}
         return [name for name in self._empty_names[ref.ref] if name in unlinked]
 
-    def _is_chosen(self, ref: Dimension, names: list[str], filters: list[Filter]) -> bool:
+    def _is_chosen(self, names: list[str], filters: list[Filter]) -> bool:
         """질문이 대상이 없는 행을 골랐는지. 다른 차원으로 골라도 같은 행이면 고른 것이다."""
-        chosen = [(item.dimension == ref.ref, item) for item in self._ir.having if isinstance(item, DimensionHaving)]
-        chosen += [
-            (isinstance(ref, DimensionRef) and item.dimension.id == ref.id, item)
-            for item in filters if isinstance(item, DimensionFilter)
+        blank = {
+            ref.ref: set(self._unlinked_names(ref)) for ref in self.dimensions
+            if set(self._unlinked_names(ref)) == set(self._empty_names[ref.ref])
+        }
+        tests: list[tuple[set[str], DimensionHaving | DimensionFilter]] = [
+            (blank.get(item.dimension, set()), item) for item in self._ir.having if isinstance(item, DimensionHaving)
         ]
-        is_only_blank = len(names) == len(self._empty_names[ref.ref])
+        for item in filters:
+            if isinstance(item, DimensionFilter) and item.dimension.id is not None:
+                has_own = self._ontology.dimensions[item.dimension.id].null_label is not None
+                tests.append((set() if has_own else self._ontology.null_labels(item.dimension.id), item))
         return any(
-            is_same and is_only_blank if item.op is Op.IS_NULL
+            not blanks.isdisjoint(names) if item.op is Op.IS_NULL
             else item.op.is_matching and not item.op.is_negative and not {*names}.isdisjoint(listed(item.value))
-            for is_same, item in chosen
+            for blanks, item in tests
         )
 
     def null_labels(self) -> dict[str, str]:
@@ -609,13 +616,13 @@ class _Table:
             subtracted = self._calculated(calc.metric, calc, divided, before)
             difference = exp.paren(self._calculated(metric, measure, earlier, before)) - exp.paren(subtracted)
             return exp.Abs(this=difference) if calc.absolute else difference
-        ir = self._widened(measure, earlier, calc) if isinstance(calc, MovingAverage) and before is None else None
-        if ir is not None:
-            self.value(metric, measure)
-            query = compile_ir(ir, self._ontology).query.subquery("widened")
-            names = [ref.ref for ref in with_grouped(ir.dimensions, self._ontology)]
-            columns = [*map(_output, names), _output(ir.metrics[0].ref).as_(VALUE, quoted=True)]
-            return self._column(_Part(exp.select(*columns).from_(query), names, adds_rows=False), False)
+        if isinstance(calc, MovingAverage) and self._fills_averages:
+            shown = next(item for item in self._ir.metrics if item is measure)
+            if (ir := self._widened(shown, calc)) is not None:
+                self.value(metric, measure)
+                table = compile_ir(ir, self._ontology, fills_averages=False).query.subquery("widened")
+                columns = [*map(_output, self.names), _output(shown.ref).as_(VALUE, quoted=True)]
+                return self._column(_Part(exp.select(*columns).from_(table), self.names, adds_rows=False), False)
         value = self._calculated(metric, measure, earlier, before)
         if isinstance(calc, Divide):
             return ratio(value, self.value(calc.metric, calc, before))
@@ -640,39 +647,46 @@ class _Table:
         ties = [exp.Ordered(this=_sort_key(name, self.dimensions, _KEYS), nulls_first=False) for name in self.names]
         return exp.Order(expressions=[exp.Ordered(this=value.copy(), desc=True, nulls_first=False), *ties])
 
-    def _widened(self, measure: Measure, earlier: list[Calc], calc: MovingAverage) -> IR | None:
-        """이동평균만 내되 질문한 기간의 앞을 채울 만큼 시간 범위를 넓힌 IR. 넓힐 기간이 없으면 `None`이다.
+    def _widened(self, metric: ResultMetric, calc: MovingAverage) -> IR | None:
+        """질문한 기간의 앞을 이동평균에 필요한 만큼 넓힌 같은 표의 IR. 넓힐 기간이 없으면 `None`이다.
 
-        분석 시작일보다 앞으로는 넓히지 않는다. 범위가 기간의 중간에서 시작하거나, 앞 계산이 범위의 첫 행부터
-        쌓는 값이면 넓히지 않는다.
+        `metric`만 이동평균을 하고, 나머지 지표는 결과 행을 만드는 데만 쓴다. 분석 시작일보다 앞으로는 넓히지 않는다.
         """
-        ref = next((ref for ref in self._ir.dimensions if ref.ref == calc.along), None)
-        if not isinstance(ref, DimensionRef) or ref.grain is None or ref.grain.is_extracted:
+        ref = next(ref for ref in metric.split(self.dimensions) if ref.ref == calc.along)
+        assert isinstance(ref, DimensionRef) and ref.grain is not None
+        starts = [
+            start for item in [*self._ir.filters, *metric.filters]
+            if isinstance(item, TimeRangeFilter) and item.dimension == ref.id
+            and (start := time_bounds(item, self._ontology)[0]) is not None
+        ]
+        if ref.grain.is_extracted or not starts:
             return None
-        metric = next((metric for metric in self._ir.metrics if metric is measure), None)
-        if metric is None or any(isinstance(item, (RunningTotal, Change, Step)) for item in earlier):
-            return None
-        filters = [*self._ir.filters, *metric.filters]
-        ranges = [item for item in filters if isinstance(item, TimeRangeFilter) and item.dimension == ref.id]
-        if len(ranges) != 1 or (start := time_bounds(ranges[0], self._ontology)[0]) is None:
-            return None
-        first = self._ontology.reference_dates[ANALYSIS_START_DATE].value
-        unit = PeriodUnit(ref.grain.value)
-        begins = [moved_back(start, count, unit) for count in range(calc.n)]
-        widest = min((day for day in begins if day >= first), default=start)
-        if widest == start or period_start(start, unit) != start:
+        unit, first = PeriodUnit(ref.grain.value), self._ontology.reference_dates[ANALYSIS_START_DATE].value
+        begins = [moved_back(period_start(max(starts), unit), count, unit) for count in range(calc.n)]
+        widest = min((day for day in begins if day >= first), default=max(starts))
+        if widest >= max(starts):
             return None
 
-        def moved(items: list[Filter]) -> list[Filter]:
-            end = time_bounds(ranges[0], self._ontology)[1]
-            wider = ranges[0].model_copy(update={"start": widest, "end": end, "last": None})
-            return [wider if item is ranges[0] else item for item in items]
+        def widened(items: list[Filter]) -> list[Filter]:
+            return [
+                self._from(item, widest) if isinstance(item, TimeRangeFilter) and item.dimension == ref.id else item
+                for item in items
+            ]
 
-        shown = metric.model_copy(update={"calc": [*earlier, calc], "filters": moved(metric.filters), "hidden": False})
+        rows = [
+            item.model_copy(update={"filters": widened(item.filters), "hidden": False}
+                            | ({} if item is metric else {"calc": []}))
+            for item in self._ir.metrics
+        ]
         return self._ir.model_copy(update={
-            "metrics": [shown], "filters": moved(self._ir.filters), "having": [], "order_by": [], "limit": None,
+            "metrics": rows, "filters": widened(self._ir.filters), "having": [], "order_by": [], "limit": None,
             "spread": None, "totals": None,
         })
+
+    def _from(self, item: TimeRangeFilter, first: date) -> TimeRangeFilter:
+        """시간 범위가 `first`보다 늦게 시작하면 `first`부터로 넓힌다."""
+        start, end = time_bounds(item, self._ontology)
+        return item.model_copy(update={"start": start and min(start, first), "end": end, "last": None})
 
     def _window(self, value: exp.Expr, calc: RunningTotal | MovingAverage | Step) -> exp.Expr:
         if calc.along is None:

@@ -561,6 +561,77 @@ CALC_CASES = [
         "DATE '2017-01-01'", "DATE '2018-01-01'",
     ),
     Case(
+        "moving_average_counts_zero_where_another_metric_makes_the_row",
+        {"metrics": [{"id": "order_count"},
+                     {"id": "late_order_count", "name": "late",
+                      "calc": [{"type": "moving_average", "along": "purchase_date", "n": 3}]}],
+         "dimensions": [STATE, MONTH], "filters": [HALF]},
+        """
+        , m AS (SELECT customer_state AS s, mon, COUNT(*) AS n,
+                    COUNT(*) FILTER (WHERE late) AS late FROM d GROUP BY 1, 2)
+        SELECT a.s, a.mon, a.n, (SELECT IF(COUNT(*) = 3, AVG(b.late), NULL) FROM m b WHERE b.s = a.s AND {}
+                                 AND b.mon BETWEEN a.mon - INTERVAL 2 MONTH AND a.mon)
+        FROM m a WHERE a.mon >= '2018-01-01' AND a.mon < '2018-07-01'""",
+        "TRUE", "b.late > 0",
+    ),
+    Case(
+        "moving_average_of_many_days",
+        {"metrics": [{"id": "order_count", "calc": [{"type": "moving_average", "along": "purchase_date", "n": 7}]}],
+         "dimensions": [{"id": "purchase_date", "grain": "day"}], "filters": [during("2018-08-01", "2018-08-20")]},
+        """
+        , m AS (SELECT purchased_at::DATE AS day, COUNT(*) AS n FROM d GROUP BY 1)
+        SELECT a.day, (SELECT IF(COUNT(*) = 7, AVG(b.n), NULL) FROM m b
+                       WHERE b.day BETWEEN a.day - 6 AND a.day AND b.day >= {})
+        FROM m a WHERE a.day >= '2018-08-01' AND a.day < '2018-08-20'""",
+        "DATE '2017-01-01'", "DATE '2018-08-01'",
+    ),
+    Case(
+        "moving_average_of_the_whole_country_next_to_each_state",
+        {"metrics": [{"id": "order_count"},
+                     {"id": "order_count", "name": "country", "split_by": {"customer_state": None},
+                      "calc": [{"type": "moving_average", "along": "purchase_date", "n": 3}]}],
+         "dimensions": [STATE, MONTH], "filters": [
+             HALF, {"kind": "dimension", "dimension": STATE, "op": "in", "value": ["SP", "RJ"]}]},
+        """
+        , m AS (SELECT customer_state AS s, mon, COUNT(*) AS n FROM d
+              WHERE customer_state IN ('SP', 'RJ') GROUP BY 1, 2),
+        t AS (SELECT mon, SUM(n) AS n FROM m GROUP BY 1)
+        SELECT a.s, a.mon, a.n, (SELECT IF(COUNT(*) = 3, AVG(b.n), NULL) FROM t b
+                                 WHERE b.mon BETWEEN a.mon - INTERVAL 2 MONTH AND a.mon AND b.mon >= {})
+        FROM m a WHERE a.mon >= '2018-01-01' AND a.mon < '2018-07-01'""",
+        "DATE '2017-01-01'", "DATE '2018-01-01'",
+    ),
+    Case(
+        "moving_average_by_another_date_keeps_the_orders_of_the_question",
+        {"metrics": [{"id": "order_count"},
+                     {"id": "order_count", "name": "delivered", "split_by": {"purchase_date": "delivered_date"},
+                      "calc": [{"type": "moving_average", "along": "purchase_date", "n": 3}]}],
+         "dimensions": [MONTH], "filters": [HALF]},
+        """
+        , p AS (SELECT * FROM d WHERE purchased_at < '2018-07-01' AND purchased_at >= {}),
+        b AS (SELECT DATE_TRUNC('month', purchased_at)::DATE AS mon, COUNT(*) AS n FROM d
+              WHERE purchased_at >= '2018-01-01' AND purchased_at < '2018-07-01' GROUP BY 1),
+        t AS (SELECT DATE_TRUNC('month', delivered_at)::DATE AS mon, COUNT(*) AS n FROM p
+              WHERE delivered_at IS NOT NULL GROUP BY 1)
+        SELECT k.mon, COALESCE(b.n, 0), (SELECT IF(COUNT(*) = 3, AVG(x.n), NULL) FROM t x
+                                         WHERE x.mon BETWEEN k.mon - INTERVAL 2 MONTH AND k.mon)
+        FROM (SELECT mon FROM b UNION SELECT mon FROM t WHERE mon >= '2018-01-01'
+              UNION ALL SELECT NULL WHERE EXISTS (SELECT 1 FROM p WHERE delivered_at IS NULL)) k
+        LEFT JOIN b USING (mon)""",
+        "'2018-01-01'", "'2017-11-01'",
+    ),
+    Case(
+        "moving_average_of_weeks_when_the_range_starts_inside_a_week",
+        {"metrics": [{"id": "order_count", "calc": [{"type": "moving_average", "along": "purchase_date", "n": 4}]}],
+         "dimensions": [{"id": "purchase_date", "grain": "week"}], "filters": [during("2018-05-01", "2018-07-02")]},
+        """
+        , m AS (SELECT DATE_TRUNC('week', purchased_at)::DATE AS w, COUNT(*) AS n FROM d
+                WHERE purchased_at < '2018-07-02' GROUP BY 1)
+        SELECT a.w, (SELECT IF(COUNT(*) = 4, AVG(b.n), NULL) FROM m b WHERE b.w BETWEEN a.w - 21 AND a.w AND b.w >= {})
+        FROM m a WHERE a.w >= '2018-04-30'""",
+        "DATE '2017-01-01'", "DATE '2018-04-30'",
+    ),
+    Case(
         "running_total_restarts_for_each_state",
         {"metrics": [{"id": "order_count", "calc": [RUNNING]}], "dimensions": [STATE, MONTH], "filters": [YEAR]},
         BY_STATE_MONTH + " SELECT a.s, a.mon, SUM(b.n) FROM m a JOIN m b ON {} GROUP BY 1, 2",
@@ -627,7 +698,8 @@ CALC_CASES = [
     ),
     Case(
         "change_follows_the_time_that_the_metric_is_split_by",
-        {"metrics": [{**SOLD, "split_by": {"purchase_date": "delivered_date"}, "calc": [DELIVERED_CHANGE]}],
+        {"metrics": [{**SOLD, "split_by": {"purchase_date": "delivered_date"},
+                      "calc": [DELIVERED_CHANGE]}],
          "dimensions": [MONTH], "having": IN_ROWS_OF_YEAR},
         BY_DELIVERED + """ SELECT a.k, a.n - COALESCE(b.n, 0) FROM m a LEFT JOIN m b ON {}
         WHERE a.k >= '2017-01-01' AND a.k < '2018-01-01'""",
@@ -1273,6 +1345,15 @@ BY_VALUE_CASES = [
         LEFT JOIN gold.dim_sellers s USING (seller_id)
         WHERE (s.seller_id IS NULL AND {}) OR s.seller_city = 'curitiba' GROUP BY 1, 2""",
         "TRUE", "FALSE",
+    ),
+    Case(
+        "empty_city_means_orders_without_products",
+        {"metrics": [{"id": "order_count", "orders": "all"}], "dimensions": [{"id": "seller_city"}],
+         "having": [{"dimension": "seller_city", "op": "is_null"}],
+         "order_by": [{"by": "order_count", "direction": "desc"}], "limit": {"n": 5}},
+        """SELECT '상품 없는 주문', '상품 없는 주문', COUNT(*) FROM silver.orders
+        WHERE order_id {} IN (SELECT order_id FROM silver.order_items)""",
+        "NOT", "",
     ),
     Case(
         "empty_category_does_not_mean_orders_without_products",
