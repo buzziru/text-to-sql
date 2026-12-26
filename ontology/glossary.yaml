@@ -39,7 +39,7 @@ defined_terms:
   - term: 두 시점 사이의 일수
     description: 시각을 버리고 날짜끼리 뺀 값. 같은 날이면 0일이다.
   - term: 기간의 기준
-    description: 지표의 기준 날짜(default_time_dimension)로 센다. 지표나 상태의 이름에 든 말(배송 완료, 지연)은 날짜를 말한 것이 아니다.
+    description: 지표의 기준 날짜(default_time_dimension)로 센다. 기간이 어떤 일이 일어난 때를 가리키면 그 일의 날짜로 센다. 배송 완료나 지연처럼 주문의 상태를 이르는 말은 일이 일어난 때를 가리키지 않는다.
   - term: 상위 n%
     description: 전체 수에 비율을 곱해 올림한 수만큼 고른다. 값이 같으면 식별자 순서로 고른다.
   - term: 집계할 행이 없을 때
