@@ -73,3 +73,4 @@ at,model,commit,set,methods,questions,rounds,calls,cost,note
 2026-12-26T10:32Z,claude-haiku-5-5,b218b57,dev,ir,3,3,16,0.0600,문항을 골라 시험
 2026-12-26T10:32Z,claude-haiku-5-5,4982e83,dev,ir,3,3,17,0.0173,문항을 골라 시험
 2026-12-26T10:53Z,claude-haiku-5-5,9f9dea0,dev,ir,65,1,79,0.1687,
+2026-12-26T11:55Z,claude-haiku-5-5,44d2aeb,dev,ir,65,2,157,0.2625,
