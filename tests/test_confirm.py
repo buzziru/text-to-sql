@@ -87,6 +87,12 @@ CASES = {
     "비중 옆의 값을 숨김": Asked(
         {"metrics": [SHARE, {"id": "customer_count", "hidden": True}], "dimensions": STATE,
          "order_by": [{"by": "customer_count"}]}, 1),
+    "등급의 매출에 개체 조건만 있고 기간이 없음": Asked(
+        {"metrics": [{"id": "seller_count"}], "filters": [YEAR, BUSY | {"filters": [YEAR]}],
+         "dimensions": [GRADES | {"filters": [BUSY | {"filters": [YEAR]}]}]}, 1),
+    "등급의 매출에 개체 조건과 기간이 있음": Asked(
+        {"metrics": [{"id": "seller_count"}], "filters": [YEAR, BUSY | {"filters": [YEAR]}],
+         "dimensions": [GRADES | {"filters": [YEAR, BUSY | {"filters": [YEAR]}]}]}, 0),
     "지연 일수의 기간을 수령일에 걺": Asked(
         {"metrics": [{"id": "average_delay_days"}], "filters": [YEAR | {"dimension": "delivered_date"}]}, 1),
     "지연 일수의 기간을 주문일에 걺": Asked({"metrics": [{"id": "average_delay_days"}], "filters": [YEAR]}, 0),

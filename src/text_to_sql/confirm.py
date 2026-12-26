@@ -48,7 +48,7 @@ def _asked_without_need(response: Clarification) -> Iterator[str]:
 
 
 def _ranges_left_out(ir: IR) -> Iterator[str]:
-    """바깥에 기간이 있는데 개체별 집계의 `filters`를 적지 않은 것."""
+    """바깥에 기간이 있는데 개체별 집계의 `filters`에는 기간이 없는 것. `[]`로 적은 것은 전체 기간을 고른 것이다."""
     for scope in (ir.filters, *(metric.filters for metric in ir.metrics)):
         around = [*ir.filters, *scope]
         ranges = sorted({item.dimension for item in around if isinstance(item, TimeRangeFilter)})
@@ -58,11 +58,14 @@ def _ranges_left_out(ir: IR) -> Iterator[str]:
         if scope is ir.filters:
             inner = [(item, per) for item, per in ir.entities() if not isinstance(item, MetricFilter)] + inner
         for item, per in inner:
-            if "filters" not in item.model_fields_set:
+            written = "filters" in item.model_fields_set
+            has_range = any(isinstance(inside, TimeRangeFilter) for inside in item.filters)
+            if not written or (item.filters and not has_range):
                 yield (
-                    f"per {per}, metric {item.metric}에 filters가 없어 전체 기간으로 집계한다. "
+                    f"per {per}, metric {item.metric}의 filters에 기간이 없어 전체 기간으로 집계한다. "
                     f"바깥의 {', '.join(ranges)} 범위는 여기에 걸리지 않는다. 같은 기간으로 집계하려면 그 "
-                    "time_range를 이 filters에도 적고, 전체 기간이 맞으면 filters를 []로 적는다"
+                    "time_range를 이 filters에도 적고, 전체 기간이 맞으면 "
+                    f"{'그대로 답한다' if written else 'filters를 []로 적는다'}"
                 )
 
 
