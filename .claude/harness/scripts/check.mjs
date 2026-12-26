@@ -39,6 +39,7 @@ for (const f of agentFiles) {
 }
 
 // 4절: 변경 이력의 칸, 장치, build 첫 행
+const KINDS = ['쌓임', '보완'];
 const cl = read(CL);
 if (cl === null) bad(CL, '파일이 없다');
 else {
@@ -46,8 +47,8 @@ else {
   body.forEach((r, i) => {
     const at = CL + ' ' + (i + 1) + '행';
     if (r.length !== 8) { bad(at, '칸이 8개가 아니다(' + r.length + '개)'); return; }
-    if (!['쌓임', '보완'].includes(r[1])) bad(at, '종류 값이 아니다: ' + r[1]);
-    if (!TYPES.includes(r[2])) bad(at, '유형 값이 아니다: ' + r[2]);
+    if (!KINDS.includes(r[1])) bad(at, '종류 값이 아니다: ' + r[1] + ' (쓸 수 있는 값: ' + KINDS.join(', ') + ')');
+    if (!TYPES.includes(r[2])) bad(at, '유형 값이 아니다: ' + r[2] + ' (쓸 수 있는 값: ' + TYPES.join(', ') + ')');
     if (!r[6] || /^장치 없음:\s*$/.test(r[6])) bad(at, '장치 칸이 비었다');
   });
   const f = body[0];

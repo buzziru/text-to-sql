@@ -1,3 +1,9 @@
 #!/bin/sh
 git diff --cached --name-only --diff-filter=ACMR -z -- '*.py' |
-  xargs -0 -r uv run --frozen --project "$(dirname "$0")/../.." ruff check --force-exclude
+  xargs -0 -r uv run --frozen --project "$(dirname "$0")/../.." ruff check --force-exclude || exit 1
+
+if ! git diff --cached --quiet -- .claude/harness/CHANGELOG.md; then
+  wrong=$(CLAUDE_PROJECT_DIR=$(git rev-parse --show-toplevel) node "$(dirname "$0")/../harness/scripts/check.mjs" |
+    grep 'CHANGELOG.md [0-9]*행: ')
+  [ -z "$wrong" ] || { echo "$wrong" >&2; exit 1; }
+fi

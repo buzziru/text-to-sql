@@ -82,3 +82,25 @@ def test_commit_needs_clean_lint(case: Commit, tmp_path: Path) -> None:
     git("add", "a.py")
     identity = ("-c", "user.name=t", "-c", "user.email=t@example.com", "-c", f"core.hooksPath={GITHOOKS.as_posix()}")
     assert git(*identity, "commit", "-m", "a") == (not case.accepted)
+
+
+class ChangeRow(NamedTuple):
+    kind: str
+    refused: bool
+
+
+@pytest.mark.parametrize("case", [ChangeRow("보완", False), ChangeRow("추가", True)])
+def test_commit_needs_a_known_kind_of_change(case: ChangeRow, tmp_path: Path) -> None:
+    log = tmp_path / ".claude/harness/CHANGELOG.md"
+    log.parent.mkdir(parents=True)
+    log.write_text(
+        "| 날짜 | 종류 | 유형 | 대상 | 변경 | 사유 | 장치 | 근거 |\n| --- | --- | --- | --- | --- | --- | --- | --- |\n"
+        "| 2026-01-01 | 쌓임 | workflow | a | 첫 구축 | b | 장치 없음: 첫 구축 | build |\n"
+        f"| 2026-01-02 | {case.kind} | workflow | a | b | c | d | e |\n",
+        encoding="utf-8",
+    )
+    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
+    subprocess.run(["git", "add", "."], cwd=tmp_path, check=True)
+    done = subprocess.run([GITHOOKS / "pre-commit"], cwd=tmp_path, capture_output=True, text=True, encoding="utf-8")
+    assert (done.returncode != 0) == case.refused, done.stderr
+    assert ("쌓임, 보완" in done.stderr) == case.refused
