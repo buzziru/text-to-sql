@@ -1,0 +1,8 @@
+{"task": "feat/multi-turn", "round": 2, "commit": "0c351f23c63f50b87c468b6a5a2d9255b54f229d", "date": "2026-12-26",
+ "evaluator": "code-evaluator", "rubric": ".claude/rubrics/code.md",
+ "inputs": ["ontology/calculation_rules.yaml", "src/text_to_sql/catalog.py", "src/text_to_sql/compiler.py", "tests/test_compiler_results_db.py"],
+ "findings": [
+  {"id": "F1", "item": "new", "severity": "must", "file": "src/text_to_sql/compiler.py", "line": 656, "summary": "IR 검사는 along에 grain이 없는 elapsed 차원(첫 구매부터 n개월 차)을 받고 _window도 이를 처리하는데, _widened가 is_extracted를 보기 전에 grain이 있다고 단정해 AssertionError로 멈춘다. 고치기 전에는 None을 돌려 계산했다."},
+  {"id": "F2", "item": "new", "severity": "must", "file": "src/text_to_sql/compiler.py", "line": 676, "summary": "넓힌 IR이 having과 다른 지표의 calc를 지워, 결과에 없는 지표에 건 Having이나 divide·minus의 피연산자가 만들던 행이 넓힌 표에는 없으므로, 개수·합 지표가 0인 행과 그 뒤 n-1개 기간의 이동평균이 0을 넣은 평균 대신 빈다."},
+  {"id": "F3", "item": "new", "severity": "must", "file": "src/text_to_sql/compiler.py", "line": 681, "summary": "시간 하나로만 나눈 넓힌 표도 첫 집계 행부터만 빈 기간을 채우므로, 넓힌 앞부분이 집계할 행 없는 기간으로 시작하면 그 0이 창에서 빠져 결과의 앞 행이 비고, 같은 행을 더 이른 날부터 물었을 때의 값과 달라진다."}
+ ]}

@@ -1,0 +1,12 @@
+{"task": "feat/multi-turn", "round": 1, "commit": "fde47c7549b37d6fe49cae969e78d8e7fcd0bfeb", "date": "2026-12-26",
+ "evaluator": "code-evaluator", "rubric": ".claude/rubrics/code.md",
+ "inputs": ["eval/costs.csv", "eval/dev.jsonl", "eval/runs/dev-claude-haiku-5-5-c6ee4b7-medium-ir-x1.jsonl", "ontology/calculation_rules.yaml", "src/text_to_sql/compiler.py", "src/text_to_sql/ir.py", "src/text_to_sql/ontology.py", "src/text_to_sql/periods.py", "tests/test_agent_reads.py", "tests/test_compiler_results_db.py"],
+ "findings": [
+  {"id": "F1", "item": "new", "severity": "must", "file": "src/text_to_sql/compiler.py", "line": 618, "summary": "넓힌 IR에는 이동평균 지표 하나만 남아 다른 지표가 만든 결과 행의 0이 창에 들지 않고 결합할 때도 0으로 채우지 않으므로, 개수·합 지표를 다른 지표와 함께 내면 집계할 행이 없는 달과 그 뒤 n-1개 달의 이동평균이 0을 넣은 평균 대신 빈다."},
+  {"id": "F2", "item": "new", "severity": "must", "file": "src/text_to_sql/compiler.py", "line": 615, "summary": "넓힌 IR을 컴파일하면 그 안의 이동평균이 다시 _widened를 거쳐 분석 시작일까지 n-1개 기간씩 재귀로 넓혀지므로, 2018년 8월의 일별 2일 이동평균은 577겹이 되어 RecursionError로 멈추고 7일 이동평균도 97겹의 하위 질의가 된다."},
+  {"id": "F3", "item": "new", "severity": "must", "file": "src/text_to_sql/compiler.py", "line": 672, "summary": "이동평균 지표가 split_by로 다른 차원을 null로 뺐으면 넓힌 IR에 결과 행을 만들 지표가 없어 keys CTE가 생기지 않고, _with_empty_periods가 ValueError로 멈춘다."},
+  {"id": "F4", "item": "new", "severity": "must", "file": "src/text_to_sql/compiler.py", "line": 656, "summary": "넓힐 범위를 지표가 실제로 나뉘는 시간 차원이 아니라 결과 차원의 id로 찾아, split_by로 delivered_date로 나눈 지표는 구매일 범위가 넓어져 범위 밖에 구매한 주문까지 모든 달의 평균에 들고, delivered_date에 범위를 걸면 넓히지 않아 처음 행이 빈다."},
+  {"id": "F5", "item": "new", "severity": "must", "file": "src/text_to_sql/compiler.py", "line": 663, "summary": "범위가 기간의 중간에서 시작하거나 같은 시간 차원의 범위가 둘이면 넓히지 않아 처음 n-1개 행이 비는데, calculation_rules.yaml의 이동평균 규칙과 MovingAverage 설명은 예외 없이 앞선 기간의 값으로 채운다고 적어 결과가 규칙과 다르고 안내도 없다."},
+  {"id": "F6", "item": "R5", "severity": "must", "file": "src/text_to_sql/compiler.py", "line": 483, "summary": "is_null로 고른 것은 같은 차원일 때만 고른 것으로 보아, seller_city를 is_null로 골라 limit을 걸면 group_with로 붙은 seller_state의 조건이 같은 행을 빼서 결과가 빈다."},
+  {"id": "F7", "item": "new", "severity": "should", "file": "src/text_to_sql/compiler.py", "line": 653, "summary": "_CALC_CHAINS가 이동평균을 다른 계산과 잇지 못하게 하므로 earlier는 늘 비어 있는데, _widened가 earlier를 받아 누적·변화·이웃을 거르고 docstring에도 적어 일어날 수 없는 경우를 처리한다."}
+ ]}

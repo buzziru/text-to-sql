@@ -940,3 +940,7 @@
 {"kind":"round","date":"2026-12-26","at":"2026-12-26T13:44:37.644Z","task":"feat/ir-grades","n":5,"counts":[0,4]}
 {"kind":"eval-start","date":"2026-12-26","at":"2026-12-26T14:23:57.187Z","task":"feat/multi-turn","agent":"code-evaluator","commit":"fde47c7549b37d6fe49cae969e78d8e7fcd0bfeb"}
 {"kind":"eval-start","date":"2026-12-26","at":"2026-12-26T14:24:06.771Z","task":"feat/multi-turn","agent":"pr-reviewer","commit":"fde47c7549b37d6fe49cae969e78d8e7fcd0bfeb"}
+{"kind":"round","date":"2026-12-26","at":"2026-12-26T14:27:00.683Z","task":"feat/multi-turn","n":1,"counts":[6,1]}
+{"kind":"eval-start","date":"2026-12-26","at":"2026-12-26T14:32:48.524Z","task":"feat/multi-turn","agent":"code-evaluator","commit":"0c351f23c63f50b87c468b6a5a2d9255b54f229d"}
+{"kind":"eval-start","date":"2026-12-26","at":"2026-12-26T14:32:56.350Z","task":"feat/multi-turn","agent":"pr-reviewer","commit":"0c351f23c63f50b87c468b6a5a2d9255b54f229d"}
+{"kind":"round","date":"2026-12-26","at":"2026-12-26T14:34:11.166Z","task":"feat/multi-turn","n":2,"counts":[3,0]}
