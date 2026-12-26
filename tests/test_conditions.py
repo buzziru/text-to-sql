@@ -1,13 +1,11 @@
 from typing import Any, NamedTuple
 
 import pytest
+from rule_sql import LOADED as ONTOLOGY
 
 from text_to_sql.conditions import conditions_of
 from text_to_sql.ir import IR, PeriodUnit
-from text_to_sql.ontology import load_ontology
 from text_to_sql.values import Scalar
-
-ONTOLOGY = load_ontology()
 
 type Item = dict[str, Any]
 

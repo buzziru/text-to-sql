@@ -1,4 +1,6 @@
 from collections.abc import Iterator
+from functools import cache
+from typing import Any, NamedTuple
 
 import duckdb
 import pytest
@@ -9,6 +11,7 @@ from text_to_sql.baseline import SqlAnswer, run_select, sql_check, table_definit
 from text_to_sql.catalog import schema_prompt, sql_prompt
 from text_to_sql.config import DB_PATH
 from text_to_sql.evaluate import Grade, Question, confidence, grade, load_questions
+from text_to_sql.ir import IR
 from text_to_sql.response import Answer, Clarification, Rejection
 
 QUESTIONS = [question for name in ("dev", "test") for question in load_questions(EVAL / f"{name}.jsonl")]
@@ -23,7 +26,12 @@ def con() -> Iterator[duckdb.DuckDBPyConnection]:
 
 def graded(question: Question, response: object, con: duckdb.DuckDBPyConnection) -> Grade:
     assert response is None or isinstance(response, (Answer, SqlAnswer, Clarification, Rejection))
-    return grade(question, response, lambda sql: run_select(con, sql), ONTOLOGY)
+    return grade(question, response, lambda sql: rows_of(con, sql), ONTOLOGY)
+
+
+@cache
+def rows_of(con: duckdb.DuckDBPyConnection, sql: str) -> list[tuple[object, ...]]:
+    return run_select(con, sql)
 
 
 @pytest.mark.parametrize(
@@ -42,6 +50,88 @@ def test_answers_are_graded_without_gold_ir(question: Question, con: duckdb.Duck
     sql = question.sql[0]
     assert graded(question, SqlAnswer(kind="answer", sql=sql), con) == Grade(True)
     assert graded(question, SqlAnswer(kind="answer", sql=f"SELECT * FROM ({sql}) LIMIT 0"), con) == Grade(False)
+
+
+YEAR = {"kind": "time_range", "dimension": "purchase_date", "start": "2017-01-01", "end": "2018-01-01"}
+ORDERS = """FROM gold.fact_orders WHERE order_status = 'delivered'
+    AND purchased_at >= '2017-01-01' AND purchased_at < '2018-01-01'"""
+BY_STATE = f"SELECT customer_state, COUNT(*) AS n {ORDERS} GROUP BY 1"
+FIVE_STATES = f"SELECT * FROM ({BY_STATE} ORDER BY n DESC LIMIT 5)"
+STATES: dict[str, Any] = {
+    "metrics": [{"id": "order_count"}], "dimensions": [{"id": "customer_state"}], "filters": [YEAR],
+}
+LARGEST_FIRST: dict[str, Any] = {**STATES, "order_by": [{"by": "order_count", "direction": "desc"}]}
+CROSS: dict[str, Any] = {
+    **STATES, "dimensions": [{"id": "purchase_date", "grain": "month"}, {"id": "customer_state"}],
+    "spread": {"dimension": "customer_state", "n": 2},
+}
+SELLERS = """WITH s AS (
+    SELECT seller_id, SUM(price) AS p FROM gold.fact_order_items WHERE order_status = 'delivered' GROUP BY 1
+), r AS (SELECT p, ROW_NUMBER() OVER (ORDER BY p DESC, seller_id) <= CEIL(COUNT(*) OVER () * 0.05) AS top FROM s)
+"""
+TOP_SELLERS: dict[str, Any] = {
+    "metrics": [{"id": "product_amount"}],
+    "dimensions": [{"metric": "product_amount", "per": "seller", "top_percent": [5], "name": "group"}],
+}
+CATEGORIES = f"""SELECT product_category, COUNT(*) FROM (
+    SELECT p.product_category_name_english AS product_category, i.*
+    FROM gold.fact_order_items i LEFT JOIN gold.dim_products p USING (product_id)
+) {ORDERS.removeprefix("FROM gold.fact_orders")} GROUP BY 1"""
+
+
+def cross(first: str, second: str) -> str:
+    counts = ", ".join(f"COUNT(*) FILTER (customer_state = '{state}')" for state in (first, second))
+    return f"SELECT DATE_TRUNC('month', purchased_at)::DATE, {counts} {ORDERS} GROUP BY 1"
+
+
+class Answered(NamedTuple):
+    ir: dict[str, Any]
+    gold: str
+    answer: str
+    is_right: bool
+
+
+ANSWERED = {
+    "순서를 물었는데 뒤집음": Answered(
+        LARGEST_FIRST, f"{BY_STATE} ORDER BY n DESC", f"{BY_STATE} ORDER BY n", False),
+    "몇 개만 고른 답의 순서": Answered(
+        {**LARGEST_FIRST, "limit": {"n": 5}}, FIVE_STATES, f"{FIVE_STATES} ORDER BY n", True),
+    "값 하나가 다름": Answered(
+        STATES, BY_STATE, BY_STATE.replace("COUNT(*)", "COUNT(*) + (customer_state = 'SP')::INT"), False),
+    "행 하나가 빠짐": Answered(STATES, BY_STATE, f"SELECT * FROM ({BY_STATE}) WHERE customer_state <> 'RR'", False),
+    "열로 놓은 값의 순서": Answered(CROSS, cross("SP", "RJ"), cross("RJ", "SP"), True),
+    "열로 놓은 값이 다름": Answered(CROSS, cross("SP", "RJ"), cross("SP", "MG"), False),
+    "구간의 이름이 다름": Answered(
+        TOP_SELLERS, SELLERS + "SELECT IF(top, '상위 5%', '나머지'), SUM(p) FROM r GROUP BY 1",
+        SELLERS + "SELECT top, SUM(p) FROM r GROUP BY 1", True),
+    "구간의 값이 다름": Answered(
+        TOP_SELLERS, SELLERS + "SELECT IF(top, '상위 5%', '나머지'), SUM(p) FROM r GROUP BY 1",
+        SELLERS + "SELECT top, SUM(p) + 1 FROM r GROUP BY 1", False),
+    "빈 값을 이름 없이 냄": Answered(
+        {**STATES, "metrics": [{"id": "order_item_count"}], "dimensions": [{"id": "product_category"}]},
+        CATEGORIES.replace("SELECT product_category", "SELECT COALESCE(product_category, '카테고리 없음')", 1),
+        CATEGORIES, True),
+    "이름이 같은 도시를 가르는 주가 빠짐": Answered(
+        {**STATES, "dimensions": [{"id": "customer_city"}]},
+        f"SELECT customer_city, customer_state, COUNT(*) {ORDERS} GROUP BY 1, 2",
+        f"SELECT customer_city, COUNT(*) {ORDERS} GROUP BY customer_city, customer_state", False),
+}
+
+
+def asked(ir: dict[str, Any], sql: str) -> Question:
+    return BY_ID["D01"].model_copy(update={"kind": "normal", "ir": [IR.model_validate(ir)], "sql": [sql]})
+
+
+@pytest.mark.parametrize("case", ANSWERED.values(), ids=ANSWERED.keys())
+def test_answers_are_graded_by_the_comparison_rules(case: Answered, con: duckdb.DuckDBPyConnection) -> None:
+    question = asked(case.ir, case.gold)
+    assert graded(question, Answer(kind="answer", ir=question.ir[0]), con) == Grade(True, True)
+    assert graded(question, SqlAnswer(kind="answer", sql=case.answer), con) == Grade(case.is_right)
+
+
+def test_right_answer_from_another_ir_is_told_apart(con: duckdb.DuckDBPyConnection) -> None:
+    other = IR.model_validate({**STATES, "metrics": [{"id": "order_count", "filters": [YEAR]}], "filters": []})
+    assert graded(asked(STATES, BY_STATE), Answer(kind="answer", ir=other), con) == Grade(True, False)
 
 
 def clarification(*terms: str) -> Clarification:

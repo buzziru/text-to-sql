@@ -2,11 +2,10 @@ from typing import Any, NamedTuple
 
 import pytest
 from pydantic import TypeAdapter, ValidationError
+from rule_sql import LOADED as ONTOLOGY
 
-from text_to_sql.ontology import load_ontology
 from text_to_sql.response import Response, response_problems, validate_response
 
-ONTOLOGY = load_ontology()
 RESPONSE: TypeAdapter[Response] = TypeAdapter(Response)
 
 type Item = dict[str, Any]

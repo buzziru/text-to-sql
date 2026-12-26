@@ -109,7 +109,8 @@ def test_sql_columns_follow_ir(pair: Pair, con: duckdb.DuckDBPyConnection) -> No
     columns, rows = result(con, sql)
     dimensions = shown_dimensions(model)
     if model.spread is not None:
-        assert len(columns) == len(dimensions) + (model.spread.n or len(columns) - len(dimensions))
+        spread_columns = len(columns) - len(dimensions)
+        assert spread_columns == model.spread.n if model.spread.n else spread_columns > 0
     else:
         assert len(columns) == len(dimensions) + len(model.shown_metrics)
     if model.dimensions:
