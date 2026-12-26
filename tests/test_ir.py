@@ -1045,6 +1045,11 @@ DIVISORS = {
     "조건 없는 지표의 이름이 id와 같음": Divisor(
         [{"id": "customer_count", "calc": [divide("order_count")]}, {"id": "order_count", "name": "order_count"}],
         [{"id": "customer_count", "calc": [divide("order_count")]}, {"id": "order_count", "name": "order_count"}]),
+    "조건 없는 지표의 이름이 id와 같고 나눌 때만 조건을 적음": Divisor(
+        [{"id": "customer_count", "orders": "all", "calc": [divide("order_count", orders="all")]},
+         {"id": "order_count", "name": "order_count"}],
+        [{"id": "customer_count", "orders": "all", "calc": [divide("order_count", orders="all")]},
+         {"id": "order_count", "name": "order_count"}]),
     "이름이 id와 같은 지표를 그 id로 나눔": Divisor(
         [{**NAMED_AS_ID, "calc": [divide("order_count", orders="all")]}],
         [{**NAMED_AS_ID, "calc": [divide("order_count", orders="all")]}]),

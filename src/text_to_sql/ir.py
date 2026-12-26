@@ -1335,11 +1335,16 @@ class IR(_Model):
         ]
 
     def _check_divisor_names(self) -> None:
-        """조건을 건 지표의 이름이 그 지표의 id와 같을 때, 다른 조건으로 그 이름을 나눌 지표에 적으면 거절한다."""
-        named = {m.name: m for m in self.metrics if isinstance(m, MetricRef) and m.name == m.id and not m.calc}
+        """조건을 건 지표의 이름이 그 지표의 id와 같을 때, 그와 다른 조건으로 그 이름을 나눌 지표에 적으면 거절한다."""
+        plain = {name: field.get_default(call_default_factory=True) for name, field in Measure.model_fields.items()}
+        named = {
+            m.name: m for m in self.metrics
+            if isinstance(m, MetricRef) and m.name == m.id and not m.calc
+            and any(getattr(m, name) != default for name, default in plain.items())
+        }
         for calc in (calc for metric in self.metrics for calc in metric.calc if isinstance(calc, Divide)):
             target = named.get(calc.metric) if isinstance(calc.metric, str) else None
-            if target and any(getattr(calc, name) != getattr(target, name) for name in Measure.model_fields):
+            if target and any(getattr(calc, name) != getattr(target, name) for name in plain):
                 raise ValueError(
                     f"divide의 '{calc.metric}'가 조건을 건 지표의 이름이면서 지표의 id이기도 하다. 조건을 건 지표로 "
                     "나누려면 그 지표에 id와 다른 name을 붙여 그 이름을 적고, 조건 없는 지표로 나누려면 "

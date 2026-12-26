@@ -126,12 +126,12 @@ def compile_ir(ir: IR, ontology: Ontology) -> Compiled:
             tests.append(compare_value(metrics[having.column], having.op, listed(having.value)))
         else:
             tests.append(table.dimension_test(having))
-    kept = [table.has_rows(metric) for metric in ir.shown_metrics]
-    if len(table.dimensions) > 1 and table.time_to_fill() is not None:
-        kept.append(_output(_IS_EMPTY, _KEYS))
+    is_empty = len(table.dimensions) > 1 and table.time_to_fill() is not None
     tests += [
         exp.or_(
-            table.dimension_test(DimensionHaving(dimension=ref.ref, op=Op.IS_NOT_NULL)), *(row.copy() for row in kept)
+            table.dimension_test(DimensionHaving(dimension=ref.ref, op=Op.IS_NOT_NULL)),
+            *(table.has_rows(metric, ref.ref) for metric in ir.shown_metrics),
+            *([_output(_IS_EMPTY, _KEYS)] if is_empty else []),
         )
         for ref in table.drops_empty
     ]
@@ -224,15 +224,15 @@ class _Table:
         self.without_values += _without_values(metric.ref, self._counts, self._ontology)
         return value
 
-    def has_rows(self, metric: ResultMetric) -> exp.Expr:
-        """행에 지표로 집계한 원본 행이 있는지. 나누는 지표와, 모든 행에 같은 값을 붙이는 집계는 보지 않는다."""
+    def has_rows(self, metric: ResultMetric, dimension: str) -> exp.Expr:
+        """행에 지표로 집계한 원본 행이 있는지. 나누는 지표와, `dimension`으로 나누지 않은 집계는 보지 않는다."""
         source = metric if isinstance(metric, ValueAggregate) else metric.id
         values = self._aggregated(source, metric, metric.calc, None)
         tables = {column.table for value in values for column in value.find_all(exp.Column)}
         parts = {f"a{i}": part for i, part in enumerate(self._parts) if f"a{i}" in tables}
         return exp.or_(exp.false(), *(
             exp.func("COALESCE", _output(HAS_ROWS, table), exp.false())
-            for table, part in parts.items() if len(part.names) == len(self.names)
+            for table, part in parts.items() if dimension in part.names
         ))
 
     def _aggregated(
@@ -280,7 +280,7 @@ class _Table:
         self._counts.append((use, before.change if before is not None and is_moved else None))
         if measure.each is not None:
             fills = self._is_filled(use) and not measure.each.skip_empty
-            query = self._marked(self._each(use, measure.each, split))
+            query = self._each(use, measure.each, split)
             return self._column(replace(part, query=query), fills)
         if measure.top is not None:
             query = self._marked(self._top(use, measure.top, split))
@@ -474,7 +474,8 @@ class _Table:
             shifted = (exp.Lead if calc.to == "next" else exp.Lag)(this=value)
             no_place = self.dimension_test(DimensionHaving(dimension=calc.along, op=Op.IS_NULL))
             neighbor = exp.Window(this=shifted, partition_by=[*others, no_place], order=order)
-            return ratio(neighbor, value.copy()) if calc.to == "next" else ratio(value.copy(), neighbor)
+            compared = ratio(neighbor, value.copy()) if calc.to == "next" else ratio(value.copy(), neighbor)
+            return exp.Case(ifs=[exp.If(this=exp.not_(no_place.copy()), true=compared)])
         kind, start = "ROWS", exp.var("UNBOUNDED")
         if isinstance(calc, MovingAverage):
             kind, start = "RANGE", exp.Literal.number(calc.n - 1)
@@ -537,7 +538,8 @@ class _Table:
         names = [ref.ref for ref in use.dimensions]
         period = DimensionRef(id=each.dimension, grain=each.grain, name=_PERIOD)
         uses = self._bases(replace(use, dimensions=[*use.dimensions, period]))
-        parts = [_Part(self._aggregate(base, split), [*names, _PERIOD]) for base in uses]
+        marks_rows = bool(self.drops_empty) and len(uses) == 1
+        parts = [_Part(self._aggregate(base, split, marks_rows), [*names, _PERIOD]) for base in uses]
         values = [
             _filled(_output(VALUE, f"a{i}")) if self._is_filled(base) else _output(VALUE, f"a{i}")
             for i, base in enumerate(uses)
@@ -556,6 +558,10 @@ class _Table:
         stats = {"avg": exp.Avg, "median": exp.Median, "min": exp.Min, "max": exp.Max}
         query = query.select(*(column.as_(column.name, quoted=True) for column in outer))
         query = query.select(stats[each.stat](this=value).as_(VALUE, quoted=True))
+        if marks_rows:
+            query = query.select(exp.LogicalOr(this=_output(HAS_ROWS, "p")).as_(HAS_ROWS, quoted=True))
+        else:
+            query = self._marked(query)
         return query.group_by(*(exp.Literal.number(i + 1) for i in range(len(names))))
 
     def _moved(self, item: Filter, time: str, change: Change) -> Filter:

@@ -236,6 +236,54 @@ ENTITY_CASES = [
         "INNER", "LEFT",
     ),
     Case(
+        "rows_without_a_place_are_not_neighbors",
+        {"metrics": [{"id": "order_count", "orders": "all", "calc": [{"type": "step", "along": "g", "to": "next"}]}],
+         "dimensions": [{"metric": "product_amount", "per": "product", "orders": "all", "filters": [HALF],
+                         "bins": [100], "name": "g"}]},
+        SOLD_IN_HALF + """, k AS (SELECT CASE WHEN a.product_id IS NULL THEN 4 WHEN p IS NULL THEN 3
+            WHEN p < 100 THEN 1 ELSE 2 END AS g, COUNT(DISTINCT order_id) AS c FROM a LEFT JOIN n USING (product_id)
+            GROUP BY 1)
+        SELECT CASE g WHEN 1 THEN '100 미만' WHEN 2 THEN '100 이상' WHEN 3 THEN '값 없음' ELSE '상품 없는 주문' END,
+        CASE WHEN g IN {} THEN LEAD(c) OVER (ORDER BY g) / c END FROM k""",
+        "(1)", "(1, 3)",
+    ),
+    Case(
+        "hidden_metric_does_not_drop_the_row_with_a_value",
+        {"metrics": [{"id": "order_count", "hidden": True},
+                     {"id": "order_item_count", "split_by": {"customer_state": None}}],
+         "dimensions": [{"metric": "average_review_score", "per": "customer", "bins": [3], "name": "score"}, STATE],
+         "order_by": [{"by": "order_count"}]},
+        """, c AS (SELECT customer_unique_id AS u, AVG(review_score) AS a FROM d GROUP BY 1),
+        g AS (SELECT CASE WHEN a < 3 THEN '3 미만' WHEN a >= 3 THEN '3 이상' ELSE '값 없음' END AS k, order_id,
+            customer_state AS s FROM d JOIN c ON u = customer_unique_id),
+        n AS (SELECT k, COUNT(*) AS items FROM g JOIN silver.order_items USING (order_id) GROUP BY 1)
+        SELECT DISTINCT k, s, items FROM g JOIN n USING (k) {}""",
+        "", "WHERE k <> '값 없음'",
+    ),
+    Case(
+        "each_does_not_keep_the_row_of_entities_without_rows",
+        {"metrics": [{"aggregate": "avg", "per": "order", "of": {"metric": "product_amount", "filters": [HALF]},
+                      "name": "v", "each": {"dimension": "purchase_date", "grain": "month", "stat": "avg"}}],
+         "dimensions": [{"metric": "product_amount", "per": "order", "filters": [HALF], "bins": [100], "name": "g"}],
+         "filters": [during("2017-01-01", "2018-07-01")]},
+        f""", o AS (SELECT order_id, mon, SUM(price) AS p FROM i WHERE {IN_HALF} GROUP BY 1, 2),
+        m AS (SELECT CASE WHEN p < 100 THEN '100 미만' ELSE '100 이상' END AS g, mon, AVG(p) AS a FROM o GROUP BY 1, 2)
+        SELECT g, AVG(a) FROM m GROUP BY 1 {{}}""",
+        "", "UNION ALL SELECT '값 없음', NULL",
+    ),
+    Case(
+        "divisor_of_an_entity_does_not_keep_the_row",
+        {"metrics": [{"aggregate": "avg", "per": "product", "name": "v", "of": {
+            "metric": "product_amount", "filters": [HALF],
+            "divide": {"metric": "order_item_count", "filters": [YEAR]}}}],
+         "dimensions": [{"metric": "product_amount", "per": "product", "filters": [HALF], "bins": [100], "name": "g"}]},
+        f""", n AS (SELECT product_id, SUM(price) FILTER ({IN_HALF}) AS p, COUNT(*) FILTER ({IN_YEAR}) AS c
+            FROM i GROUP BY 1)
+        SELECT CASE WHEN p < 100 THEN '100 미만' ELSE '100 이상' END, AVG(p / NULLIF(c, 0))
+        FROM n WHERE p IS NOT NULL GROUP BY 1 {{}}""",
+        "", "UNION ALL SELECT '값 없음', NULL",
+    ),
+    Case(
         "last_group_has_no_next_even_with_unsold_products",
         {"metrics": [{"id": "product_count", "calc": [{"type": "step", "along": "amount", "to": "next"}]}],
          "dimensions": [{"metric": "product_amount", "per": "product", "bins": [100], "name": "amount"}]},

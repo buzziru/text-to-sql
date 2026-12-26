@@ -215,7 +215,8 @@ def aggregate(
         keys = [scope.column(node, column) for node in entity_nodes for column in _identity(node, ontology)]
     entity_row: exp.Expr | None = None
     if marks_rows and not isinstance(use.metric, str) and isinstance(use.metric.of, EntityMetric):
-        entity_row = exp.column(_id_names(use.metric.per, ontology)[0], table=_ENTITY, quoted=True)
+        found = HAS_ROWS if use.metric.of.divide else _id_names(use.metric.per, ontology)[0]
+        entity_row = exp.column(found, table=_ENTITY, quoted=True)
     if not keys or aggregation is Aggregation.COUNT_DISTINCT:
         marks = [_has_rows(entity_row)] if marks_rows else []
         query = rows.select(*dimensions, *marks, collect(value).as_(use.name, quoted=True))
@@ -291,7 +292,10 @@ def _counts(metric: Aggregated, ontology: Ontology) -> bool:
 
 
 def _per_entity(entity: EntityDimension | EntityMetric, per: Per, ontology: Ontology) -> exp.Select:
-    """개체마다 구한 값. 결과 열은 식별자와 값이다. 뺄 지표나 나눌 지표가 있으면 한쪽에만 있는 개체도 낸다."""
+    """개체마다 구한 값. 결과 열은 식별자와 값이다. 뺄 지표나 나눌 지표가 있으면 한쪽에만 있는 개체도 낸다.
+
+    나눌 지표가 있으면 나누어질 지표의 원본 행이 없는 개체에서 비는 `HAS_ROWS` 열을 더한다.
+    """
     query = _metric_per_entity(entity.metric, entity.params, entity.orders, entity.filters, per, ontology)
     operand = entity.minus or entity.divide
     if operand is None:
@@ -311,6 +315,7 @@ def _per_entity(entity: EntityDimension | EntityMetric, per: Per, ontology: Onto
             for name in ids
         ),
         _combined(sides[0], sides[1], entity.minus).as_(VALUE, quoted=True),
+        *([exp.column(ids[0], table="a").as_(HAS_ROWS, quoted=True)] if entity.divide else []),
     ).from_(query.subquery("a")).join(other.subquery("b"), on=same, join_type="full")
 
 
