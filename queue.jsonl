@@ -902,3 +902,5 @@
 {"kind":"round","date":"2026-12-26","at":"2026-12-26T11:50:04.382Z","task":"feat/test-measurement","n":2,"counts":[0,3]}
 {"kind":"eval-start","date":"2026-12-26","at":"2026-12-26T11:53:43.750Z","task":"feat/test-measurement","agent":"code-evaluator","commit":"44d2aeb2a34baaa1d37f98d388194f183aa2d1ef"}
 {"kind":"round","date":"2026-12-26","at":"2026-12-26T11:54:19.321Z","task":"feat/test-measurement","n":3,"counts":[0,1]}
+{"kind":"eval-start","date":"2026-12-26","at":"2026-12-26T12:18:46.846Z","task":"feat/test-measurement","agent":"code-evaluator","commit":"a26d599ae2312d02db271379b1113e07ef2d09ed"}
+{"kind":"eval-start","date":"2026-12-26","at":"2026-12-26T12:18:54.872Z","task":"feat/test-measurement","agent":"pr-reviewer","commit":"a26d599ae2312d02db271379b1113e07ef2d09ed"}
