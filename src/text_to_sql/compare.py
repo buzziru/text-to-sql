@@ -74,14 +74,14 @@ def same_answer(
         [
             j
             for j in range(len(actual[0]) if i < keys else given)
-            if _same_rows([(row[i],) for row in expected], [(row[j],) for row in actual])
+            if _same_rows([(value,) for value in _cut(expected, i, actual, j)], [(row[j],) for row in actual])
         ]
         for i in needed
     ]
-    wanted = [tuple(row[i] for i in needed) for row in expected]
     for chosen in product(*choices):
         if len(set(chosen)) < len(chosen):
             continue
+        wanted = list(zip(*(_cut(expected, i, actual, j) for i, j in zip(needed, chosen, strict=True)), strict=True))
         ordered = [(needed.index(i), chosen[needed.index(i)]) for i in sort_columns]
         if _same_rows(wanted, [tuple(row[j] for j in chosen) for row in actual]) and all(
             _same(row[i], other[j]) for row, other in zip(wanted, actual, strict=True) for i, j in ordered
@@ -94,6 +94,21 @@ def _named(value: object, blanks: Collection[object]) -> object:
     if not isinstance(value, Hashable):
         return str(value)
     return None if value in blanks else value
+
+
+def _cut(expected: Sequence[Row], i: int, actual: Sequence[Row], j: int) -> list[object]:
+    """정답의 `i`열. 답의 `j`열이 DECIMAL이면 두 값의 한가운데에 놓인 중앙값의 마지막 자리를 버린다."""
+    column = [row[i] for row in expected]
+    found = [row[j] for row in actual if row[j] is not None]
+    if not found or not all(isinstance(value, Decimal) for value in found):
+        return column
+    places = max(-int(value.as_tuple().exponent) for value in found if isinstance(value, Decimal))
+    return [_floor_half(value, 10**places) if places and isinstance(value, float) else value for value in column]
+
+
+def _floor_half(value: float, scale: int) -> float:
+    units = value * scale
+    return math.floor(units) / scale if math.isclose(units - math.floor(units), 0.5, abs_tol=1e-6) else value
 
 
 def _step_start(value: object) -> int | str:

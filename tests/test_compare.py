@@ -84,6 +84,15 @@ def test_dimension_with_one_value_can_be_left_out() -> None:
     assert not same_answer([("a", 1), ("b", 1)], [("a",), ("b",)], 1)
 
 
+def test_decimal_median_drops_the_last_half() -> None:
+    expected: list[Row] = [("a", 83.355), ("b", 74.9)]
+    assert same_answer(expected, [("a", Decimal("83.35")), ("b", Decimal("74.90"))], 1)
+    assert not same_answer(expected, [("a", Decimal("83.36")), ("b", Decimal("74.90"))], 1)
+    assert not same_answer([("a", 83.357)], [("a", Decimal("83.35"))], 1)
+    assert not same_answer(expected, [("a", 83.35), ("b", 74.9)], 1)
+    assert not same_answer([("a", 2.5)], [("a", Decimal(2))], 1)
+
+
 def test_two_equal_columns_need_two_columns() -> None:
     assert not same_answer([("a", 1, 1)], [("a", 1)], 1)
 
