@@ -1119,10 +1119,10 @@ class Spread(_Model):
     `dimension`은 `dimensions`의 참조 이름이다. `n`은 열로 놓을 값의 수이고, `calc`를 하기 전의 지표를 그
     차원으로만 나눠 구한 값이 큰 것부터 고른다. 이때 빈 값은 고르지 않는다. 주문 요일을 행으로, 주문이 많은 고객
     주 3개를 열로 보려면 `dimensions`에 주문 요일과 customer_state를 두고 `spread`에 customer_state와 3을
-    적는다. `n`이 없으면 모든 값이 열이 된다. 질문이 열이나 교차표를 말했을 때만 쓴다. "표로 보여 줘"만으로는
-    쓰지 않는다. 그때는 두 차원을 모두 행으로 둔다. 열마다 조건을 적을 수 있으면 지표별 `filters`로도 된다.
-    집계할 행이 없는 칸은 개수와 합, 그 비중이면 0이고 그 밖의 지표는 빈 값이다. 지표에 `having`을 걸면 조건에
-    맞지 않는 칸과 집계할 행이 없는 칸이 모두 빈 값이다.
+    적는다. 그 차원에 `having`을 걸면 조건에 맞는 값에서 고른다. `n`이 없으면 모든 값이 열이 된다. 질문이 열이나
+    교차표를 말했을 때만 쓴다. "표로 보여 줘"만으로는 쓰지 않는다. 그때는 두 차원을 모두 행으로 둔다. 열마다
+    조건을 적을 수 있으면 지표별 `filters`로도 된다. 집계할 행이 없는 칸은 개수와 합, 그 비중이면 0이고 그 밖의
+    지표는 빈 값이다. 지표에 `having`을 걸면 조건에 맞지 않는 칸과 집계할 행이 없는 칸이 모두 빈 값이다.
     """
 
     dimension: str
@@ -1383,6 +1383,14 @@ class IR(_Model):
             raise ValueError("열로 놓을 차원에는 split_by를 쓰지 않는다")
         if self.limit is not None or self.totals is not None:
             raise ValueError("spread는 limit이나 totals와 함께 쓰지 않는다. 열의 수는 spread.n으로 정한다")
+        chosen = {item.dimension for item in self.having if isinstance(item, DimensionHaving)} - {spread.dimension}
+        shares = [calc for calc in self.shown_metrics[0].calc if isinstance(calc, Share)]
+        if any(calc.within and chosen - set(calc.within) for calc in shares):
+            raise ValueError(
+                "spread에서는 share의 분모가 되는 행을 having으로 고르지 않는다. 값 하나만 보려면 그 차원을 "
+                "dimensions에서 빼고, 그 값을 filters에 건 지표를 조건이 없는 지표로 divide한다. 값이 여럿이면 "
+                "having을 지우고 모든 값을 낸다"
+            )
         if any(order.by not in dimensions or order.by == spread.dimension for order in self.order_by):
             raise ValueError("spread를 쓰면 행에 남은 차원으로만 정렬한다")
 
@@ -1436,9 +1444,7 @@ class IR(_Model):
     def metric_uses(self) -> Iterator[MetricUse]:
         """지표를 집계하는 자리를 모두 낸다. `each`가 있으면 그 기간도 나누는 차원에 넣는다."""
         for metric in self.metrics:
-            yield self._measure_use(metric.ref, metric if isinstance(metric, ValueAggregate) else metric.id, metric)
-        for operand in self.operands():
-            yield self._measure_use(_name_of(operand.metric), operand.metric, operand)
+            yield from self.column_uses(metric)
         for having in self.having:
             if isinstance(having, Having):
                 yield MetricUse(

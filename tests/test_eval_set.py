@@ -61,11 +61,8 @@ def body(ir: IR, rows: Rows) -> Rows:
     return rows[:-1] if ir.totals else rows
 
 
-def test_ids_are_unique_and_prefixed() -> None:
-    for name, prefix in (("test", "T"), ("dev", "D")):
-        ids = [row["id"] for row in SETS[name]]
-        assert len(ids) == len(set(ids))
-        assert all(i.startswith(prefix) for i in ids)
+def test_ids_are_unique() -> None:
+    assert len(ROWS) == len({row["id"] for row in ROWS})
 
 
 @pytest.mark.parametrize("row", ROWS, ids=[row["id"] for row in ROWS])
@@ -109,7 +106,8 @@ def test_sql_columns_follow_ir(pair: Pair, con: duckdb.DuckDBPyConnection) -> No
     columns, rows = result(con, sql)
     dimensions = shown_dimensions(model)
     if model.spread is not None:
-        assert len(columns) == len(dimensions) + (model.spread.n or len(columns) - len(dimensions))
+        spread_columns = len(columns) - len(dimensions)
+        assert spread_columns == model.spread.n if model.spread.n else spread_columns > 0
     else:
         assert len(columns) == len(dimensions) + len(model.shown_metrics)
     if model.dimensions:
@@ -165,10 +163,11 @@ def test_shares_add_up_to_one(pair: Pair, con: duckdb.DuckDBPyConnection) -> Non
         assert all(math.isclose(v, 1, rel_tol=1e-9) for v in groups.values())
 
 
-def test_dev_shares_no_gold_ir_with_test() -> None:
-    test_irs = {match_key(ir) for row in SETS["test"] for ir in row["ir"]}
-    shared = [row["id"] for row in SETS["dev"] for ir in row["ir"] if match_key(ir) in test_irs]
-    assert not shared
+def test_questions_share_no_gold_ir() -> None:
+    owners: dict[str, set[str]] = defaultdict(set)
+    for pair in PAIRS:
+        owners[match_key(pair.ir)].add(pair.id)
+    assert [ids for ids in owners.values() if len(ids) > 1] == []
 
 
 def test_match_key_ignores_names() -> None:
@@ -334,7 +333,7 @@ def forms_of(row: Item) -> set[str]:
     return set().union(*(ir_forms(IR.model_validate(ir)) for ir in row["ir"]))
 
 
-@pytest.mark.parametrize("name", ["test", "dev"])
+@pytest.mark.parametrize("name", SETS)
 def test_each_set_covers_every_ir_form_and_kind(name: str) -> None:
     rows = SETS[name]
     used = Counter(form for questions in SETS.values() for row in questions for form in forms_of(row))

@@ -23,7 +23,7 @@ from text_to_sql.ir import (
     TimeRangeFilter,
     per_concepts,
 )
-from text_to_sql.ontology import Ontology
+from text_to_sql.ontology import CUSTOMER, FIRST_PURCHASE_DATE, ORDER_CUSTOMER, PURCHASE_NUMBER, Ontology
 from text_to_sql.response import Answer, Response
 
 _LEAST_PERCENT = 5
@@ -48,19 +48,25 @@ def changes_not_asked(before: Response, after: Response, doubts: list[str], onto
         if _without_inner_ranges(before.ir) != _without_inner_ranges(after.ir):
             return ["개체별 집계의 기간을 물었는데 다른 것을 바꿨다"]
     elif set(doubts) <= set(_values_left_out(before.ir)):
-        kept = [metric.model_dump(exclude={"name", "hidden"}) for metric in after.ir.metrics]
-        if any(metric.model_dump(exclude={"name", "hidden"}) not in kept for metric in before.ir.metrics):
+        shown = [metric.model_dump(exclude={"name", "hidden"}) for metric in after.ir.shown_metrics]
+        kept = [metric.model_dump(exclude={"name"}) for metric in after.ir.metrics]
+        if any(
+            metric.model_dump(exclude={"name", "hidden"}) not in shown
+            and metric.model_dump(exclude={"name"}) not in kept
+            for metric in before.ir.metrics
+        ):
             return ["값의 열을 물었는데 있던 지표를 바꿨다"]
     return []
 
 
-def _without_inner_ranges(ir: IR) -> str:
-    """개체별 집계와 그 `minus`, `divide`의 `filters`에서 기간을 뺀 IR의 `ir_key`."""
+def _without_inner_ranges(ir: IR) -> tuple[str, list[object]]:
+    """개체별 집계와 그 `minus`, `divide`의 `filters`에서 기간을 뺀 IR의 `ir_key`와 정렬 기준."""
     copied = ir.model_copy(deep=True)
     for item, _ in copied.entities():
         for filters in _entity_scopes(item):
             filters[:] = [inside for inside in filters if not isinstance(inside, TimeRangeFilter)]
-    return ir_key(copied)
+    columns = {item.ref: item.model_dump(exclude={"name"}) for item in (*copied.dimensions, *copied.metrics)}
+    return ir_key(copied), [(columns[order.by], order.direction) for order in copied.order_by]
 
 
 def _entity_scopes(item: PerEntity) -> list[list[Filter]]:
@@ -225,18 +231,18 @@ def _later_orders_of_new_customers(ir: IR, ontology: Ontology) -> Iterator[str]:
     """첫 구매일로 고른 고객을 지역마다 세면서, 첫 구매 주문만 남기지 않은 고객 수."""
     places = [item.id for item in ir.dimensions
               if isinstance(item, DimensionRef) and item.id
-              and ontology.dimension_concept(item.id) == "order_customer"]
+              and ontology.dimension_concept(item.id) == ORDER_CUSTOMER]
     if not places:
         return
-    (customer,) = ontology.concepts["customer"].identity_columns
+    (customer,) = ontology.concepts[CUSTOMER].identity_columns
     for metric in ir.metrics:
         if not isinstance(metric, MetricRef) or metric.id not in ontology.metrics:
             continue
         if not any(base.source.column == customer for base in ontology.base_metrics(metric.id)):
             continue
         scope = (*ir.filters, *metric.filters)
-        chosen = any(isinstance(item, TimeRangeFilter) and item.dimension == "first_purchase_date" for item in scope)
-        first_only = any(isinstance(item, DimensionFilter) and item.dimension.id == "purchase_number" for item in scope)
+        chosen = any(isinstance(item, TimeRangeFilter) and item.dimension == FIRST_PURCHASE_DATE for item in scope)
+        first_only = any(isinstance(item, DimensionFilter) and item.dimension.id == PURCHASE_NUMBER for item in scope)
         if chosen and not first_only:
             yield (
                 f"{metric.ref}: 첫 구매로 고른 고객을 모든 주문의 {', '.join(places)}로 나눈다. "

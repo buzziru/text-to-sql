@@ -1,13 +1,12 @@
 from typing import Any, NamedTuple
 
 import pytest
+from rule_sql import LOADED as ONTOLOGY
 
 from text_to_sql.confirm import points_to_confirm
 from text_to_sql.ir import IR
-from text_to_sql.ontology import load_ontology
 from text_to_sql.response import Answer
 
-ONTOLOGY = load_ontology()
 YEAR = {"kind": "time_range", "dimension": "purchase_date", "start": "2017-01-01", "end": "2018-01-01"}
 TOP = {"metric": "product_amount", "per": "seller", "top_percent": 10, "name": "top"}
 REPEAT = {"kind": "metric", "metric": "order_count", "per": "customer", "op": ">=", "value": 2}
@@ -119,6 +118,19 @@ CASES = {
     "기준 날짜가 없는 지표": Asked({"metrics": [{"id": "product_count"}], "filters": [YEAR]}, 0),
     "비율 지표의 기간을 분모의 기준이 아닌 날짜에 걺": Asked(
         {"metrics": [{"id": "late_delivery_rate"}], "filters": [YEAR | {"dimension": "delivered_date"}]}, 1),
+    "순위 열 자신으로 고름": Asked(
+        {"metrics": [PLACE | {"calc": [{"type": "rank"}]}], "dimensions": STATE,
+         "having": [{"column": "place", "op": "<=", "value": 3}]}, 0),
+    "비율 구간을 고르지 않음": Asked(
+        {"metrics": [{"id": "seller_count"}], "dimensions": [TOP | {"top_percent": [5, 20]}]}, 0),
+    "minus에만 기간이 없음": Asked(
+        {"metrics": CUSTOMERS, "filters": [YEAR, REPEAT | {
+            "filters": [YEAR], "minus": {"metric": "order_count", "filters": [FIRST_ORDER]}}]}, 1),
+    "divide에만 기간이 없음": Asked(
+        {"metrics": CUSTOMERS, "filters": [YEAR, REPEAT | {
+            "filters": [YEAR], "divide": {"metric": "order_count", "filters": [FIRST_ORDER]}}]}, 1),
+    "첫 구매 고객을 지표의 조건으로 고름": Asked(
+        {"metrics": [{"id": "customer_count", "filters": [NEW]}], "dimensions": STATE}, 1),
     "고객 수를 고객의 주로 나눔": Asked({"metrics": CUSTOMERS, "dimensions": STATE}, 0),
 }
 

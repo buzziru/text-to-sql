@@ -7,7 +7,6 @@ from collections import defaultdict
 from collections.abc import Collection, Hashable, Iterable, Sequence
 from datetime import datetime, time
 from decimal import Decimal
-from itertools import product
 from typing import Any
 
 from pydantic import BaseModel
@@ -70,6 +69,7 @@ def same_answer(
         for i in range(len(expected[0]))
         if i not in unnamed and (i >= keys or not _is_dispensable([row[i] for row in expected]))
     ]
+    needed.sort(key=lambda i: -len({row[i] for row in expected}))
     choices = [
         [
             j
@@ -78,16 +78,29 @@ def same_answer(
         ]
         for i in needed
     ]
-    for chosen in product(*choices):
-        if len(set(chosen)) < len(chosen):
-            continue
-        wanted = list(zip(*(_cut(expected, i, actual, j) for i, j in zip(needed, chosen, strict=True)), strict=True))
-        ordered = [(needed.index(i), chosen[needed.index(i)]) for i in sort_columns]
-        if _same_rows(wanted, [tuple(row[j] for j in chosen) for row in actual]) and all(
-            _same(row[i], other[j]) for row, other in zip(wanted, actual, strict=True) for i, j in ordered
-        ):
-            return True
-    return False
+    if not all(choices):
+        return False
+    columns = [tuple((type(row[j]), row[j]) for row in actual) for j in range(len(actual[0]))]
+
+    def matches(chosen: list[int]) -> bool:
+        """`needed`의 앞에서부터 `chosen`까지 맞췄을 때 나머지 열도 맞출 수 있는지.
+
+        행을 잘 가르는 열부터 맞추고, 값이 똑같은 열은 하나만 넣어 본다.
+        """
+        if chosen:
+            pairs = zip(needed, chosen, strict=False)
+            wanted = list(zip(*(_cut(expected, i, actual, j) for i, j in pairs), strict=True))
+            if not _same_rows(wanted, [tuple(row[j] for j in chosen) for row in actual]):
+                return False
+            if len(chosen) == len(needed):
+                ordered = [(needed.index(i), chosen[needed.index(i)]) for i in sort_columns]
+                return all(
+                    _same(row[i], other[j]) for row, other in zip(wanted, actual, strict=True) for i, j in ordered
+                )
+        unused = {(columns[j], j >= given): j for j in reversed(choices[len(chosen)]) if j not in chosen}
+        return any(matches([*chosen, j]) for j in sorted(unused.values()))
+
+    return matches([])
 
 
 def _named(value: object, blanks: Collection[object]) -> object:

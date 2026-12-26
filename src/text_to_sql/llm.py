@@ -40,6 +40,9 @@ class StoppedEarly(Exception):
     """모델이 답을 마치지 않고 멈췄다."""
 
 
+API_ERRORS = (anthropic.APIError, openai.APIError)
+
+
 class LLM(Protocol):
     def generate_response[T](self, messages: Sequence[Message], response_schema: TypeAdapter[T]) -> T:
         """메시지에 대한 답을 스키마의 모델로 받는다. 스키마와 맞지 않으면 `InvalidResponse`를 낸다."""

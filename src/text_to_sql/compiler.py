@@ -136,7 +136,7 @@ class Compiled:
         place = self.spread.place
         placed = sorted((row for row in rows if row[-1] is not None), key=lambda row: int(str(row[-1])))
         values = list(dict.fromkeys(row[place] for row in placed))
-        filled = {self._shared(row[:self.dimensions]) for row in placed if row[self.dimensions] is not None}
+        filled = {self._shared(row[:self.dimensions]) for row in rows if row[self.dimensions] is not None}
         cells: dict[tuple[object, ...], dict[object, object]] = {}
         for row in rows:
             kept = tuple(value for i, value in enumerate(row[:self.dimensions]) if i != place)
@@ -196,12 +196,9 @@ def compile_ir(ir: IR, ontology: Ontology) -> Compiled:
                 window.set("partition_by", [*(window.args.get("partition_by") or []), exp.and_(*tests)])
     if ir.spread is not None:
         place, chosen = table.column_places(ir.spread)
-        if table.time_to_fill() is None:
-            metrics[_COLUMN] = place
-            tests += chosen
-        else:
-            has_column = exp.and_(exp.not_(_output(_IS_EMPTY, _KEYS)), *chosen)
-            metrics[_COLUMN] = exp.case().when(has_column, place)
+        if table.time_to_fill() is not None:
+            chosen.append(exp.not_(_output(_IS_EMPTY, _KEYS)))
+        metrics[_COLUMN] = exp.case().when(exp.and_(*chosen), place) if chosen else place
     query = table.query(metrics, tests)
 
     ordered = [

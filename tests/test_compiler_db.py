@@ -128,7 +128,7 @@ def test_missing_counts_are_filled_with_zero_when_combined(con: duckdb.DuckDBPyC
 
 
 def test_dates_keep_their_type_and_report_the_empty_name(con: duckdb.DuckDBPyConnection) -> None:
-    raw = next(pair.ir for pair in PAIRS if pair.id == "T07")
+    raw = {"metrics": [{"id": "order_count"}], "dimensions": [{"id": "delivered_date", "grain": "day"}]}
     compiled, rows = run(raw, con)
     assert compiled.null_labels == {"delivered_date": "수령 기록 없음"}
     delivered = compiled.columns.index("delivered_date")

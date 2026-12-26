@@ -6,9 +6,10 @@ from dataclasses import dataclass, field, replace
 from pydantic import TypeAdapter
 
 from text_to_sql.confirm import changes_not_asked, points_to_confirm
-from text_to_sql.llm import LLM, InvalidResponse, Message, StoppedEarly
+from text_to_sql.llm import API_ERRORS, LLM, InvalidResponse, Message, StoppedEarly
 from text_to_sql.ontology import Ontology
-from text_to_sql.response import Response, response_problems
+from text_to_sql.response import Answer, Response, response_problems
+from text_to_sql.validate import missing_ids
 
 _RESPONSE: TypeAdapter[Response] = TypeAdapter(Response)
 
@@ -45,9 +46,16 @@ def ask(question: str, system: str, llm: LLM, ontology: Ontology) -> Reply[Respo
         llm,
         _RESPONSE,
         lambda response: response_problems(response, ontology),
-        lambda response: points_to_confirm(response, ontology),
+        lambda response: _doubts(response, ontology),
         lambda before, after, doubts: changes_not_asked(before, after, doubts, ontology),
     )
+
+
+def _doubts(response: Response, ontology: Ontology) -> list[str]:
+    """되짚을 점. 온톨로지에 없는 id가 있으면 그것부터 고치게 하고 보지 않는다."""
+    if isinstance(response, Answer) and missing_ids([response.ir], ontology):
+        return []
+    return points_to_confirm(response, ontology)
 
 
 def ask_checked[T](
@@ -63,7 +71,8 @@ def ask_checked[T](
 
     검증에 걸린 응답은 한 번만 다시 받는다. 다시 받아 통과한 응답에 새로 되짚을 점이 있으면 한 번 더
     받는다.
-    검증을 통과한 응답을 되짚다가 응답이 끊기거나, 되짚은 응답이 `compare`에 걸리면 통과한 응답을 쓴다.
+    검증을 통과한 응답을 되짚다가 응답이 끊기거나 API 오류가 나면 통과한 응답을 쓴다. 되짚은 응답이
+    `compare`에 걸려도 같다.
     """
     messages = [Message("system", system), Message("user", question)]
     attempts = [_attempt(messages, llm, schema, check)]
@@ -81,7 +90,7 @@ def ask_checked[T](
         messages = [*messages, *turns, Message("user", _again(last.problems, doubts))]
         try:
             again = _attempt(messages, llm, schema, check)
-        except StoppedEarly:
+        except (StoppedEarly, *API_ERRORS):
             if last.problems:
                 raise
             return Reply(attempts)

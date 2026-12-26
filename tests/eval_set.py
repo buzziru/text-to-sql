@@ -15,8 +15,8 @@ class Pair(NamedTuple):
 
 EVAL = Path(__file__).resolve().parent.parent / "eval"
 SETS = {
-    name: [json.loads(line) for line in (EVAL / f"{name}.jsonl").read_text(encoding="utf-8").splitlines()]
-    for name in ("test", "dev")
+    path.stem: [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
+    for path in sorted(EVAL.glob("*.jsonl"))
 }
 ROWS = [row for rows in SETS.values() for row in rows]
 PAIRS = [Pair(row["id"], i, ir, row["sql"][i]) for row in ROWS for i, ir in enumerate(row["ir"])]

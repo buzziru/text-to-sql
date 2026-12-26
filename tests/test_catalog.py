@@ -3,12 +3,10 @@ from collections.abc import Iterator
 import duckdb
 import pytest
 import yaml
+from rule_sql import LOADED as ONTOLOGY
 
 from text_to_sql.catalog import MOST_VALUES, dimension_values, system_prompt
 from text_to_sql.config import DB_PATH
-from text_to_sql.ontology import load_ontology
-
-ONTOLOGY = load_ontology()
 
 
 @pytest.fixture(scope="module")
