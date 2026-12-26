@@ -1014,6 +1014,7 @@ def test_ir_forms_match_section_2() -> None:
 
 EVERY_ORDER = {"id": "order_count", "name": "every_order", "orders": "all", "filters": [YEARS]}
 BUYERS = {"id": "customer_count", "name": "buyers", "orders": "all", "filters": [YEARS]}
+NAMED_AS_ID = {**EVERY_ORDER, "name": "order_count"}
 RATIO = {"id": "customer_count", "name": "ratio", "calc": [{"type": "share"}]}
 
 
@@ -1038,9 +1039,15 @@ DIVISORS = {
     "계산이 붙은 지표는 풀지 않음": Divisor(
         [{**BUYERS, "calc": [divide("ratio", orders="all")]}, RATIO],
         [{**BUYERS, "calc": [divide("ratio", orders="all")]}, RATIO]),
-    "지표 id와 같은 이름은 id로 읽음": Divisor(
-        [{**BUYERS, "calc": [divide("order_count", orders="all")]}, {**EVERY_ORDER, "name": "order_count"}],
-        [{**BUYERS, "calc": [divide("order_count", orders="all")]}, {**EVERY_ORDER, "name": "order_count"}]),
+    "id와 같은 이름에 같은 조건을 다시 적음": Divisor(
+        [{**BUYERS, "calc": [divide("order_count", orders="all", filters=[YEARS])]}, NAMED_AS_ID],
+        [{**BUYERS, "calc": [divide("order_count", orders="all", filters=[YEARS])]}, NAMED_AS_ID]),
+    "조건 없는 지표의 이름이 id와 같음": Divisor(
+        [{"id": "customer_count", "calc": [divide("order_count")]}, {"id": "order_count", "name": "order_count"}],
+        [{"id": "customer_count", "calc": [divide("order_count")]}, {"id": "order_count", "name": "order_count"}]),
+    "이름이 id와 같은 지표를 그 id로 나눔": Divisor(
+        [{**NAMED_AS_ID, "calc": [divide("order_count", orders="all")]}],
+        [{**NAMED_AS_ID, "calc": [divide("order_count", orders="all")]}]),
 }
 
 
@@ -1049,6 +1056,13 @@ def test_divisor_named_in_the_ir_becomes_that_metric(case: Divisor) -> None:
     ir = IR.model_validate({"metrics": case.metrics, "dimensions": [STATE]})
     resolved = [MetricRef.model_validate(metric) for metric in case.resolved]
     assert ir.metrics == resolved
+
+
+@pytest.mark.parametrize("condition", [{}, {"orders": "all"}], ids=["조건을 적지 않음", "조건의 일부만 적음"])
+def test_divisor_name_equal_to_an_id_is_refused_when_conditions_differ(condition: Item) -> None:
+    metrics = [{**BUYERS, "calc": [divide("order_count", **condition)]}, NAMED_AS_ID]
+    with pytest.raises(ValueError, match="조건을 건 지표의 이름이면서 지표의 id"):
+        IR.model_validate({"metrics": metrics})
 
 
 class NamedHaving(NamedTuple):
