@@ -936,3 +936,5 @@
 {"kind":"pr","date":"2026-12-26","at":"2026-12-26T13:23:01.295Z","task":"feat/ir-grades","start":"2026-12-26T12:27:07.000Z","harness":true}
 {"kind":"eval-start","date":"2026-12-26","at":"2026-12-26T13:37:38.688Z","task":"feat/ir-grades","agent":"code-evaluator","commit":"c82c2bbce1efbe1eadd9ef818298e48a983bcd07"}
 {"kind":"round","date":"2026-12-26","at":"2026-12-26T13:39:10.555Z","task":"feat/ir-grades","n":4,"counts":[0,6]}
+{"kind":"eval-start","date":"2026-12-26","at":"2026-12-26T13:43:22.113Z","task":"feat/ir-grades","agent":"code-evaluator","commit":"de51c2289f38590a30abdb217c8c1a67b16b77cb"}
+{"kind":"round","date":"2026-12-26","at":"2026-12-26T13:44:37.644Z","task":"feat/ir-grades","n":5,"counts":[0,4]}
