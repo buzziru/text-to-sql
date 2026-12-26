@@ -1029,3 +1029,27 @@ def test_divisor_named_in_the_ir_becomes_that_metric(case: Divisor) -> None:
     ir = IR.model_validate({"metrics": case.metrics, "dimensions": [STATE]})
     resolved = [MetricRef.model_validate(metric) for metric in case.resolved]
     assert ir.metrics == resolved
+
+
+class NamedHaving(NamedTuple):
+    having: Item
+    resolved: Item
+
+
+NAMED_HAVINGS = {
+    "이름은 그 열에 거는 조건": NamedHaving(
+        {"metric": "buyers", "op": ">=", "value": 100}, {"column": "buyers", "op": ">=", "value": 100}),
+    "계산을 마친 열의 이름": NamedHaving(
+        {"metric": "ratio", "op": "<", "value": 0.5}, {"column": "ratio", "op": "<", "value": 0.5}),
+    "id는 지표에 거는 조건": NamedHaving(
+        {"metric": "customer_count", "op": ">=", "value": 100}, {"metric": "customer_count", "op": ">=", "value": 100}),
+    "다른 파라미터를 적으면 풀지 않음": NamedHaving(
+        {"metric": "ratio", "params": {"days": 45}, "op": ">=", "value": 1},
+        {"metric": "ratio", "params": {"days": 45}, "op": ">=", "value": 1}),
+}
+
+
+@pytest.mark.parametrize("case", NAMED_HAVINGS.values(), ids=NAMED_HAVINGS.keys())
+def test_having_on_a_name_applies_to_that_column(case: NamedHaving) -> None:
+    ir = IR.model_validate({"metrics": [BUYERS, RATIO], "dimensions": [STATE], "having": [case.having]})
+    assert ir.having[0].model_dump(exclude_defaults=True) == case.resolved

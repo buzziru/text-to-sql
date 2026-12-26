@@ -1010,7 +1010,7 @@ class Having(Counted):
     """결과 행마다 집계한 지표에 거는 조건(SQL의 HAVING). 결과에 없는 지표도 쓸 수 있다.
 
     `calc`를 하기 전의 지표 값과 비교하고, 행은 `calc`를 마친 뒤에 거른다. IR의 `filters`만 걸리고 지표
-    열의 `filters`는 걸리지 않는다.
+    열의 `filters`는 걸리지 않는다. `metric`에 `metrics`에서 붙인 지표의 이름을 적으면 `ColumnHaving`으로 읽는다.
     """
 
     metric: str
@@ -1144,6 +1144,7 @@ class IR(_Model):
 
     @model_validator(mode="after")
     def _check(self) -> Self:
+        object.__setattr__(self, "having", self._with_columns_resolved())
         object.__setattr__(self, "metrics", self._with_divisors_resolved())
         dimension_refs = [d.ref for d in self.dimensions]
         refs = [m.ref for m in self.metrics] + dimension_refs
@@ -1300,6 +1301,20 @@ class IR(_Model):
     def shown_metrics(self) -> list[ResultMetric]:
         """결과 열로 내는 지표."""
         return [metric for metric in self.metrics if not metric.hidden]
+
+    def _with_columns_resolved(self) -> list[Having | ColumnHaving | DimensionHaving]:
+        """`Having.metric`에 적은 지표 이름을 그 열에 거는 조건으로 바꾼다."""
+        ids = {metric.id for metric in self.metrics if isinstance(metric, MetricRef)}
+        named = {metric.name: metric for metric in self.metrics if metric.name and metric.name not in ids}
+        return [
+            ColumnHaving(column=having.metric, op=having.op, value=having.value)
+            if isinstance(having, Having)
+            and (target := named.get(having.metric))
+            and having.params in ({}, target.params)
+            and having.orders in ("delivered", target.orders)
+            else having
+            for having in self.having
+        ]
 
     def _with_divisors_resolved(self) -> list[ResultMetric]:
         """`divide`에 적은 지표 이름을 그 지표의 id와 조건으로 바꾸고, 나누는 데만 쓴 `hidden` 지표를 뺀다."""
