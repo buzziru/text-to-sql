@@ -91,17 +91,14 @@ def main(
         llm, cursor = connect(model, effort), con.cursor()
         llms.append(llm)
         started = time.monotonic()
-        try:
+
+        def reply_of() -> Reply[Response] | Reply[SqlResponse]:
             if method == "ir":
-                reply = ask(sentence, prompts[method], llm, ontology)
-            else:
-                check = sql_check(cursor, ontology if method == "sql" else None)
-                reply = ask_checked(sentence, prompts[method], llm, SQL_RESPONSE, check)
-        except StoppedEarly as error:
-            reply = Reply([])
-            stopped = f"{type(error).__name__}: {error}"
-        else:
-            stopped = None
+                return ask(sentence, prompts[method], llm, ontology)
+            check = sql_check(cursor, ontology if method == "sql" else None)
+            return ask_checked(sentence, prompts[method], llm, SQL_RESPONSE, check)
+
+        reply, stopped = unless_stopped(reply_of, Reply([]))
         seconds = time.monotonic() - started
         response = reply.response if reply.attempts else None
 
@@ -131,15 +128,13 @@ def main(
             "seconds": round(seconds, 1),
         }
 
-    done = {(row["method"], row["round"], row["id"], row["sentence"]) for row in received}
-    jobs = [
+    jobs = remaining([
         (method, round_, question, sentence)
         for method in methods
         for round_ in range(1, rounds + 1)
         for question in questions
         for sentence in (question.sentences if every_sentence else question.sentences[:1])
-        if (method, round_, question.id, sentence) not in done
-    ]
+    ], received)
     note = "중간에 멈춤"
     try:
         records, missed = collect(answer, jobs)
@@ -155,6 +150,8 @@ def main(
         print(f"이번 측정 ${cost:.4f}, 지금까지 ${total:.2f}")
     run = {"model": model, "commit": commit, "effort": effort}
     records = received + records
+    if not records:
+        raise SystemExit("\n".join(["받은 답이 없어 저장하지 않는다. 처음부터 다시 잰다.", *missed]))
     lines = [json.dumps({**run, **record}, ensure_ascii=False) for record in records]
     path = trial if missed else path
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -171,6 +168,23 @@ def main(
         ids_in_it = {row["id"] for row in read_rows([baseline])}
         print(f"\n{baseline.name}의 문항만")
         print(summary([record for record in records + kept if record["id"] in ids_in_it]))
+
+
+def remaining(jobs: list[Job], received: list[Record]) -> list[Job]:
+    """이미 받은 답을 뺀 나머지. 받은 답에 이번에 잴 것이 아닌 것이 있으면 멈춘다."""
+    done = {(row["method"], row["round"], row["id"], row["sentence"]) for row in received}
+    keys = [(method, round_, question.id, sentence) for method, round_, question, sentence in jobs]
+    if other := done - set(keys):
+        raise SystemExit(f"--resume의 파일에 이번에 잴 것이 아닌 답이 {len(other)}개 있다. 같은 인자로 잰다")
+    return [job for job, key in zip(jobs, keys, strict=True) if key not in done]
+
+
+def unless_stopped[R](reply_of: Callable[[], R], unfinished: R) -> tuple[R, str | None]:
+    """LLM의 답과, 답을 끝내지 못했으면 그 까닭. 끝내지 못했으면 `unfinished`를 답으로 낸다."""
+    try:
+        return reply_of(), None
+    except StoppedEarly as error:
+        return unfinished, f"{type(error).__name__}: {error}"
 
 
 def collect(answer: Callable[[Job], Record], jobs: list[Job]) -> tuple[list[Record], list[str]]:

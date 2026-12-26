@@ -16,9 +16,11 @@ from evaluate import (
     kept_rows,
     not_asked,
     read_rows,
+    remaining,
     right_at_first,
     summary,
     trial_path,
+    unless_stopped,
     unused,
 )
 from rule_sql import LOADED as ONTOLOGY
@@ -26,6 +28,7 @@ from rule_sql import LOADED as ONTOLOGY
 from text_to_sql.ask import Attempt, Reply
 from text_to_sql.baseline import SqlAnswer
 from text_to_sql.evaluate import load_questions
+from text_to_sql.llm import StoppedEarly
 
 Row = dict[str, object]
 
@@ -149,6 +152,28 @@ def test_costs_add_up_and_an_unknown_cost_counts_as_nothing(tmp_path: Path) -> N
     assert add_cost(path, {"model": "m", "cost": "", "note": "비용을 모름"}) == 0.25
     assert add_cost(path, {"model": "m", "cost": "0.5000", "note": ""}) == 0.75
     assert len(path.read_text(encoding="utf-8").splitlines()) == 4
+
+
+def test_received_answers_are_not_asked_again() -> None:
+    first, second = load_questions(EVAL / "dev.jsonl")[:2]
+    jobs: list[Job] = [(method, 1, q, q.sentences[0]) for method in ("sql", "ir") for q in (first, second)]
+    received = [row("sql", first.id, 1, True) | {"sentence": first.sentences[0]}]
+    assert remaining(jobs, received) == jobs[1:]
+    with pytest.raises(SystemExit, match="잴 것이 아닌 답이 1개"):
+        remaining(jobs[1:], received)
+
+
+def test_unfinished_answer_is_wrong_and_other_errors_are_raised() -> None:
+    def stops() -> Reply[str]:
+        raise StoppedEarly("max_tokens")
+
+    def breaks() -> Reply[str]:
+        raise KeyError("끊김")
+
+    reply, stopped = unless_stopped(stops, Reply[str]([]))
+    assert not reply.attempts and stopped == "StoppedEarly: max_tokens"
+    with pytest.raises(KeyError):
+        unless_stopped(breaks, Reply[str]([]))
 
 
 def test_unanswered_questions_are_asked_once_more_and_reported() -> None:
