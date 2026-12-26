@@ -138,7 +138,7 @@ CHECKED_ELSEWHERE = {
 OPTIONAL: dict[str, set[str]] = {
     "concepts": {"attributes.aliases", "attributes.merges_same_day", "attributes.value_domain"},
     "relationships": {"null_label"},
-    "metrics": set(),
+    "metrics": {"default_time_dimension"},
     "dimensions": {"aggregatable", "description", "group_with", "labels", "null_label", "result_notes"},
     "rules": {"applies_when", "unknown_when"},
     "constraints": {
