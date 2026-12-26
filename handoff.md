@@ -24,18 +24,11 @@
 - 막는 지적에 업무 질문을 대게 한 기준(`.claude/rubrics/code.md`)이 라운드를 줄이는지 다음 PR에서 본다.
 - 무작위로 IR을 만들어 돌리는 시험은 첫 구현의 오류를 1분쯤에 찾았다. 업무 질문의 범위로 좁혀 쓸지 정한다. 스크립트는 저장소에 넣지 않았다.
 
-## 하네스 다이어트 PR (다중 턴보다 먼저, 사용자 결정)
+## 하네스 다이어트 PR
 
-지우기만 한다. 새 장치를 만들거나 문장을 다듬지 않는다. 아래 목록은 사용자에게 보였고 승인을 기다린다. 센 범위는 이 세션(도구 호출 1,625번, hook이 막은 것 70번)이다.
+[buzziru/text-to-sql#70](https://github.com/buzziru/text-to-sql/pull/70)(`chore/harness-diet`)을 열었고 병합을 기다린다. 파일 여는 방법을 막는 hook, 테스트 표시, 변경 이력, 후보 알림을 지웠고 `look.py`가 `.jsonl`을 읽는다. `test_run_guard.py`는 사용자 결정으로 남겼다. `rules/common/`은 전역 규칙의 사본이라 고치지 않았다.
 
-1. 파일 여는 방법을 막는 hook: `read_limit.py`, `lookup_total.py`, `reader_scope.py`와 테스트, `shell_guard.py`의 경로 검사(`set -e` 검사는 남긴다). 44번 막았고, 조회 알림 130번 뒤에 `reader`를 부른 적이 없다. `bashOutputMaxChars`와 `look.py`는 남긴다.
-2. 테스트 표시와 기대값 따로 구하기: `test_marks.py`와 테스트, 커밋의 `테스트:` 줄, git note, `expectations-r<N>.json`, 스킬과 `pr-reviewer`의 해당 절. 51개 파일 339건 가운데 정본과 다르다고 짚은 것은 3건이고 채점 허용과 이름에 관한 것이었다.
-3. `test_run_guard.py`의 실패 기록 검사(16번 막음). ruff 검사는 남긴다.
-4. 하네스 변경 이력(`CHANGELOG.md` 49,619자, 193행)과 형식 검사. `records.md`의 "결정 로그를 따로 쌓지 않는다"와 어긋난다. `check.mjs`, `lib.mjs`, `stale_terms.py`, `pre-commit`이 이 파일을 본다.
-5. 하네스 변경 후보 알림(`signals.mjs`, PR 본문의 후보 절).
-6. 문서의 겹치는 절: `common/verification.md`의 "PR 전 검토", `run-evaluation` 스킬에서 위 장치를 설명하는 부분. `common/`은 사용자의 전역 규칙을 옮긴 것이라 지울 문장을 따로 보인다.
-
-문서는 모두 41,736자이고 `run-evaluation` 스킬은 5,623자다(앞서 사용자에게 말한 82,845자와 10,909자는 바이트 수였다).
+다음 작업을 마칠 때 `scripts/session_usage.py`로 읽은 양을 재서 이 세션과 비교해 보고한다. 이 세션(1,625번 가운데)은 파이썬 코드를 직접 출력한 것 153번 574,246자, `look.py`만 쓴 것 82번 247,077자였다.
 
 ## 다음 작업 PR에 함께 넣을 것
 
@@ -55,7 +48,5 @@
 
 ## 하네스에서 볼 것
 
-- 하네스 후보 `#R2`, `#new`, `#R4`, `#R5`는 관찰을 유지한다(사용자 결정). `#R3`과 `guard#pr-harness`는 아직 묻지 않았다.
-- git note는 원격에 올리지 못한다(403). 새 세션에서 커밋이 막히면 `테스트:` 줄이 빠진 커밋이 있는지 본다.
 - 원천이나 정의를 옮길 때 옛 경로를 저장소 전체에서 찾지 않아 두 번 빠뜨렸다(#36, #39). 한 번 더 나오면 `stale_terms.py`를 넓힐지 정한다.
 - `tests/test_joins_db.py`의 느린 테스트 둘은 보는 범위를 좁혀야 줄어서 두었다.
