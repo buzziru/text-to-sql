@@ -1166,3 +1166,22 @@ def test_total_of_a_single_row_is_dropped(case: Totaled) -> None:
     having = [ONLY_TOP | {"op": case.op}]
     ir = IR.model_validate({"metrics": METRIC, "dimensions": [TOP_SELLER], "having": having, "totals": case.totals})
     assert ir.totals == case.kept
+
+
+def _split(split_by: dict[str, str | None], dimension: dict[str, str]) -> IR:
+    sellers = {"id": "seller_count", "split_by": split_by}
+    ratio = {"type": "divide", "metric": "seller_count", "split_by": split_by}
+    metrics = [sellers, {"id": "order_count", "name": "ratio", "calc": [ratio]}]
+    return IR.model_validate({"metrics": metrics, "dimensions": [dimension]})
+
+
+def test_reversed_split_is_turned() -> None:
+    by_id, by_name = {"id": "customer_state"}, {"id": "customer_state", "name": "state"}
+    reversed_split: dict[str, str | None] = {"seller_state": "customer_state"}
+    assert _split(reversed_split, by_id) == _split({"customer_state": "seller_state"}, by_id)
+    assert _split(reversed_split, by_name) == _split({"state": "seller_state"}, by_name)
+
+
+def test_split_by_an_unknown_dimension_is_still_rejected() -> None:
+    with pytest.raises(ValueError, match="IR의 차원이 아니다"):
+        _split({"seller_state": "seller_city"}, {"id": "customer_state"})

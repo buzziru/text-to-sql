@@ -12,6 +12,7 @@ ONTOLOGY = load_ontology()
 
 GOOD = '{"kind": "answer", "ir": {"metrics": [{"id": "order_count"}]}}'
 UNKNOWN_ID = '{"kind": "answer", "ir": {"metrics": [{"id": "orders"}]}}'
+DOUBTED = '{"kind": "answer", "ir": {"metrics": [{"id": "seller_count"}], "dimensions": ["customer_state"]}}'
 NOT_JSON = "주문 수를 세면 됩니다."
 
 
@@ -74,6 +75,20 @@ def test_choice_left_out_is_asked_once_and_a_broken_second_answer_is_not_used() 
     assert [bool(attempt.doubts) for attempt in reply.attempts] == [True, False]
     assert "전체 기간" in same.received[1][-1].content
     assert isinstance(ask("같은 질문", "지시", Scripted(left_out, NOT_JSON), ONTOLOGY).response, Answer)
+
+
+def test_retried_answer_is_looked_at_once_more() -> None:
+    llm = Scripted(UNKNOWN_ID, DOUBTED, GOOD)
+    reply = ask("주별 판매자 수는?", "지시", llm, ONTOLOGY)
+    assert [bool(attempt.problems) for attempt in reply.attempts] == [True, False, False]
+    assert [bool(attempt.doubts) for attempt in reply.attempts] == [False, True, False]
+    assert reply.response == reply.attempts[-1].response
+    assert [message.role for message in llm.received[2]] == ["system", "user", "assistant", "user", "assistant", "user"]
+
+
+def test_retried_answer_is_kept_when_the_last_look_breaks_it() -> None:
+    reply = ask("주별 판매자 수는?", "지시", Scripted(UNKNOWN_ID, DOUBTED, NOT_JSON), ONTOLOGY)
+    assert reply.response == reply.attempts[1].response
 
 
 def test_dimension_can_be_written_as_an_id_or_an_object() -> None:

@@ -637,13 +637,14 @@ class Measure(Counted):
     `filters`는 IR의 `filters`에 더해 이 지표에만 건다(전체 리뷰 수 옆의 1~2점 리뷰 수). 모든 지표에
     거는 조건은 IR의 `filters`에 적는다. `Having`까지 좁히지 않으려는 조건은 지표마다 적는다.
 
-    `split_by`는 이 지표만 결과의 차원과 다른 차원으로 나눈다. 키는 `dimensions`의 참조 이름이고 값은
-    대신 쓸 차원의 id다. `{"customer_state": "seller_state"}`이면 고객 주로 나눈 행에 판매자 주로 나눈
-    값을 놓는다. `grain`과 `bins`는 결과의 차원을 따르고, 대신 쓸 차원은 값의 종류(시간, 수치, 범주)가 같아야
-    한다. 도시와 주를 `dimensions`에 모두 적었으면 둘을 함께 바꾼다. 값이 `null`이면 그 차원으로 나누지 않은 값을
-    모든 행에 놓는다(주별 비율 옆의 전국 비율). IR의 `filters`는 달리 나눈 지표에도 그대로 걸린다. 고객
-    주를 SP로 좁히면 판매자 주로 나눈 값도 SP 고객의 주문만 세고, 나누지 않은 비율도 전국이 아니라 SP의 비율이
-    된다. 결과 행만 고르려면 `DimensionHaving`을, 한 지표만 좁히려면 그 지표의 `filters`를 쓴다.
+    `split_by`는 이 지표만 결과의 차원과 다른 차원으로 나눈다. 키는 `dimensions`의 참조 이름이고 값은 대신 쓸
+    차원의 id다. `{"purchase_date": "delivered_date"}`이면 주문한 달로 나눈 행에 그달에 도착한 주문 수를 놓는다.
+    지표마다 세는 대상이 달라 도시나 주 같은 차원이 여럿이면, 질문이 따로 말하지 않는 한 각 지표를 그 대상의
+    차원으로 나눈다. `grain`과 `bins`는 결과의 차원을 따르고, 대신 쓸 차원은 값의 종류(시간, 수치, 범주)가
+    같아야 한다. 도시와 주를 `dimensions`에 모두 적었으면 둘을 함께 바꾼다. 값이 `null`이면 그 차원으로 나누지
+    않은 값을 모든 행에 놓는다(주별 비율 옆의 전국 비율). IR의 `filters`는 달리 나눈 지표에도 그대로 걸린다.
+    고객 주를 SP로 좁히면 판매자 주로 나눈 값도 SP 고객의 주문만 세고, 나누지 않은 비율도 전국이 아니라 SP의
+    비율이 된다. 결과 행만 고르려면 `DimensionHaving`을, 한 지표만 좁히려면 그 지표의 `filters`를 쓴다.
 
     결합할 때 어느 한 지표에만 있는 차원값도 행으로 남긴다. 값이 없는 개수와 합 지표는 0으로 채우고, 그
     밖의 지표는 비운다. `null`로 나누지 않은 지표는 행을 더하지 않는다.
@@ -1180,6 +1181,21 @@ def _adds_nothing(divide: Divide, named: MetricRef) -> bool:
     )
 
 
+def _with_split_turned(measure: object, refs: dict[str, str]) -> object:
+    """뒤집힌 `split_by`를 `calc`까지 바로잡는다. `refs`는 결과 차원의 id나 이름을 참조 이름에 잇는다."""
+    if not isinstance(measure, dict):
+        return measure
+    turned = dict(measure)
+    if isinstance(split := measure.get("split_by"), dict):
+        turned["split_by"] = dict(
+            (refs[target], ref) if ref not in refs and isinstance(target, str) and target in refs else (ref, target)
+            for ref, target in split.items()
+        )
+    if isinstance(calcs := measure.get("calc"), list):
+        turned["calc"] = [_with_split_turned(calc, refs) for calc in calcs]
+    return turned
+
+
 def _named_dimension(item: object) -> str | None:
     """차원 자리에 이름만 적은 조건의 그 이름."""
     if not isinstance(item, dict) or item.get("kind") != "dimension":
@@ -1213,6 +1229,23 @@ class IR(_Model):
     limit: Limit | None = None
     totals: Literal["all", "shown"] | None = None
     spread: Spread | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def _turn_reversed_splits(cls, data: object) -> object:
+        """키와 값을 뒤집어 적은 `split_by`를 바로잡는다.
+
+        키가 결과의 차원이 아니고 값이 결과의 차원일 때만 뒤집는다.
+        """
+        if not isinstance(data, dict) or not isinstance(data.get("metrics"), list):
+            return data
+        refs: dict[str, str] = {}
+        for item in data.get("dimensions") or []:
+            if isinstance(item, str):
+                refs[item] = item
+            elif isinstance(item, dict) and (ref := item.get("name") or item.get("id")):
+                refs |= {key: ref for key in (item.get("id"), ref) if key}
+        return {**data, "metrics": [_with_split_turned(metric, refs) for metric in data["metrics"]]}
 
     @model_validator(mode="before")
     @classmethod
